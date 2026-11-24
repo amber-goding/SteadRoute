@@ -13,7 +13,7 @@ The complete requirements are in PRD.md, with the unchanged v0.6 DOCX under refe
 Default: Codex generates prompts and reviews progress in Build & Prompts; Amber executes implementation prompts in Claude Code. Codex must not execute its newly drafted coding prompt unless asked to implement. Claude and Codex may exchange roles at Amber's request or for token availability. Shared instructions apply equally; model names in prompts do not change settings automatically. Never allow two implementation writers against the same files.
 
 1. Inspect actual repository/status and current milestone. Summarize the next bounded outcome in plain language.
-2. Give one concise, copy-ready implementation prompt with tool, available recommended model, reasoning/effort, scope, relevant references, meaningful checks, boundaries and stop condition.
+2. Give Amber the tool, model and effort above one short copy-ready prompt. Give Amber any Git commands separately for her to run. The prompt contains the task reference, checks and stop condition.
 3. Amber runs it in the implementer and returns the completion summary, or asks the planning tool to inspect the shared changed files. Do not assume the other chat is visible.
 4. Review actual diffs and evidence when available. Use a bounded repair prompt for failures. Distinguish reported checks from independently verified checks; no repeated full test suite without a reason.
 5. The implementer updates BUILD_STATUS.md with changed paths, actual checks/results, limitations and next task. Record approved decisions in DECISIONS.md. Recommend exact Git checkpoint commands and a concise message when warranted, without executing Git mutations absent authorization.

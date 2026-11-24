@@ -22,7 +22,7 @@ The Outreach chat reads `STAKEHOLDER_OUTREACH.md` first. The packet contains the
 
 ## Prompt format
 
-Each prompt starts with: Tool; Model; Reasoning or effort; Outcome. Then give a short scope, relevant file/section references, required checks and stop condition. Avoid repasting the complete PRD or chat history. The first project handoff reads the baseline; later prompts load only relevant portions plus current status and decisions.
+Put tool, model and effort above the text Amber copies. Reference the bounded task file once. List branch and checkpoint commands separately for Amber to run. Include meaningful checks and where to stop in the prompt. Avoid repasting the complete PRD or chat history. The first project handoff reads the baseline; later prompts load only relevant portions plus current status and decisions.
 
 Current recommendations, not claims about the owner's selected models or account availability:
 
@@ -66,7 +66,7 @@ The receiving agent reads instructions/status, checks current Git state and affe
 
 ## Git and checkpoints
 
-Provide exact Git commands when appropriate and explain what they accomplish. Never stage, commit, push, merge, reset, discard changes or deploy merely because a prompt template mentions a checkpoint. Commit/push/deploy require explicit authorization. Stage only the intended files when authorized. Recommend a concise commit message after verified milestones. Keep starter ZIPs, real environment values, uploaded documents and generated caches out of commits. Do not copy settings or credentials from another project.
+For implementation, give exact commands to inspect Git status and create or resume the task’s local feature branch. Amber verifies the branch before handing over to the implementer. Preserve existing work. After reviewing Claude’s report and the shared changes, give path-specific checkpoint commands and a concise commit message. Never stage, commit, push, merge, reset, discard changes or deploy merely because a prompt template mentions a checkpoint. Commit/push/deploy require explicit authorization. Stage only the intended files when authorized. Recommend a concise commit message after verified milestones. Keep starter ZIPs, real environment values, uploaded documents and generated caches out of commits. Do not copy settings or credentials from another project.
 
 ## Simple first handoff prompt
 

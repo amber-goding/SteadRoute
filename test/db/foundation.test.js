@@ -1,0 +1,344 @@
+// Database integrity tests against a disposable PostgreSQL database.
+//
+// Runs only when TEST_DATABASE_URL is set, after the migrations have been
+// applied to that database (`DATABASE_URL=<test url> npx prisma migrate deploy`).
+// Every case runs inside a transaction that is always rolled back, so the
+// tests leave no rows behind. Never point TEST_DATABASE_URL at shared or
+// production data.
+import { describe, it as runnerIt, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { createPrismaClient, createDatabase } from "../../src/db.js";
+import { loadConfig } from "../../src/config.js";
+import { captureLogger } from "../helpers.js";
+import * as seedData from "../../prisma/seed-data.js";
+import { buildSeedReport } from "../../scripts/lib/seed-report.js";
+
+const url = process.env.TEST_DATABASE_URL;
+const skip = url ? false : "TEST_DATABASE_URL is not set; this database test did not run.";
+// Skip each case individually (not the whole suite) so the runner's summary
+// counts every database test that did not run.
+const it = (name, fn) => runnerIt(name, { skip }, fn);
+
+class Rollback extends Error {}
+
+describe("database integrity", () => {
+  let prisma;
+
+  before(async () => {
+    if (!url) return;
+    prisma = await createPrismaClient(url);
+    const applied = await prisma.$queryRaw`SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL`;
+    assert.ok(
+      applied.some((row) => row.migration_name.endsWith("_foundation")),
+      "Apply the migrations to the test database first: DATABASE_URL=<test url> npx prisma migrate deploy",
+    );
+  });
+
+  after(async () => {
+    await prisma?.$disconnect();
+  });
+
+  async function inRollback(work) {
+    try {
+      await prisma.$transaction(
+        async (tx) => {
+          await work(tx, await fixtures(tx));
+          throw new Rollback();
+        },
+        { timeout: 15000 },
+      );
+    } catch (error) {
+      if (!(error instanceof Rollback)) throw error;
+    }
+  }
+
+  // Asserts the work is rejected by the named database constraint.
+  async function expectRejected(constraint, work) {
+    await assert.rejects(inRollback(work), (error) => {
+      const detail = `${error?.message ?? ""} ${JSON.stringify(error?.meta ?? {})}`;
+      assert.ok(detail.includes(constraint), `expected violation of ${constraint}, got: ${detail.slice(0, 400)}`);
+      return true;
+    });
+  }
+
+  async function fixtures(tx) {
+    const tag = randomUUID().slice(0, 8);
+    const agency = await tx.agency.create({ data: { code: `T-${tag}`, name: `Test agency ${tag}`, isFictional: true } });
+    const otherAgency = await tx.agency.create({ data: { code: `U-${tag}`, name: `Other test agency ${tag}`, isFictional: true } });
+    const facility = await tx.facility.create({ data: { agencyId: agency.id, code: `F-${tag}`, name: "Test facility", city: "Flagstaff", state: "AZ", isFictional: true } });
+    const staff = await tx.account.create({ data: { displayName: "Test staff", category: "PROFESSIONAL", organizationalEmail: `staff-${tag}@fictional-demo.example`, isFictional: true } });
+    const participant = await tx.account.create({ data: { displayName: "Test participant", category: "PARTICIPANT", issuingAgencyId: agency.id, docNumber: `00${tag}`, isFictional: true } });
+    const organization = await tx.organization.create({ data: { legalName: `Test organization ${tag}`, isFictional: true } });
+    const program = await tx.program.create({ data: { organizationId: organization.id, name: "Test program", category: "TRANSITIONAL_HOUSING" } });
+    const location = await tx.location.create({ data: { city: "Bullhead City", state: "AZ", isFictional: true } });
+    const programLocation = await tx.programLocation.create({ data: { programId: program.id, locationId: location.id } });
+    return { tag, agency, otherAgency, facility, staff, participant, organization, program, location, programLocation };
+  }
+
+  function publishedListing(f, overrides = {}) {
+    const at = new Date("2026-11-19T17:00:00.000Z");
+    return {
+      programLocationId: f.programLocation.id,
+      versionNumber: 1,
+      listingType: "RESEARCH",
+      status: "PUBLISHED",
+      reviewedById: f.staff.id,
+      reviewedAt: at,
+      publishedById: f.staff.id,
+      publishedAt: at,
+      lastValidConfirmationAt: at,
+      ...overrides,
+    };
+  }
+
+  describe("participant identity", () => {
+    it("stores DOC numbers as text, preserving leading zeros and letters", async () => {
+      await inRollback(async (tx, f) => {
+        const created = await tx.account.create({ data: { displayName: "Leading zeros", category: "PARTICIPANT", issuingAgencyId: f.agency.id, docNumber: "000123A", isFictional: true } });
+        const found = await tx.account.findUnique({ where: { issuingAgencyId_docNumber: { issuingAgencyId: f.agency.id, docNumber: "000123A" } } });
+        assert.equal(found.id, created.id);
+        assert.equal(found.docNumber, "000123A");
+      });
+    });
+
+    it("requires an issuing agency and DOC number for participants", async () => {
+      await expectRejected("accounts_identity_by_category_check", (tx) =>
+        tx.account.create({ data: { displayName: "No DOC", category: "PARTICIPANT", isFictional: true } }),
+      );
+    });
+
+    it("keeps agency + DOC number unique, but allows the same number at another agency", async () => {
+      await expectRejected("issuing_agency_id", (tx, f) =>
+        tx.account.create({ data: { displayName: "Duplicate", category: "PARTICIPANT", issuingAgencyId: f.agency.id, docNumber: f.participant.docNumber, isFictional: true } }),
+      );
+      await inRollback(async (tx, f) => {
+        const other = await tx.account.create({ data: { displayName: "Other agency", category: "PARTICIPANT", issuingAgencyId: f.otherAgency.id, docNumber: f.participant.docNumber, isFictional: true } });
+        assert.equal(other.docNumber, f.participant.docNumber);
+      });
+    });
+
+    it("does not give professional accounts a DOC identity", async () => {
+      await expectRejected("accounts_identity_by_category_check", (tx, f) =>
+        tx.account.create({ data: { displayName: "Staff with DOC", category: "PROFESSIONAL", issuingAgencyId: f.agency.id, docNumber: "12345", isFictional: true } }),
+      );
+    });
+
+    it("allows only one participant profile per participant account, and none for staff", async () => {
+      await expectRejected("participant_profiles_account_id_account_category_fkey", (tx, f) =>
+        tx.participantProfile.create({ data: { accountId: f.staff.id, currentFacilityId: f.facility.id } }),
+      );
+      await expectRejected("account_id", async (tx, f) => {
+        await tx.participantProfile.create({ data: { accountId: f.participant.id, currentFacilityId: f.facility.id } });
+        await tx.participantProfile.create({ data: { accountId: f.participant.id, currentFacilityId: f.facility.id } });
+      });
+    });
+  });
+
+  describe("scoped access assignments", () => {
+    it("accepts valid role and scope combinations", async () => {
+      await inRollback(async (tx, f) => {
+        await tx.accessAssignment.create({ data: { accountId: f.staff.id, permissionGroup: "COIII", scopeType: "FACILITY", facilityId: f.facility.id } });
+        await tx.accessAssignment.create({ data: { accountId: f.staff.id, permissionGroup: "INTAKE_STAFF", scopeType: "PROGRAM", programId: f.program.id } });
+        await tx.accessAssignment.create({ data: { accountId: f.staff.id, permissionGroup: "PROVIDER_MANAGER", scopeType: "ORGANIZATION", organizationId: f.organization.id } });
+        await tx.accessAssignment.create({ data: { accountId: f.staff.id, permissionGroup: "DESIGNATED_REVIEWER", scopeType: "PLATFORM" } });
+        assert.equal(await tx.accessAssignment.count({ where: { accountId: f.staff.id } }), 4);
+      });
+    });
+
+    it("never grants a role to a participant account", async () => {
+      await expectRejected("access_assignments_account_id_account_category_fkey", (tx, f) =>
+        tx.accessAssignment.create({ data: { accountId: f.participant.id, permissionGroup: "COIII", scopeType: "FACILITY", facilityId: f.facility.id } }),
+      );
+      await expectRejected("access_assignments_professional_account_check", (tx, f) =>
+        tx.accessAssignment.create({ data: { accountId: f.participant.id, accountCategory: "PARTICIPANT", permissionGroup: "COIII", scopeType: "FACILITY", facilityId: f.facility.id } }),
+      );
+    });
+
+    it("rejects invalid permission group and scope combinations", async () => {
+      await expectRejected("access_assignments_group_scope_check", (tx, f) =>
+        tx.accessAssignment.create({ data: { accountId: f.staff.id, permissionGroup: "COIII", scopeType: "PLATFORM" } }),
+      );
+      await expectRejected("access_assignments_group_scope_check", (tx, f) =>
+        tx.accessAssignment.create({ data: { accountId: f.staff.id, permissionGroup: "PROVIDER_MANAGER", scopeType: "FACILITY", facilityId: f.facility.id } }),
+      );
+      await expectRejected("access_assignments_group_scope_check", (tx, f) =>
+        tx.accessAssignment.create({ data: { accountId: f.staff.id, permissionGroup: "ADMINISTRATOR", scopeType: "ORGANIZATION", organizationId: f.organization.id } }),
+      );
+    });
+
+    it("requires exactly the scope reference that matches the scope type", async () => {
+      await expectRejected("access_assignments_scope_reference_check", (tx, f) =>
+        tx.accessAssignment.create({ data: { accountId: f.staff.id, permissionGroup: "COIII", scopeType: "FACILITY" } }),
+      );
+      await expectRejected("access_assignments_scope_reference_check", (tx, f) =>
+        tx.accessAssignment.create({ data: { accountId: f.staff.id, permissionGroup: "COIII", scopeType: "FACILITY", facilityId: f.facility.id, organizationId: f.organization.id } }),
+      );
+      await expectRejected("access_assignments_scope_reference_check", (tx, f) =>
+        tx.accessAssignment.create({ data: { accountId: f.staff.id, permissionGroup: "DESIGNATED_REVIEWER", scopeType: "PLATFORM", facilityId: f.facility.id } }),
+      );
+    });
+
+    it("records who and when for active, suspended and revoked assignments", async () => {
+      await expectRejected("access_assignments_status_dates_check", (tx, f) =>
+        tx.accessAssignment.create({ data: { accountId: f.staff.id, permissionGroup: "COIII", scopeType: "FACILITY", facilityId: f.facility.id, status: "ACTIVE" } }),
+      );
+      await expectRejected("access_assignments_status_dates_check", (tx, f) =>
+        tx.accessAssignment.create({ data: { accountId: f.staff.id, permissionGroup: "COIII", scopeType: "FACILITY", facilityId: f.facility.id, status: "REVOKED" } }),
+      );
+    });
+
+    it("requires a granting account, except for the first administrator via the setup command", async () => {
+      const coiii = (f, extra) => ({ accountId: f.staff.id, permissionGroup: "COIII", scopeType: "FACILITY", facilityId: f.facility.id, status: "ACTIVE", grantedAt: new Date(), ...extra });
+      await expectRejected("access_assignments_grant_attribution_check", (tx, f) => tx.accessAssignment.create({ data: coiii(f, { grantSource: "ACCOUNT" }) }));
+      await expectRejected("access_assignments_grant_attribution_check", (tx, f) => tx.accessAssignment.create({ data: coiii(f, { grantSource: "SETUP_COMMAND" }) }));
+      await expectRejected("access_assignments_no_self_grant_check", (tx, f) => tx.accessAssignment.create({ data: coiii(f, { grantSource: "ACCOUNT", grantedById: f.staff.id }) }));
+      await inRollback(async (tx, f) => {
+        const supervisor = await tx.account.create({ data: { displayName: "Test supervisor", category: "PROFESSIONAL", organizationalEmail: `supervisor-${f.tag}@fictional-demo.example`, isFictional: true } });
+        await tx.accessAssignment.create({ data: coiii(f, { grantSource: "ACCOUNT", grantedById: supervisor.id }) });
+      });
+    });
+
+    it("allows only one setup-command administrator grant across all records", async () => {
+      const setupAdmin = (accountId) => ({ accountId, permissionGroup: "ADMINISTRATOR", scopeType: "PLATFORM", status: "ACTIVE", grantedAt: new Date(), grantSource: "SETUP_COMMAND" });
+      // Works whether or not the database already holds a bootstrap grant.
+      await expectRejected("access_assignments_one_setup_command_grant", async (tx, f) => {
+        if ((await tx.accessAssignment.count({ where: { grantSource: "SETUP_COMMAND" } })) === 0) {
+          await tx.accessAssignment.create({ data: setupAdmin(f.staff.id) });
+        }
+        const second = await tx.account.create({ data: { displayName: "Second admin", category: "PROFESSIONAL", organizationalEmail: `admin2-${f.tag}@fictional-demo.example`, isFictional: true } });
+        await tx.accessAssignment.create({ data: setupAdmin(second.id) });
+      });
+    });
+
+    it("records actor, time and reason for suspensions and revocations", async () => {
+      const grantedCoiii = async (tx, f) => {
+        const grantor = await tx.account.create({ data: { displayName: "Test grantor", category: "PROFESSIONAL", organizationalEmail: `grantor-${f.tag}@fictional-demo.example`, isFictional: true } });
+        return { grantor, data: { accountId: f.staff.id, permissionGroup: "COIII", scopeType: "FACILITY", facilityId: f.facility.id, grantedAt: new Date(), grantSource: "ACCOUNT", grantedById: grantor.id } };
+      };
+      await expectRejected("access_assignments_suspension_record_check", async (tx, f) => {
+        const { data } = await grantedCoiii(tx, f);
+        await tx.accessAssignment.create({ data: { ...data, status: "SUSPENDED", suspendedAt: new Date() } });
+      });
+      await expectRejected("access_assignments_revocation_record_check", async (tx, f) => {
+        const { grantor, data } = await grantedCoiii(tx, f);
+        await tx.accessAssignment.create({ data: { ...data, status: "REVOKED", revokedAt: new Date(), revokedById: grantor.id, revocationReason: "  " } });
+      });
+      await inRollback(async (tx, f) => {
+        const { grantor, data } = await grantedCoiii(tx, f);
+        await tx.accessAssignment.create({ data: { ...data, status: "REVOKED", revokedAt: new Date(), revokedById: grantor.id, revocationReason: "Fictional reassignment" } });
+      });
+    });
+  });
+
+  describe("seed verification report", () => {
+    it("never prints a non-fictional person, only counts", async () => {
+      await inRollback(async (tx, f) => {
+        await tx.account.create({ data: { displayName: "Real Looking Person", category: "PARTICIPANT", issuingAgencyId: f.agency.id, docNumber: `R${f.tag}`, isFictional: false } });
+        await tx.account.create({ data: { displayName: "Extra Fictional Person", category: "PROFESSIONAL", organizationalEmail: `extra-${f.tag}@fictional-demo.example`, isFictional: true } });
+        const { lines, problems } = await buildSeedReport(tx, seedData);
+        const output = lines.join("\n");
+        assert.ok(!output.includes("Real Looking Person") && !output.includes(`R${f.tag}`) && !output.includes("Extra Fictional Person"));
+        assert.ok(problems.some((p) => /records not marked fictional \(accounts: \d+\)/.test(p)));
+        assert.ok(problems.some((p) => /^accounts: \d+ unexpected rows that are not seed fixtures/.test(p)), "extra fictional rows fail verification too");
+        assert.ok(!problems.join("\n").includes("Real Looking Person") && !problems.join("\n").includes("Extra Fictional Person"));
+      });
+    });
+  });
+
+  // PostgreSQL evaluates CHECK constraints in alphabetical order by name, so
+  // each case below breaks exactly one rule to identify it unambiguously.
+  describe("catalog facts and publication", () => {
+    it("never stores an unknown recurring cost as zero", async () => {
+      await expectRejected("listing_versions_recurring_cost_state_check", (tx, f) =>
+        tx.listingVersion.create({ data: { programLocationId: f.programLocation.id, versionNumber: 1, listingType: "RESEARCH", recurringCostState: "UNKNOWN", recurringCostMinCents: 0, recurringCostMaxCents: 0, recurringBillingPeriod: "WEEKLY", recurringCostBasis: "PER_PERSON" } }),
+      );
+    });
+
+    it("requires amount, billing period and basis for a confirmed recurring cost", async () => {
+      await expectRejected("listing_versions_recurring_cost_state_check", (tx, f) =>
+        tx.listingVersion.create({ data: { programLocationId: f.programLocation.id, versionNumber: 1, listingType: "RESEARCH", recurringCostState: "CONFIRMED", recurringCostMinCents: 15000, recurringCostMaxCents: 15000, recurringBillingPeriod: "WEEKLY" } }),
+      );
+      await expectRejected("listing_versions_recurring_cost_amounts_check", (tx, f) =>
+        tx.listingVersion.create({ data: { programLocationId: f.programLocation.id, versionNumber: 1, listingType: "RESEARCH", recurringCostState: "CONDITIONAL", recurringCostMaxCents: 15000 } }),
+      );
+      await expectRejected("listing_versions_recurring_cost_amounts_check", (tx, f) =>
+        tx.listingVersion.create({ data: { programLocationId: f.programLocation.id, versionNumber: 1, listingType: "RESEARCH", recurringCostState: "CONFIRMED", recurringCostMinCents: 20000, recurringCostMaxCents: 15000, recurringBillingPeriod: "WEEKLY", recurringCostBasis: "PER_PERSON" } }),
+      );
+    });
+
+    it("distinguishes a confirmed zero upfront cost from an unknown one", async () => {
+      await expectRejected("listing_versions_upfront_cost_check", (tx, f) =>
+        tx.listingVersion.create({ data: { programLocationId: f.programLocation.id, versionNumber: 1, listingType: "RESEARCH", upfrontCostState: "UNKNOWN", upfrontCostCents: 0 } }),
+      );
+      await inRollback(async (tx, f) => {
+        const confirmedNone = await tx.listingVersion.create({ data: { programLocationId: f.programLocation.id, versionNumber: 1, listingType: "RESEARCH", upfrontCostState: "CONFIRMED", upfrontCostCents: 0 } });
+        assert.equal(confirmedNone.upfrontCostCents, 0);
+      });
+    });
+
+    it("allows only one published version per program-location", async () => {
+      await inRollback(async (tx, f) => {
+        await tx.listingVersion.create({ data: publishedListing(f, { status: "SUPERSEDED" }) });
+        await tx.listingVersion.create({ data: publishedListing(f, { versionNumber: 2 }) });
+      });
+      await expectRejected("listing_versions_one_published_per_program_location", async (tx, f) => {
+        await tx.listingVersion.create({ data: publishedListing(f) });
+        await tx.listingVersion.create({ data: publishedListing(f, { versionNumber: 2 }) });
+      });
+    });
+
+    it("requires review attribution and a confirmation date before publication", async () => {
+      await expectRejected("listing_versions_published_review_check", (tx, f) =>
+        tx.listingVersion.create({ data: publishedListing(f, { reviewedById: null }) }),
+      );
+      await expectRejected("listing_versions_published_review_check", (tx, f) =>
+        tx.listingVersion.create({ data: publishedListing(f, { lastValidConfirmationAt: null }) }),
+      );
+    });
+
+    it("never enables inquiries or applications for a research-only listing", async () => {
+      await expectRejected("program_locations_research_only_closed_check", (tx, f) =>
+        tx.programLocation.update({ where: { id: f.programLocation.id }, data: { applicationsEnabled: true } }),
+      );
+      await inRollback(async (tx, f) => {
+        const participating = await tx.programLocation.update({ where: { id: f.programLocation.id }, data: { participationStatus: "PARTICIPATING", applicationsEnabled: true } });
+        assert.equal(participating.applicationsEnabled, true);
+      });
+    });
+
+    it("stores public coordinates only as complete, in-range pairs", async () => {
+      await expectRejected("locations_public_coordinates_check", (tx) =>
+        tx.location.create({ data: { city: "Kingman", state: "AZ", publicLatitude: "35.18", coordinatePrecision: "GENERALIZED", isFictional: true } }),
+      );
+      await expectRejected("locations_public_coordinates_check", (tx) =>
+        tx.location.create({ data: { city: "Kingman", state: "AZ", publicLatitude: "35.18", publicLongitude: "-114.05", isFictional: true } }),
+      );
+    });
+
+    it("requires dated evidence and a URL for public webpages", async () => {
+      await expectRejected("source_evidence_dated_check", async (tx, f) => {
+        const version = await tx.listingVersion.create({ data: { programLocationId: f.programLocation.id, versionNumber: 1, listingType: "RESEARCH" } });
+        await tx.sourceEvidence.create({ data: { listingVersionId: version.id, fieldKey: "summary", sourceType: "PROVIDER_CONFIRMATION" } });
+      });
+      await expectRejected("source_evidence_webpage_url_check", async (tx, f) => {
+        const version = await tx.listingVersion.create({ data: { programLocationId: f.programLocation.id, versionNumber: 1, listingType: "RESEARCH" } });
+        await tx.sourceEvidence.create({ data: { listingVersionId: version.id, fieldKey: "summary", sourceType: "PUBLIC_WEBPAGE", retrievedAt: new Date() } });
+      });
+    });
+  });
+
+  describe("health check", () => {
+    it("passes against the reachable database", async () => {
+      const { logger } = captureLogger();
+      const database = createDatabase(loadConfig({ NODE_ENV: "test", DATABASE_URL: url }), logger);
+      try {
+        assert.deepEqual(await database.check(), { status: "pass" });
+      } finally {
+        await database.disconnect();
+      }
+    });
+    // The unreachable-database log-privacy case runs without a database in
+    // test/log-privacy.test.js.
+  });
+});

@@ -1,8 +1,9 @@
 # Starter archive is a local transport copy, not application source.
 /SteadRoute_Coding_Starter.zip
 
-# Dependencies and generated test output
+# Dependencies, generated code and generated test output
 node_modules/
+/src/generated/
 coverage/
 playwright-report/
 test-results/

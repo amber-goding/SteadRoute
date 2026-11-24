@@ -1,0 +1,187 @@
+// Database rule regression on the PGlite engine (PostgreSQL compiled to
+// WebAssembly, in-process). Applies the committed migration SQL to a fresh
+// in-memory database and checks that each integrity rule accepts or rejects
+// as designed. This is not a substitute for a real PostgreSQL server or
+// Neon; `npm run test:db` covers Prisma against a real database.
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import { PROJECT_ROOT } from "../src/config.js";
+
+const id = (suffix) => `00000000-0000-4000-8000-${suffix.padStart(12, "0")}`;
+const A1 = id("a1"), A2 = id("a2"), F1 = id("f1"), S1 = id("51"), S2 = id("52"), P1 = id("91"), O1 = id("01"), G1 = id("61"), L1 = id("11"), Q1 = id("c1");
+
+const BASE = `
+INSERT INTO agencies (id, code, name, is_fictional, updated_at) VALUES ('${A1}','T1','Test agency',true,now()), ('${A2}','T2','Other agency',true,now());
+INSERT INTO facilities (id, agency_id, code, name, city, state, is_fictional, updated_at) VALUES ('${F1}','${A1}','F1','Test facility','Flagstaff','AZ',true,now());
+INSERT INTO accounts (id, display_name, category, organizational_email, is_fictional, updated_at) VALUES
+  ('${S1}','Staff one','PROFESSIONAL','staff1@fictional-demo.example',true,now()),
+  ('${S2}','Staff two','PROFESSIONAL','staff2@fictional-demo.example',true,now());
+INSERT INTO accounts (id, display_name, category, issuing_agency_id, doc_number, is_fictional, updated_at) VALUES ('${P1}','Participant','PARTICIPANT','${A1}','00123',true,now());
+INSERT INTO organizations (id, legal_name, is_fictional, updated_at) VALUES ('${O1}','Org',true,now());
+INSERT INTO programs (id, organization_id, name, category, updated_at) VALUES ('${G1}','${O1}','Program','TRANSITIONAL_HOUSING',now());
+INSERT INTO locations (id, city, state, is_fictional, updated_at) VALUES ('${L1}','Bullhead City','AZ',true,now());
+INSERT INTO program_locations (id, program_id, location_id, updated_at) VALUES ('${Q1}','${G1}','${L1}',now());
+`;
+
+const acct = (cols, vals) => `INSERT INTO accounts (id, display_name, is_fictional, updated_at, ${cols}) VALUES (gen_random_uuid(), 'X', true, now(), ${vals})`;
+const assign = (cols, vals) => `INSERT INTO access_assignments (id, updated_at, ${cols}) VALUES (gen_random_uuid(), now(), ${vals})`;
+const granted = (extraCols = "", extraVals = "") =>
+  assign(`account_id, permission_group, scope_type, facility_id, granted_at, grant_source, granted_by_id${extraCols}`, `'${S1}','COIII','FACILITY','${F1}', now(), 'ACCOUNT', '${S2}'${extraVals}`);
+const setupAdmin = (account, extraCols = "", extraVals = "") =>
+  assign(`account_id, permission_group, scope_type, status, granted_at, grant_source${extraCols}`, `'${account}','ADMINISTRATOR','PLATFORM','ACTIVE', now(), 'SETUP_COMMAND'${extraVals}`);
+const listing = (cols, vals) => `INSERT INTO listing_versions (id, program_location_id, listing_type, updated_at, ${cols}) VALUES (gen_random_uuid(), '${Q1}', 'RESEARCH', now(), ${vals})`;
+const published = (n, status) => listing("version_number, status, reviewed_by_id, reviewed_at, published_by_id, published_at, last_valid_confirmation_at", `${n}, '${status}', '${S1}', now(), '${S1}', now(), now()`);
+const evidence = (cols, vals) =>
+  `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${id("e0")}', '${Q1}', 'RESEARCH', 1, now()); INSERT INTO source_evidence (id, listing_version_id, field_key, updated_at, ${cols}) VALUES (gen_random_uuid(), '${id("e0")}', 'summary', now(), ${vals})`;
+const profile = `INSERT INTO participant_profiles (id, account_id, current_facility_id, updated_at) VALUES ('${id("d1")}', '${P1}', '${F1}', now())`;
+const capability = (cols, vals) => `${profile}; INSERT INTO participant_capabilities (id, participant_profile_id, facility_id, updated_at, ${cols}) VALUES ('${id("d2")}', '${id("d1")}', '${F1}', now(), ${vals})`;
+
+// PostgreSQL evaluates CHECK constraints in alphabetical order by name, so
+// each rejected case breaks exactly one rule.
+const GROUPS = {
+  "participant identity": [
+    ["participant without DOC identity", acct("category", "'PARTICIPANT'"), "accounts_identity_by_category_check"],
+    ["duplicate agency + DOC number", acct("category, issuing_agency_id, doc_number", `'PARTICIPANT','${A1}','00123'`), "accounts_issuing_agency_id_doc_number_key"],
+    ["same DOC number at another agency", acct("category, issuing_agency_id, doc_number", `'PARTICIPANT','${A2}','00123'`), null],
+    ["professional with DOC identity", acct("category, issuing_agency_id, doc_number", `'PROFESSIONAL','${A1}','777'`), "accounts_identity_by_category_check"],
+    ["participant with organizational email", acct("category, issuing_agency_id, doc_number, organizational_email", `'PARTICIPANT','${A1}','888','p@fictional-demo.example'`), "accounts_identity_by_category_check"],
+    ["uppercase organizational email", acct("category, organizational_email", `'PROFESSIONAL','Mixed@Fictional-Demo.example'`), "accounts_email_lowercase_check"],
+    ["DOC number containing whitespace", acct("category, issuing_agency_id, doc_number", `'PARTICIPANT','${A1}','12 34'`), "accounts_doc_number_text_check"],
+    ["closed account without closed_at", acct("category, status, organizational_email", `'PROFESSIONAL','CLOSED','closed@fictional-demo.example'`), "accounts_closed_at_check"],
+    ["profile for a professional account", `INSERT INTO participant_profiles (id, account_id, current_facility_id, updated_at) VALUES (gen_random_uuid(), '${S1}', '${F1}', now())`, "participant_profiles_account_id_account_category_fkey"],
+    ["second profile for one participant", `${profile}; INSERT INTO participant_profiles (id, account_id, current_facility_id, updated_at) VALUES (gen_random_uuid(), '${P1}', '${F1}', now())`, "participant_profiles_account_id_key"],
+    ["unknown release certainty with a date", `INSERT INTO participant_profiles (id, account_id, current_facility_id, release_date, updated_at) VALUES (gen_random_uuid(), '${P1}', '${F1}', '2027-01-01', now())`, "participant_profiles_release_date_check"],
+  ],
+  "role and scope": [
+    ["role for a participant account", assign("account_id, permission_group, scope_type, facility_id", `'${P1}','COIII','FACILITY','${F1}'`), "access_assignments_account_id_account_category_fkey"],
+    ["role row claiming participant category", assign("account_id, account_category, permission_group, scope_type, facility_id", `'${P1}','PARTICIPANT','COIII','FACILITY','${F1}'`), "access_assignments_professional_account_check"],
+    ["COIII with platform scope", assign("account_id, permission_group, scope_type", `'${S1}','COIII','PLATFORM'`), "access_assignments_group_scope_check"],
+    ["provider manager with facility scope", assign("account_id, permission_group, scope_type, facility_id", `'${S1}','PROVIDER_MANAGER','FACILITY','${F1}'`), "access_assignments_group_scope_check"],
+    ["administrator with organization scope", assign("account_id, permission_group, scope_type, organization_id", `'${S1}','ADMINISTRATOR','ORGANIZATION','${O1}'`), "access_assignments_group_scope_check"],
+    ["facility scope without facility", assign("account_id, permission_group, scope_type", `'${S1}','COIII','FACILITY'`), "access_assignments_scope_reference_check"],
+    ["facility scope with an extra organization", assign("account_id, permission_group, scope_type, facility_id, organization_id", `'${S1}','COIII','FACILITY','${F1}','${O1}'`), "access_assignments_scope_reference_check"],
+    ["platform scope with a facility", assign("account_id, permission_group, scope_type, facility_id", `'${S1}','DESIGNATED_REVIEWER','PLATFORM','${F1}'`), "access_assignments_scope_reference_check"],
+    ["valid pending role/scope combinations", [
+      assign("account_id, permission_group, scope_type, facility_id", `'${S1}','COIII','FACILITY','${F1}'`),
+      assign("account_id, permission_group, scope_type, program_id", `'${S1}','INTAKE_STAFF','PROGRAM','${G1}'`),
+      assign("account_id, permission_group, scope_type, organization_id", `'${S1}','PROVIDER_MANAGER','ORGANIZATION','${O1}'`),
+      assign("account_id, permission_group, scope_type", `'${S1}','DESIGNATED_REVIEWER','PLATFORM'`),
+    ].join("; "), null],
+  ],
+  "access-change attribution": [
+    ["active assignment without granted_at", assign("account_id, permission_group, scope_type, facility_id, status", `'${S1}','COIII','FACILITY','${F1}','ACTIVE'`), "access_assignments_status_dates_check"],
+    ["grant with no granting account", assign("account_id, permission_group, scope_type, facility_id, status, granted_at, grant_source", `'${S1}','COIII','FACILITY','${F1}','ACTIVE', now(), 'ACCOUNT'`), "access_assignments_grant_attribution_check"],
+    ["grant time without a grant source", assign("account_id, permission_group, scope_type, facility_id, status, granted_at, granted_by_id", `'${S1}','COIII','FACILITY','${F1}','ACTIVE', now(), '${S2}'`), "access_assignments_grant_attribution_check"],
+    ["grantor recorded without a grant time", assign("account_id, permission_group, scope_type, facility_id, grant_source, granted_by_id", `'${S1}','COIII','FACILITY','${F1}','ACCOUNT','${S2}'`), "access_assignments_grant_attribution_check"],
+    ["setup command granting a non-administrator", assign("account_id, permission_group, scope_type, facility_id, status, granted_at, grant_source", `'${S1}','COIII','FACILITY','${F1}','ACTIVE', now(), 'SETUP_COMMAND'`), "access_assignments_grant_attribution_check"],
+    ["setup command naming an account", assign("account_id, permission_group, scope_type, status, granted_at, grant_source, granted_by_id", `'${S1}','ADMINISTRATOR','PLATFORM','ACTIVE', now(), 'SETUP_COMMAND', '${S2}'`), "access_assignments_grant_attribution_check"],
+    ["setup command creating the first administrator", setupAdmin(S1), null],
+    ["second setup-command administrator grant", `${setupAdmin(S1)}; ${setupAdmin(S2)}`, "access_assignments_one_setup_command_grant"],
+    ["new setup-command grant after the first was revoked", `${setupAdmin(S1, ", revoked_at, revoked_by_id, revocation_reason", `, now(), '${S2}', 'Fictional revocation'`).replace("'ACTIVE'", "'REVOKED'")}; ${setupAdmin(S2)}`, "access_assignments_one_setup_command_grant"],
+    ["later administrator granted by the first administrator's account", `${setupAdmin(S1)}; ${assign("account_id, permission_group, scope_type, status, granted_at, grant_source, granted_by_id", `'${S2}','ADMINISTRATOR','PLATFORM','ACTIVE', now(), 'ACCOUNT', '${S1}'`)}`, null],
+    ["account granting itself", assign("account_id, permission_group, scope_type, facility_id, status, granted_at, grant_source, granted_by_id", `'${S1}','COIII','FACILITY','${F1}','ACTIVE', now(), 'ACCOUNT', '${S1}'`), "access_assignments_no_self_grant_check"],
+    ["active grant attributed to another account", granted(", status", ", 'ACTIVE'"), null],
+    ["suspension without actor or reason", granted(", status, suspended_at", ", 'SUSPENDED', now()"), "access_assignments_suspension_record_check"],
+    ["suspension with a blank reason", granted(", status, suspended_at, suspended_by_id, suspension_reason", `, 'SUSPENDED', now(), '${S2}', '   '`), "access_assignments_suspension_record_check"],
+    ["suspension reason without actor", granted(", status, suspended_at, suspension_reason", ", 'SUSPENDED', now(), 'Fictional reason'"), "access_assignments_suspension_record_check"],
+    ["attributed suspension", granted(", status, suspended_at, suspended_by_id, suspension_reason", `, 'SUSPENDED', now(), '${S2}', 'Fictional reason'`), null],
+    ["revocation without a reason", granted(", status, revoked_at, revoked_by_id", `, 'REVOKED', now(), '${S2}'`), "access_assignments_revocation_record_check"],
+    ["revoked status with no revocation record", granted(", status", ", 'REVOKED'"), "access_assignments_status_dates_check"],
+    ["attributed revocation", granted(", status, revoked_at, revoked_by_id, revocation_reason", `, 'REVOKED', now(), '${S2}', 'Fictional reason'`), null],
+    ["enabled capability without actor", capability("inquiries_enabled", "true"), "participant_capabilities_attribution_check"],
+    ["capability change time without actor", capability("last_changed_at", "now()"), "participant_capabilities_attribution_check"],
+    ["attributed capability change", capability("inquiries_enabled, last_changed_by_id, last_changed_at", `true, '${S2}', now()`), null],
+    ["blank capability change reason", `${capability("inquiries_enabled, last_changed_by_id, last_changed_at", `true, '${S2}', now()`)}; INSERT INTO participant_capability_changes (id, capability_id, inquiries_enabled, applications_enabled, changed_by_id, changed_at, reason) VALUES (gen_random_uuid(), '${id("d2")}', true, false, '${S2}', now(), '  ')`, "participant_capability_changes_reason_check"],
+  ],
+  "catalog facts and publication": [
+    ["unknown recurring cost stored as zero (period and basis present)", listing("version_number, recurring_cost_state, recurring_cost_min_cents, recurring_cost_max_cents, recurring_billing_period, recurring_cost_basis", "1,'UNKNOWN',0,0,'WEEKLY','PER_PERSON'"), "listing_versions_recurring_cost_state_check"],
+    ["unknown recurring cost stored as zero (no period)", listing("version_number, recurring_cost_state, recurring_cost_min_cents, recurring_cost_max_cents", "1,'UNKNOWN',0,0"), "listing_versions_recurring_cost_amounts_check"],
+    ["confirmed recurring cost without basis", listing("version_number, recurring_cost_state, recurring_cost_min_cents, recurring_cost_max_cents, recurring_billing_period", "1,'CONFIRMED',15000,15000,'WEEKLY'"), "listing_versions_recurring_cost_state_check"],
+    ["conditional amount without billing period", listing("version_number, recurring_cost_state, recurring_cost_max_cents", "1,'CONDITIONAL',15000"), "listing_versions_recurring_cost_amounts_check"],
+    ["recurring minimum above maximum", listing("version_number, recurring_cost_state, recurring_cost_min_cents, recurring_cost_max_cents, recurring_billing_period, recurring_cost_basis", "1,'CONFIRMED',20000,15000,'WEEKLY','PER_PERSON'"), "listing_versions_recurring_cost_amounts_check"],
+    ["negative recurring cost", listing("version_number, recurring_cost_state, recurring_cost_min_cents, recurring_cost_max_cents, recurring_billing_period, recurring_cost_basis", "1,'CONFIRMED',-1,100,'WEEKLY','PER_PERSON'"), "listing_versions_recurring_cost_amounts_check"],
+    ["unknown upfront cost stored as zero", listing("version_number, upfront_cost_state, upfront_cost_cents", "1,'UNKNOWN',0"), "listing_versions_upfront_cost_check"],
+    ["confirmed zero upfront cost", listing("version_number, upfront_cost_state, upfront_cost_cents", "1,'CONFIRMED',0"), null],
+    ["version number zero", listing("version_number", "0"), "listing_versions_version_number_check"],
+    ["two published versions for one program-location", `${published(1, "PUBLISHED")}; ${published(2, "PUBLISHED")}`, "listing_versions_one_published_per_program_location"],
+    ["superseded plus published", `${published(1, "SUPERSEDED")}; ${published(2, "PUBLISHED")}`, null],
+    ["published without reviewer", listing("version_number, status, reviewed_at, published_by_id, published_at, last_valid_confirmation_at", `1,'PUBLISHED',now(),'${S1}',now(),now()`), "listing_versions_published_review_check"],
+    ["published without confirmation date", listing("version_number, status, reviewed_by_id, reviewed_at, published_by_id, published_at", `1,'PUBLISHED','${S1}',now(),'${S1}',now()`), "listing_versions_published_review_check"],
+    ["unpublished without unpublished_at", listing("version_number, status", "1,'UNPUBLISHED'"), "listing_versions_unpublished_at_check"],
+    ["research-only listing with applications enabled", `UPDATE program_locations SET applications_enabled = true WHERE id = '${Q1}'`, "program_locations_research_only_closed_check"],
+    ["participating listing with applications enabled", `UPDATE program_locations SET participation_status = 'PARTICIPATING', applications_enabled = true WHERE id = '${Q1}'`, null],
+    ["latitude without longitude", `INSERT INTO locations (id, city, state, public_latitude, coordinate_precision, is_fictional, updated_at) VALUES (gen_random_uuid(),'Kingman','AZ',35.18,'GENERALIZED',true,now())`, "locations_public_coordinates_check"],
+    ["coordinates without precision", `INSERT INTO locations (id, city, state, public_latitude, public_longitude, is_fictional, updated_at) VALUES (gen_random_uuid(),'Kingman','AZ',35.18,-114.05,true,now())`, "locations_public_coordinates_check"],
+    ["latitude out of range", `INSERT INTO locations (id, city, state, public_latitude, public_longitude, coordinate_precision, is_fictional, updated_at) VALUES (gen_random_uuid(),'Kingman','AZ',95,-114.05,'GENERALIZED',true,now())`, "locations_public_coordinates_check"],
+    ["lowercase state code", `INSERT INTO locations (id, city, state, is_fictional, updated_at) VALUES (gen_random_uuid(),'Kingman','az',true,now())`, "locations_state_check"],
+    ["undated evidence", evidence("source_type", "'PROVIDER_CONFIRMATION'"), "source_evidence_dated_check"],
+    ["webpage evidence without URL", evidence("source_type, retrieved_at", "'PUBLIC_WEBPAGE', now()"), "source_evidence_webpage_url_check"],
+    ["evidence with a javascript: URL", evidence("source_type, retrieved_at, source_url", "'PUBLIC_DOCUMENT', now(), 'javascript:alert(1)'"), "source_evidence_url_check"],
+    ["malformed EIN", `INSERT INTO organizations (id, legal_name, ein, is_fictional, updated_at) VALUES (gen_random_uuid(),'Org2','123456789',true,now())`, "organizations_ein_format_check"],
+  ],
+};
+
+describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
+  let db;
+
+  before(async () => {
+    db = await PGlite.create();
+    const migrationsDir = path.join(PROJECT_ROOT, "prisma", "migrations");
+    for (const name of readdirSync(migrationsDir).filter((n) => /^\d{14}_/.test(n)).sort()) {
+      await db.exec(readFileSync(path.join(migrationsDir, name, "migration.sql"), "utf8"));
+    }
+  });
+
+  after(async () => {
+    await db?.close();
+  });
+
+  async function outcome(sql) {
+    await db.exec("BEGIN");
+    try {
+      await db.exec(BASE);
+      await db.exec(sql);
+      return null;
+    } catch (error) {
+      return error.constraint ?? `error without constraint: ${error.message}`;
+    } finally {
+      await db.exec("ROLLBACK");
+    }
+  }
+
+  it("applies the migrations", async (t) => {
+    const version = (await db.query("select version() as v")).rows[0].v.split(" on ")[0];
+    const tables = (await db.query("select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")).rows[0].n;
+    const checks = (await db.query("select count(*)::int as n from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace")).rows[0].n;
+    t.diagnostic(`engine: PGlite 0.4.3 (${version}, WebAssembly, in-process); ${tables} tables; ${checks} CHECK constraints`);
+    assert.equal(tables, 14);
+    assert.ok(checks >= 30);
+  });
+
+  it("stores DOC numbers as text with leading zeros", async () => {
+    await db.exec("BEGIN");
+    try {
+      await db.exec(BASE);
+      assert.equal((await db.query(`select doc_number from accounts where id = '${P1}'`)).rows[0].doc_number, "00123");
+    } finally {
+      await db.exec("ROLLBACK");
+    }
+  });
+
+  for (const [group, cases] of Object.entries(GROUPS)) {
+    describe(group, () => {
+      for (const [description, sql, expected] of cases) {
+        it(`${description}: ${expected ? `rejected by ${expected}` : "accepted"}`, async () => {
+          assert.equal(await outcome(sql), expected);
+        });
+      }
+    });
+  }
+
+  it("leaves no rows behind", async () => {
+    assert.equal((await db.query("select count(*)::int as n from accounts")).rows[0].n, 0);
+  });
+});

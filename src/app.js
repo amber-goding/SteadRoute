@@ -1,0 +1,96 @@
+import { randomUUID } from "node:crypto";
+import express from "express";
+import helmet from "helmet";
+import { pagesRouter } from "./routes/pages.js";
+import { healthRouter } from "./routes/health.js";
+import { closedAreasRouter } from "./routes/closed-areas.js";
+import { notFoundHandler, errorHandler } from "./middleware/errors.js";
+
+// Builds the application without listening, so tests can exercise it
+// in-process. `extraRoutes` exists for tests that need a controlled failure
+// route mounted before the 404 and error handlers; production never passes it.
+export function createApp({ config, logger, checkDatabase, extraRoutes } = {}) {
+  if (!config || !logger || !checkDatabase) {
+    throw new Error("createApp requires config, logger and checkDatabase.");
+  }
+
+  const app = express();
+  app.set("env", config.nodeEnv);
+  app.disable("x-powered-by");
+  app.set("views", config.viewsDir);
+  app.set("view engine", "ejs");
+  if (config.isProduction) app.enable("view cache");
+  app.locals.siteName = "SteadRoute";
+
+  app.use(securityHeaders(config));
+  app.use(requestContext(logger));
+
+  app.use(
+    "/assets",
+    express.static(config.publicDir, {
+      dotfiles: "ignore",
+      index: false,
+      redirect: false,
+      maxAge: config.isProduction ? "1h" : 0,
+    }),
+  );
+
+  app.use(pagesRouter());
+  app.use(healthRouter({ checkDatabase }));
+  app.use(closedAreasRouter());
+  if (extraRoutes) extraRoutes(app);
+
+  app.use(notFoundHandler);
+  app.use(errorHandler(logger));
+  return app;
+}
+
+function securityHeaders(config) {
+  const directives = {
+    defaultSrc: ["'self'"],
+    baseUri: ["'none'"],
+    connectSrc: ["'self'"],
+    fontSrc: ["'self'"],
+    formAction: ["'self'"],
+    frameAncestors: ["'none'"],
+    imgSrc: ["'self'"],
+    objectSrc: ["'none'"],
+    scriptSrc: ["'self'"],
+    scriptSrcAttr: ["'none'"],
+    styleSrc: ["'self'"],
+  };
+  if (config.isProduction) directives.upgradeInsecureRequests = [];
+
+  const helmetMiddleware = helmet({
+    contentSecurityPolicy: { useDefaults: false, directives },
+    strictTransportSecurity: config.isProduction ? { maxAge: 31536000, includeSubDomains: true } : false,
+    referrerPolicy: { policy: "no-referrer" },
+    xFrameOptions: { action: "deny" },
+  });
+
+  return (req, res, next) => {
+    // No camera, microphone or location access: city/ZIP search never uses device GPS.
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
+    helmetMiddleware(req, res, next);
+  };
+}
+
+function requestContext(logger) {
+  return (req, res, next) => {
+    const requestId = randomUUID();
+    const started = process.hrtime.bigint();
+    res.locals.requestId = requestId;
+    res.setHeader("X-Request-Id", requestId);
+    res.on("finish", () => {
+      // Path only: query strings can carry search criteria or identifiers.
+      logger.info("request", {
+        requestId,
+        method: req.method,
+        path: req.path,
+        status: res.statusCode,
+        durationMs: Number((process.hrtime.bigint() - started) / 1000000n),
+      });
+    });
+    next();
+  };
+}

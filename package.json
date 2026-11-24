@@ -1,0 +1,39 @@
+{
+  "name": "steadroute",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SteadRoute: compare Arizona reentry transitional housing and sober living programs.",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": "^24.11.0 || ^26.0.0"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "dev": "node --watch --env-file-if-exists=.env src/server.js",
+    "test": "node --test --test-reporter=spec \"test/*.test.js\"",
+    "test:browser": "node --test --test-reporter=spec \"test/browser/*.test.js\"",
+    "test:db": "node --env-file-if-exists=.env --test --test-reporter=spec \"test/db/*.test.js\"",
+    "check": "npm run check:syntax && npm run prisma:validate && npm test",
+    "check:syntax": "node scripts/check-syntax.js",
+    "prisma:validate": "prisma validate",
+    "prisma:generate": "prisma generate",
+    "db:migrate": "prisma migrate deploy",
+    "db:migrate:status": "prisma migrate status",
+    "db:seed": "prisma db seed",
+    "db:verify": "node --env-file-if-exists=.env scripts/verify-seed.js",
+    "postinstall": "prisma generate"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "ejs": "7.0.2",
+    "express": "5.3.0",
+    "helmet": "8.3.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.4.3",
+    "playwright-core": "1.64.1",
+    "prisma": "7.10.1"
+  }
+}

@@ -29,7 +29,7 @@ Participant influence and exact placement authority for the intended release pat
 
 - Omit prompt history. Do not create a transcript-style replacement or invoke a prompt-history skill for SteadRoute.
 - Earlier order, now superseded by the later November 24 sequence decision below: review three distinct visual concepts before application implementation.
-- Recommend tool, model and reasoning/effort level for every task prompt. Retain concise prompts, meaningful tests, evidence-based milestone reports and appropriately timed Git commands/checkpoints.
+- Amber clarified that tool, model and effort belong above the copyable prompt. For now Amber selects the model and effort and runs Git herself. Provide exact feature-branch and checkpoint commands outside the implementation prompt. Amber returns Claude’s report here for review against shared changes and focused verification before a checkpoint.
 - Codex and Claude use the same AGENTS.md and project status/decision records. CLAUDE.md imports the shared instructions. The owner can handle stakeholder outreach in parallel with the single active coding lane.
 - Extraction and shared instruction setup are authorized. Application implementation, package installation, cloud provisioning, commits, pushes and deployment are not authorized by this setup task.
 

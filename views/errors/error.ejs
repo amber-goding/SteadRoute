@@ -1,0 +1,8 @@
+<%- include("../partials/top") %>
+    <h1><%= heading %></h1>
+    <p><%= message %></p>
+<% if (locals.reference) { %>
+    <p class="reference">If you report this problem, include this reference: <code><%= reference %></code></p>
+<% } %>
+    <p><a class="action-link" href="/">Go to the home page</a></p>
+<%- include("../partials/bottom") %>

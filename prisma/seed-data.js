@@ -1,0 +1,300 @@
+// Fictional development and demonstration records.
+//
+// Every person, facility, agency, organization and location here is
+// invented and flagged isFictional. Program names and facts follow the
+// accepted wireframes and design previews. Coordinates near Bullhead City
+// are illustrative and generalized. Web addresses use the reserved
+// `.example` domain. Seeded accounts have no credentials and cannot sign in,
+// including the fictional administrator, whose assignment stands in for the
+// controlled setup command so that every other grant has an attributable
+// granting account (PRD sections 17 and 22).
+//
+// IDs are fixed so the seed is repeatable: running it again updates these
+// rows instead of creating duplicates. The "5eed" prefix marks seed IDs.
+
+export function seedId(table, n) {
+  return `5eed${table.toString(16).padStart(4, "0")}-0000-7000-8000-${n.toString(16).padStart(12, "0")}`;
+}
+
+const T = {
+  agency: 1,
+  facility: 2,
+  account: 3,
+  assignment: 4,
+  profile: 5,
+  capability: 6,
+  capabilityChange: 7,
+  organization: 8,
+  program: 9,
+  location: 10,
+  confidential: 11,
+  programLocation: 12,
+  listingVersion: 13,
+  evidence: 14,
+};
+
+const REVIEWED = new Date("2026-11-19T17:00:00.000Z");
+const EARLIER_REVIEW = new Date("2026-10-01T17:00:00.000Z");
+const ENROLLED = new Date("2026-11-02T16:00:00.000Z");
+const SEED_NOTE = "Fictional development seed; no real verification was performed.";
+const DOMAIN = "fictional-demo.example";
+
+export const ids = {
+  agency: seedId(T.agency, 1),
+  facilities: { saguaro: seedId(T.facility, 1), mesquite: seedId(T.facility, 2) },
+  accounts: {
+    coiiiSaguaro: seedId(T.account, 1),
+    supervisorSaguaro: seedId(T.account, 2),
+    coiiiMesquite: seedId(T.account, 3),
+    managerCanyon: seedId(T.account, 4),
+    editorCanyon: seedId(T.account, 5),
+    intakeCanyon: seedId(T.account, 6),
+    reviewer: seedId(T.account, 7),
+    managerDesert: seedId(T.account, 8),
+    administrator: seedId(T.account, 9),
+    supervisorMesquite: seedId(T.account, 10),
+    participantA: seedId(T.account, 101),
+    participantB: seedId(T.account, 102),
+    participantC: seedId(T.account, 103),
+  },
+  organizations: { canyon: seedId(T.organization, 1), riverbend: seedId(T.organization, 2), desert: seedId(T.organization, 3), mesa: seedId(T.organization, 4) },
+  programs: { canyon: seedId(T.program, 1), riverbend: seedId(T.program, 2), desert: seedId(T.program, 3), mesa: seedId(T.program, 4) },
+  locations: { canyon: seedId(T.location, 1), riverbend: seedId(T.location, 2), desert: seedId(T.location, 3), mesa: seedId(T.location, 4) },
+  programLocations: { canyon: seedId(T.programLocation, 1), riverbend: seedId(T.programLocation, 2), desert: seedId(T.programLocation, 3), mesa: seedId(T.programLocation, 4) },
+};
+
+export const agencies = [
+  { id: ids.agency, code: "DEMO-AGENCY", name: "Demonstration Corrections Agency (fictional)", status: "ACTIVE", isFictional: true },
+];
+
+export const facilities = [
+  { id: ids.facilities.saguaro, agencyId: ids.agency, code: "SAGUARO", name: "Saguaro Demonstration Facility (fictional)", city: "Flagstaff", state: "AZ", status: "ACTIVE", isFictional: true },
+  { id: ids.facilities.mesquite, agencyId: ids.agency, code: "MESQUITE", name: "Mesquite Demonstration Facility (fictional)", city: "Prescott", state: "AZ", status: "ACTIVE", isFictional: true },
+];
+
+function professional(id, displayName, localPart) {
+  return {
+    id,
+    displayName,
+    category: "PROFESSIONAL",
+    status: "ACTIVE",
+    organizationalEmail: `${localPart}@${DOMAIN}`,
+    emailVerifiedAt: ENROLLED,
+    activatedAt: ENROLLED,
+    isFictional: true,
+  };
+}
+
+export const accounts = [
+  professional(ids.accounts.coiiiSaguaro, "Fictional COIII, Saguaro", "coiii.saguaro"),
+  professional(ids.accounts.supervisorSaguaro, "Fictional Supervisor, Saguaro", "supervisor.saguaro"),
+  professional(ids.accounts.coiiiMesquite, "Fictional COIII, Mesquite", "coiii.mesquite"),
+  professional(ids.accounts.managerCanyon, "Fictional Program Manager, Canyon Path", "manager.canyon"),
+  professional(ids.accounts.editorCanyon, "Fictional Listing Editor, Canyon Path", "editor.canyon"),
+  professional(ids.accounts.intakeCanyon, "Fictional Intake Staff, Canyon Path", "intake.canyon"),
+  professional(ids.accounts.reviewer, "Fictional SteadRoute Reviewer", "reviewer"),
+  professional(ids.accounts.managerDesert, "Fictional Program Manager, Desert Crossing", "manager.desert"),
+  professional(ids.accounts.administrator, "Fictional SteadRoute Administrator", "administrator"),
+  professional(ids.accounts.supervisorMesquite, "Fictional Supervisor, Mesquite", "supervisor.mesquite"),
+  // Participant DOC numbers are text with leading zeros and letters preserved.
+  { id: ids.accounts.participantA, displayName: "Fictional Participant A", category: "PARTICIPANT", status: "ACTIVE", issuingAgencyId: ids.agency, docNumber: "000417A", activatedAt: ENROLLED, isFictional: true },
+  { id: ids.accounts.participantB, displayName: "Fictional Participant B", category: "PARTICIPANT", status: "ACTIVE", issuingAgencyId: ids.agency, docNumber: "0090215", activatedAt: ENROLLED, isFictional: true },
+  { id: ids.accounts.participantC, displayName: "Fictional Participant C", category: "PARTICIPANT", status: "PENDING", issuingAgencyId: ids.agency, docNumber: "A0007733", isFictional: true },
+];
+
+export const participantProfiles = [
+  { id: seedId(T.profile, 1), accountId: ids.accounts.participantA, currentFacilityId: ids.facilities.saguaro, primaryCoiiiId: ids.accounts.coiiiSaguaro, preferredName: "Alex", releaseDate: new Date("2027-03-15"), releaseDateCertainty: "ESTIMATED", lastUpdatedById: ids.accounts.coiiiSaguaro },
+  { id: seedId(T.profile, 2), accountId: ids.accounts.participantB, currentFacilityId: ids.facilities.mesquite, primaryCoiiiId: null, preferredName: null, releaseDate: null, releaseDateCertainty: "UNKNOWN", lastUpdatedById: ids.accounts.coiiiMesquite },
+  { id: seedId(T.profile, 3), accountId: ids.accounts.participantC, currentFacilityId: ids.facilities.saguaro, primaryCoiiiId: null, preferredName: null, releaseDate: null, releaseDateCertainty: "UNKNOWN", lastUpdatedById: ids.accounts.coiiiSaguaro },
+];
+
+export const organizations = [
+  { id: ids.organizations.canyon, legalName: "Canyon Path Housing Collective (fictional)", publicName: "Canyon Path", organizationType: "NONPROFIT", website: `https://canyon-path.${DOMAIN}`, status: "ACTIVE", isFictional: true },
+  { id: ids.organizations.riverbend, legalName: "Riverbend Transition House (fictional)", publicName: "Riverbend Transition House", organizationType: "UNKNOWN", website: `https://riverbend.${DOMAIN}`, status: "ACTIVE", isFictional: true },
+  { id: ids.organizations.desert, legalName: "Desert Crossing Recovery Homes (fictional)", publicName: "Desert Crossing", organizationType: "OTHER", website: `https://desert-crossing.${DOMAIN}`, status: "ACTIVE", isFictional: true },
+  { id: ids.organizations.mesa, legalName: "Mesa Grove House (fictional)", publicName: "Mesa Grove House", organizationType: "UNKNOWN", website: null, status: "ACTIVE", isFictional: true },
+];
+
+export const programs = [
+  { id: ids.programs.canyon, organizationId: ids.organizations.canyon, name: "Canyon Path Residence", category: "TRANSITIONAL_HOUSING" },
+  { id: ids.programs.riverbend, organizationId: ids.organizations.riverbend, name: "Riverbend Transition House", category: "TRANSITIONAL_HOUSING" },
+  { id: ids.programs.desert, organizationId: ids.organizations.desert, name: "Desert Crossing Living", category: "SOBER_LIVING" },
+  { id: ids.programs.mesa, organizationId: ids.organizations.mesa, name: "Mesa Grove House", category: "TRANSITIONAL_HOUSING" },
+];
+
+// Generalized public coordinates (illustrative). Milestone 2 aligns them with
+// the selected city/ZIP reference points.
+export const locations = [
+  { id: ids.locations.canyon, city: "Bullhead City", state: "AZ", postalCode: "86442", publicLatitude: "35.105000", publicLongitude: "-114.580000", coordinatePrecision: "GENERALIZED", isFictional: true },
+  { id: ids.locations.riverbend, city: "Bullhead City", state: "AZ", postalCode: "86429", publicLatitude: "35.140000", publicLongitude: "-114.570000", coordinatePrecision: "GENERALIZED", isFictional: true },
+  { id: ids.locations.desert, city: "Fort Mohave", state: "AZ", postalCode: "86426", publicLatitude: "35.000000", publicLongitude: "-114.590000", coordinatePrecision: "GENERALIZED", isFictional: true },
+  { id: ids.locations.mesa, city: "Mohave Valley", state: "AZ", postalCode: "86440", publicLatitude: "34.890000", publicLongitude: "-114.600000", coordinatePrecision: "GENERALIZED", isFictional: true },
+];
+
+// Kept apart from public location fields; never displayed or used for distance.
+export const locationConfidentialDetails = [
+  { id: seedId(T.confidential, 1), locationId: ids.locations.desert, addressLine: "Fictional confidential address (not for display)", latitude: "35.003100", longitude: "-114.588200" },
+];
+
+// Research-only program-locations cannot enable interactions (database CHECK).
+// Participating ones also stay closed until later milestones build those workflows.
+export const programLocations = [
+  { id: ids.programLocations.canyon, programId: ids.programs.canyon, locationId: ids.locations.canyon, participationStatus: "PARTICIPATING", inquiriesEnabled: false, applicationsEnabled: false },
+  { id: ids.programLocations.riverbend, programId: ids.programs.riverbend, locationId: ids.locations.riverbend, participationStatus: "RESEARCH_ONLY", inquiriesEnabled: false, applicationsEnabled: false },
+  { id: ids.programLocations.desert, programId: ids.programs.desert, locationId: ids.locations.desert, participationStatus: "PARTICIPATING", inquiriesEnabled: false, applicationsEnabled: false },
+  { id: ids.programLocations.mesa, programId: ids.programs.mesa, locationId: ids.locations.mesa, participationStatus: "RESEARCH_ONLY", inquiriesEnabled: false, applicationsEnabled: false },
+];
+
+const published = {
+  status: "PUBLISHED",
+  reviewedById: ids.accounts.reviewer,
+  reviewedAt: REVIEWED,
+  publishedById: ids.accounts.reviewer,
+  publishedAt: REVIEWED,
+  lastValidConfirmationAt: REVIEWED,
+};
+
+export const listingVersions = [
+  // Canyon Path: an older superseded version and the current published one.
+  {
+    id: seedId(T.listingVersion, 1),
+    programLocationId: ids.programLocations.canyon,
+    versionNumber: 1,
+    listingType: "PROVIDER_MANAGED",
+    status: "SUPERSEDED",
+    summary: "A shared residence for people returning to the Bullhead City area.",
+    intakeStatus: "ACCEPTING_APPLICATIONS",
+    recurringCostState: "CONFIRMED", recurringCostMinCents: 16500, recurringCostMaxCents: 16500, recurringBillingPeriod: "WEEKLY", recurringCostBasis: "PER_PERSON",
+    upfrontCostState: "CONFIRMED", upfrontCostCents: 15000, upfrontCostNote: "Deposit",
+    createdById: ids.accounts.editorCanyon,
+    reviewedById: ids.accounts.reviewer, reviewedAt: EARLIER_REVIEW, publishedById: ids.accounts.reviewer, publishedAt: EARLIER_REVIEW, lastValidConfirmationAt: EARLIER_REVIEW,
+  },
+  {
+    id: seedId(T.listingVersion, 2),
+    programLocationId: ids.programLocations.canyon,
+    versionNumber: 2,
+    listingType: "PROVIDER_MANAGED",
+    ...published,
+    summary: "A shared residence for people returning to the Bullhead City area. Work may begin on arrival. Family visits and personal outings begin after the first week.",
+    intakeStatus: "ACCEPTING_APPLICATIONS",
+    recurringCostState: "CONFIRMED", recurringCostMinCents: 17500, recurringCostMaxCents: 17500, recurringBillingPeriod: "WEEKLY", recurringCostBasis: "PER_PERSON",
+    upfrontCostState: "CONFIRMED", upfrontCostCents: 15000, upfrontCostNote: "Deposit",
+    publicWebsite: `https://canyon-path.${DOMAIN}`,
+    createdById: ids.accounts.editorCanyon,
+  },
+  {
+    id: seedId(T.listingVersion, 3),
+    programLocationId: ids.programLocations.riverbend,
+    versionNumber: 1,
+    listingType: "RESEARCH",
+    ...published,
+    summary: "A shared residence with employment referrals and public transit nearby. Work, personal outings and family visits can begin after 14 days.",
+    intakeStatus: "UNKNOWN",
+    recurringCostState: "CONFIRMED", recurringCostMinCents: 15000, recurringCostMaxCents: 15000, recurringBillingPeriod: "WEEKLY", recurringCostBasis: "PER_PERSON",
+    upfrontCostState: "CONFIRMED", upfrontCostCents: 10000, upfrontCostNote: "Entry fee",
+    createdById: ids.accounts.reviewer,
+  },
+  {
+    // Billed by calendar month: $910 x 12 / 52 = $210 per week.
+    id: seedId(T.listingVersion, 4),
+    programLocationId: ids.programLocations.desert,
+    versionNumber: 1,
+    listingType: "PROVIDER_MANAGED",
+    ...published,
+    summary: "A shared sober living program with recovery groups. Work may begin on arrival. Overnight shifts and off-site plans require coordination.",
+    intakeStatus: "WAITLIST_ONLY",
+    recurringCostState: "CONFIRMED", recurringCostMinCents: 91000, recurringCostMaxCents: 91000, recurringBillingPeriod: "CALENDAR_MONTH", recurringCostBasis: "PER_PERSON",
+    upfrontCostState: "UNKNOWN", upfrontCostNote: "Deposit amount not yet confirmed",
+    createdById: ids.accounts.managerDesert,
+  },
+  {
+    // Unknown costs and intake stay unknown; never zero.
+    id: seedId(T.listingVersion, 5),
+    programLocationId: ids.programLocations.mesa,
+    versionNumber: 1,
+    listingType: "RESEARCH",
+    ...published,
+    summary: "A transitional residence with employment referrals. Recurring costs and intake status still need confirmation.",
+    intakeStatus: "UNKNOWN",
+    recurringCostState: "UNKNOWN",
+    upfrontCostState: "UNKNOWN",
+    createdById: ids.accounts.reviewer,
+  },
+];
+
+export const sourceEvidence = [
+  { id: seedId(T.evidence, 1), listingVersionId: seedId(T.listingVersion, 2), fieldKey: "recurringCost", sourceType: "PROVIDER_CONFIRMATION", confirmedAt: REVIEWED, originalValue: { amountCents: 17500, billingPeriod: "WEEKLY" }, reviewedValue: { amountCents: 17500, billingPeriod: "WEEKLY" }, recordedById: ids.accounts.editorCanyon, reviewedById: ids.accounts.reviewer, reviewedAt: REVIEWED },
+  { id: seedId(T.evidence, 2), listingVersionId: seedId(T.listingVersion, 3), fieldKey: "recurringCost", sourceType: "PUBLIC_WEBPAGE", sourceUrl: `https://riverbend.${DOMAIN}/rates`, sourceTitle: "Riverbend rates page (fictional)", excerpt: "Fictional excerpt: weekly program fee of $150 per resident.", retrievedAt: new Date("2026-11-18T18:00:00.000Z"), originalValue: { amountCents: 15000, billingPeriod: "WEEKLY" }, reviewedValue: { amountCents: 15000, billingPeriod: "WEEKLY" }, recordedById: ids.accounts.reviewer, reviewedById: ids.accounts.reviewer, reviewedAt: REVIEWED },
+  { id: seedId(T.evidence, 3), listingVersionId: seedId(T.listingVersion, 3), fieldKey: "intakeStatus", sourceType: "PUBLIC_WEBPAGE", sourceUrl: `https://riverbend.${DOMAIN}/`, sourceTitle: "Riverbend home page (fictional)", excerpt: null, retrievedAt: new Date("2026-11-18T18:00:00.000Z"), reviewedValue: { state: "UNKNOWN", reason: "The source does not state intake status." }, recordedById: ids.accounts.reviewer, reviewedById: ids.accounts.reviewer, reviewedAt: REVIEWED },
+  { id: seedId(T.evidence, 4), listingVersionId: seedId(T.listingVersion, 4), fieldKey: "recurringCost", sourceType: "PROVIDER_CONFIRMATION", confirmedAt: REVIEWED, originalValue: { amountCents: 91000, billingPeriod: "CALENDAR_MONTH" }, reviewedValue: { amountCents: 91000, billingPeriod: "CALENDAR_MONTH" }, recordedById: ids.accounts.managerDesert, reviewedById: ids.accounts.reviewer, reviewedAt: REVIEWED },
+  { id: seedId(T.evidence, 5), listingVersionId: seedId(T.listingVersion, 5), fieldKey: "summary", sourceType: "PUBLIC_WEBPAGE", sourceUrl: `https://mesa-grove.${DOMAIN}/`, sourceTitle: "Mesa Grove House listing (fictional)", excerpt: "Fictional excerpt: transitional residence offering employment referrals.", retrievedAt: new Date("2026-11-18T18:00:00.000Z"), recordedById: ids.accounts.reviewer, reviewedById: ids.accounts.reviewer, reviewedAt: REVIEWED },
+];
+
+// Every grant is attributed and follows a plausible authority chain:
+// the administrator (setup command) grants supervisors and the reviewer;
+// supervisors grant COIIIs at their own facility; the reviewer grants
+// provider managers after verification; managers grant their program's
+// editor and intake staff. No account grants itself.
+const ADMIN_GRANTED = new Date("2026-05-01T16:00:00.000Z");
+const LEADS_GRANTED = new Date("2026-05-15T16:00:00.000Z");
+const PROVIDER_MANAGERS_GRANTED = new Date("2026-09-01T16:00:00.000Z");
+const PROVIDER_STAFF_GRANTED = new Date("2026-09-15T16:00:00.000Z");
+const FACILITY_STAFF_GRANTED = new Date("2026-11-03T16:00:00.000Z");
+
+// grant: { by: accountId } for an account grant, or { setupCommand: true }
+// for the first administrator. The setup command itself is not built yet;
+// this fictional record stands in for its result.
+function assignment(n, accountId, permissionGroup, scope, grant, grantedAt, extra = {}) {
+  return {
+    id: seedId(T.assignment, n),
+    accountId,
+    permissionGroup,
+    scopeType: scope.type,
+    facilityId: scope.facilityId ?? null,
+    organizationId: scope.organizationId ?? null,
+    programId: scope.programId ?? null,
+    status: "ACTIVE",
+    effectiveFrom: grantedAt,
+    grantedAt,
+    grantSource: grant.setupCommand ? "SETUP_COMMAND" : "ACCOUNT",
+    grantedById: grant.setupCommand ? null : grant.by,
+    verificationReference: grant.setupCommand ? `${SEED_NOTE} Stands in for the controlled administrator setup command, which is not built yet.` : SEED_NOTE,
+    ...extra,
+  };
+}
+
+const saguaro = { type: "FACILITY", facilityId: ids.facilities.saguaro };
+const mesquite = { type: "FACILITY", facilityId: ids.facilities.mesquite };
+const platform = { type: "PLATFORM" };
+
+export const accessAssignments = [
+  assignment(10, ids.accounts.administrator, "ADMINISTRATOR", platform, { setupCommand: true }, ADMIN_GRANTED),
+  assignment(2, ids.accounts.supervisorSaguaro, "SUPERVISOR", saguaro, { by: ids.accounts.administrator }, LEADS_GRANTED),
+  assignment(11, ids.accounts.supervisorMesquite, "SUPERVISOR", mesquite, { by: ids.accounts.administrator }, LEADS_GRANTED),
+  assignment(8, ids.accounts.reviewer, "DESIGNATED_REVIEWER", platform, { by: ids.accounts.administrator }, LEADS_GRANTED),
+  assignment(1, ids.accounts.coiiiSaguaro, "COIII", saguaro, { by: ids.accounts.supervisorSaguaro }, FACILITY_STAFF_GRANTED),
+  assignment(3, ids.accounts.coiiiMesquite, "COIII", mesquite, { by: ids.accounts.supervisorMesquite }, FACILITY_STAFF_GRANTED),
+  // Revoked earlier coverage: history that must never grant current access.
+  assignment(4, ids.accounts.coiiiMesquite, "COIII", saguaro, { by: ids.accounts.supervisorSaguaro }, new Date("2026-06-01T16:00:00.000Z"), {
+    status: "REVOKED",
+    revokedById: ids.accounts.supervisorSaguaro,
+    revokedAt: new Date("2026-11-01T16:00:00.000Z"),
+    revocationReason: "Fictional: reassigned to Mesquite.",
+  }),
+  assignment(5, ids.accounts.managerCanyon, "PROVIDER_MANAGER", { type: "ORGANIZATION", organizationId: ids.organizations.canyon }, { by: ids.accounts.reviewer }, PROVIDER_MANAGERS_GRANTED),
+  assignment(9, ids.accounts.managerDesert, "PROVIDER_MANAGER", { type: "ORGANIZATION", organizationId: ids.organizations.desert }, { by: ids.accounts.reviewer }, PROVIDER_MANAGERS_GRANTED),
+  assignment(6, ids.accounts.editorCanyon, "LISTING_EDITOR", { type: "PROGRAM", programId: ids.programs.canyon }, { by: ids.accounts.managerCanyon }, PROVIDER_STAFF_GRANTED),
+  assignment(7, ids.accounts.intakeCanyon, "INTAKE_STAFF", { type: "PROGRAM", programId: ids.programs.canyon }, { by: ids.accounts.managerCanyon }, PROVIDER_STAFF_GRANTED),
+];
+
+const CAPABILITY_CHANGED = new Date("2026-11-20T16:00:00.000Z");
+
+export const participantCapabilities = [
+  { id: seedId(T.capability, 1), participantProfileId: seedId(T.profile, 1), facilityId: ids.facilities.saguaro, inquiriesEnabled: true, applicationsEnabled: false, lastChangedById: ids.accounts.coiiiSaguaro, lastChangedAt: CAPABILITY_CHANGED },
+  { id: seedId(T.capability, 2), participantProfileId: seedId(T.profile, 2), facilityId: ids.facilities.mesquite, inquiriesEnabled: false, applicationsEnabled: false, lastChangedById: null, lastChangedAt: null },
+];
+
+// Append-only history: the seed creates these once and never rewrites them.
+export const participantCapabilityChanges = [
+  { id: seedId(T.capabilityChange, 1), capabilityId: seedId(T.capability, 1), inquiriesEnabled: true, applicationsEnabled: false, changedById: ids.accounts.coiiiSaguaro, changedAt: CAPABILITY_CHANGED, reason: "Fictional: inquiries enabled by an authorized facility COIII." },
+];
