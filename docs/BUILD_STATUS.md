@@ -4,123 +4,139 @@ Updated November 24, 2026.
 
 ## Current handoff
 
-**Ready for a local foundation commit on `codex/foundation` (reviewed at base `22d1ba0`).** Codex verified that the seed report hides non-fixture details and flags extra rows, the database rejects a second setup administrator grant even after revocation, and private storage refuses paths it cannot resolve.
+Milestone 2, slice 1 (public housing search → results) is ready for the owner to commit on `codex/housing-search`, based on `0055b12`. Program details, detailed policy filters, saves, comparison and alternative sort orders are later work.
 
-Independent final checks: `npm run check` passed 27/27 syntax checks, Prisma schema validation and 130/130 tests. `npm run test:browser` passed 9/9. With a fresh in-memory PGlite database, Prisma migration deployment, status and schema comparison passed. After a local harness connection closed on the first repeatability attempt, a fresh run used separate loopback listeners for each step against one database: migration, both seed runs and verification passed with exactly 60 expected rows. Only the harness limited the driver pool for PGlite.
-
-The 23 real-server cases remain unverified. Codex confirmed both database URL settings use the placeholder host, left the private configuration untouched, and ran the database test file without loading that configuration to confirm 23 explicit skips. Claude's mutation results remain separately reported below.
+**Independent review after repairs, November 24.** Codex inspected all three fixes and reran `npm run check` (41 files, valid schema, 192/192 tests), `npm run test:browser` (25/25), and all three Prisma search tests on a freshly migrated local PGlite database (3/3). No tests were skipped in these runs. Both listing types disappear from results and counts at day 60. Invalid budgets preserve prior results. Search, Apply, Cancel and broadening keep criteria out of navigation URLs with JavaScript on and off. Real PostgreSQL remains unverified.
 
 Existing milestone 0 previews are preserved for later selection. Open [the local review page](design-concepts/index.html). Desert Almanac, Wayfinder and Courtyard use the same fictional search, result cards, comparisons and seven-section profiles. ZIP 86442 within 10 miles reproduces the three wireframe programs. A fourth fictional program at 16 illustrative miles exercises unknown costs and comparison replacement. Saves and selections are held in memory for one preview.
 
-## Before-commit repairs (second review)
+## Review repairs (November 24)
 
-1. **Seed-report scope and unexpected counts.** `scripts/lib/seed-report.js` now fails verification for any row in any table that is not a seed fixture, fictional or not, and reports it as a count only. Every related record it displays is checked against the fixture IDs, including a participant's agency, facility and primary COIII, an assignment's holder, grantor and scope, and a program-location's program, location and listing versions. A non-fixture record shows as `[not a seed fixture; not displayed]`, and problem messages name program-locations by fixture ID rather than by name. Regressions in `test/seed-report.test.js` (5 tests, previously 3):
-   - a clean fixture-only database passes with no problems;
-   - extra fictional rows fail with counts only;
-   - a seeded participant whose COIII, agency and facility (and an assignment's grantor and scope, and a catalog program, location and version) point at non-fixture fictional records displays none of them.
+1. **Day-60 freshness (PRD section 9), in both catalog sources.**
+   - A listing appears only while the current time is earlier than its last valid confirmation plus 60 days (`src/catalog/freshness.js`). From that moment it is left out of the results, every broadening count and the unmapped-location note. A published listing without a confirmation date never appears. Provider-managed and research listings follow the same rule.
+   - The check runs at the search action and does not depend on a scheduled job. The shared search service checks every listing from either source, and the database source also filters in its query (confirmation later than now minus 60 days). Each request reads the catalog's clock once (`catalog.now()`), so results and counts agree.
+   - The demo stays reproducible. The in-memory demo source checks freshness as of a fixed simulated date, November 24, 2026 at 19:00 UTC (`DEMO_AS_OF`), and the page says so. Without it, every fixture (confirmed November 19, 2026 at 17:00 UTC) would disappear on January 18, 2027. The database source uses the real clock. Tests give both sources fixed clocks.
+   - Search hides an expired listing without changing its `PUBLISHED` status. Day-30 requests, weekly reminders, unpublishing records and reviewer reinstatement remain milestone 4.
+2. **Strict weekly budget.** Accepted: dollars with optional cents (one or two digits), an optional leading `$`, and commas only between groups of three digits, such as `200`, `175.50`, `1,200` and `$1,200.50`. Malformed values such as `20,00`, `2 00`, `1,2000`, `12,00.50`, `200,` and `1 200` are rejected instead of having characters stripped. The error explains the format. The field keeps exactly what was typed, nothing new is applied, and the last applied results stay visible under "From your last applied search".
+3. **No criteria in URLs.**
+   - The homepage search, Apply filters, Cancel changes and each broadening choice submit POST forms to `/search`. Cancel changes is now a submit button. It shows the applied search again, read from the hidden `applied` field in the form body, which is validated like the visible fields and ignored if malformed or over 500 characters. With no applied search, Cancel returns to the homepage (303). Each broadening choice is a small form of hidden fields with a button styled as a link.
+   - `GET /search` shows all of Arizona and ignores any query string. No link, form action or asset URL on the search pages carries criteria. Form bodies are limited to 4 KB and 20 fields.
+   - Keyboard and no-JavaScript use still work. The pending-changes message remains a JavaScript enhancement. The error summary's HTML `autofocus` attribute focuses it with or without JavaScript.
+   - Fixed along the way: after an all-of-Arizona search, a failed or cancelled submission lost that search, because its empty `applied` value read as "nothing applied". An empty value now means all of Arizona, and a regression test covers it.
 
-   The Prisma-level case in `npm run test:db` now also adds an extra fictional account and expects an unexpected-row problem.
-2. **A single setup-command administrator grant.** A partial unique index, `access_assignments_one_setup_command_grant` on `grant_source` WHERE `'SETUP_COMMAND'`, allows at most one bootstrap grant across all records, ever. A revoked bootstrap row stays as history, so it still blocks a second one. Later administrators must be granted by an attributable account (PRD §22 recovery uses a separately verified operator). The index is declared in `schema.prisma` through `partialIndexes`, and the migration's generated portion is byte-identical to `prisma migrate diff --from-empty` again. Regressions in `test/migration-constraints.test.js`:
-   - a second setup grant is rejected by the index;
-   - a new setup grant after the first was revoked is rejected;
-   - a later administrator granted by the first administrator's account is accepted.
+Files changed in this round, all within the uncommitted slice:
+- New: `src/catalog/freshness.js`.
+- Code: `src/catalog/search.js`, `demo-catalog.js` and `database-catalog.js`; `src/routes/search.js`; `src/app.js` (now requires a catalog clock).
+- Views and assets: `views/home.ejs`, `views/results.ejs`, `views/partials/demo-notice.ejs`, `public/css/main.css` and a comment in `public/js/search-form.js`.
+- Documentation: `README.md` and this file.
+- Tests: `test/catalog-search.test.js`, `test/search-routes.test.js`, `test/app.test.js`, `test/browser/search.test.js` and `test/db/foundation.test.js`.
 
-   There is also a Prisma-level case in `npm run test:db`, and the existing fixture test still requires exactly one bootstrap grant.
-3. **Unverifiable storage paths are refused.** `physicalPath` in `src/config.js` now walks with `lstat`. Only ENOENT for an entry that does not exist counts as a missing descendant. A dangling or unresolvable link (`lstat` succeeds but `realpath` fails), any other `lstat`/`realpath`/`stat` error, or an existing ancestor that is not a directory raises `UnverifiablePathError`, and configuration refuses the path. The old code also treated a dangling junction as missing, because `existsSync` follows links, and fell back to the lexical path. A storage path that is an existing file is rejected as well. Regressions in `test/private-storage-path.test.js` (7 tests, previously 5):
-   - a dangling junction, and a child path beneath it, are refused rather than resolved lexically;
-   - a path through a file is refused;
-   - a file used as the storage path is rejected;
-   - a genuinely missing descendant is still accepted.
+## A search to try
 
-   Link cleanup now checks the link entry itself, so dangling links are removed too.
+Run `npm run dev` and open `http://127.0.0.1:3000`; if a dev server is already running there, as one was during this session, just open the page. Enter **86442**, keep **Within 10 miles**, enter **200** as the maximum weekly cost and select **Search programs**. The results show two fictional programs, nearest first: Canyon Path Residence (about 2 miles, $175 a week, $150 deposit) and Riverbend Transition House (about 4 miles, $150 a week, $100 entry fee). The summary reads "Within 10 miles of ZIP 86442 · Up to $200 a week · Sort: Nearest first", and the address bar shows only `/search`. Change the budget to **20,00** and select **Apply filters**: the error keeps `20,00`, and the same two results stay. Clear the budget and apply again to add Desert Crossing Living at $210 a week, billed $910 per calendar month. Then try **Phoenix** to see a search with no matches and the broadening choices. The demo notice gives the simulated freshness date, Nov 24, 2026.
 
-## Pre-commit review repairs (first review)
+## Milestone 2, slice 1 outcome
 
-Codex's review (recorded here before this repair) independently reran `npm run check` (34/34) and `npm run test:browser` (9/9). It found that `npm run test:db` ran zero tests, applied the migration afresh in PGlite (14 tables), and asked for four repairs with focused regressions. Each is listed with the regression that now covers it.
+- **Pages.** `/` is the search-first homepage (wireframe 01) and `/search` the results page (wireframe 02), with filters beside the results on wide screens and stacked above them on narrow screens. A "Go to results" link appears on narrow screens. Styling stays provisional and neutral.
+- **Applied explicitly.** City or ZIP, a radius of 5, 10, 25 or 50 miles (default 10, as in the wireframe), a maximum weekly cost, and an "include unconfirmed costs" choice change nothing until the form is submitted. An applied-search summary (criteria plus sort) sits above the results, separate from the editable form. With JavaScript, unapplied edits show as "Changes waiting to be applied". "Cancel changes" is a submit button that returns to the applied search, so it works without JavaScript.
+- **Search rules.** All rules live in `src/catalog/search.js`, `costs.js` and `freshness.js`, shared by both catalog sources:
+  - Only `PUBLISHED` Arizona listings appear, and only before day 60 after their last valid confirmation.
+  - Distance is haversine straight-line distance from the reference point, filtered on the exact value (inclusive) and displayed rounded ("About 8 miles"). A listing without public coordinates cannot satisfy a radius.
+  - The weekly cost uses the PRD conversions (daily × 7, every two weeks ÷ 2, every four weeks ÷ 4, calendar month × 12 ÷ 52), rounded to the nearest cent. The budget compares that same rounded amount, inclusively, using a range's upper bound.
+  - Unknown, conditional or incomplete costs never satisfy a budget and are never treated as zero. They appear only if the person ticks the inclusion box, and then carry a visible flag.
+  - Upfront charges and the original billing basis are shown separately.
+  - Sort is nearest first with a destination, otherwise program name, with ties broken by name, then program-location ID.
+- **Criteria preserved.**
+  - On a validation error, the fields keep exactly what was typed. An error summary (focused on load, with links to the fields) explains each problem, and the results from the last applied search stay visible, labeled as such. The form carries that search in a hidden `applied` field, validated like any other input.
+  - On an empty result, the criteria stay applied, and explicit choices offer a wider radius, inclusion of unconfirmed costs, removal of the budget, or all of Arizona, each with a count of matching published programs. Each choice is a small POST form.
+- **Catalog sources.** Both produce the same public-only listing shape (`listing-record.js`):
+  - `demo` serves the seed fixtures from memory (`demo-catalog.js`), so `npm run dev` works without a database, and checks freshness as of its labeled simulated date. It is the default outside production and refused in production.
+  - `database` (`database-catalog.js`) selects published Arizona versions confirmed within the last 60 days by the real clock, with an explicit public field list; confidential location fields are never selected. Choose it with `CATALOG_SOURCE=database`; it is the default and required in production.
+- **Demo reference points.** Fifteen labeled, hand-entered approximate points: nine Arizona cities, including Bullhead City, and six ZIP codes, including 86442 (`reference-points.js`). The pages say they are not an official dataset. Fixture coordinates were aligned so the programs sit about 2, 4, 8 and 16 miles from ZIP 86442, as in the wireframes and previews. Desert Crossing's confidential fixture point was moved next to the reference point, so any leak into distance results would be caught.
+- **Privacy.** Criteria travel only in POST bodies, never in URLs. Search pages are sent with `Cache-Control: no-store`, request logs record only the path (never a query string or form body), and nothing is stored server-side. No device location is used. Confidential locations never enter the listing shape.
 
-1. **Log privacy.** The 500 handler logged `error.stack`, which begins with the error message. Error logs now keep only the error name, code, call-site frames (relative to the project) and the page reference (`src/log-safety.js`). The exact `Name: message` header is stripped first, so a multi-line message that contains a frame-like line cannot slip through. Failures after headers were sent no longer fall through to Express 5.3's default handler, which logs the full error object. They are logged safely and the connection is closed. Regression: `test/log-privacy.test.js` (7 tests). It checks that a message containing a connection string, name and DOC number reaches no log line, that query strings are absent, that `console.error` stays unused with Express's development logging active, and that a failed database health check logs no connection details.
-2. **Fictional-only seed verification.** `db:verify` printed every participant and every access assignment in the database. The report (`scripts/lib/seed-report.js`) now queries person-level detail only for the seed's fixed IDs and only where the record is fictional, and checks again before printing. Non-fictional rows are reported as counts only and fail verification. Regressions: `test/seed-report.test.js` (3 tests, with a fake client that deliberately returns non-fictional rows), plus a Prisma-level case in `npm run test:db`.
-3. **Physical private-storage path.** Validation was lexical. It now resolves the physical location, following symbolic links, Windows junctions and the nearest existing ancestor of a path not yet created. It rejects anything physically inside `public/` or `views/`, stores the validated physical path, and checks again in `src/server.js` after creating the directory. Regression: `test/private-storage-path.test.js` (5 tests). Junctions are created in a temporary directory outside the project and removed with `unlink`, which never touches their targets.
-4. **Access-change attribution (PRD §17).** A new `grant_source` column (`ACCOUNT` or `SETUP_COMMAND`) and database rules now apply:
-   - Every granted assignment names its granting account. The only exception is an administrator created by the setup command.
-   - Suspensions and revocations record actor, time and a non-blank reason together.
-   - No account grants itself.
-   - Enabled participant capabilities name who changed them.
+Changed paths since `0055b12`:
+- Modified: `.env.example` (`CATALOG_SOURCE`), `README.md`, `prisma/seed-data.js` (coordinates), `prisma/seed.js` (uses `seed-apply.js`), `public/css/main.css`, `src/app.js`, `src/config.js`, `src/server.js`, the error and home views, the layout partials, and tests (`app`, `browser/pages`, `config`, `db/foundation`, `helpers`).
+- Deleted: `src/routes/pages.js` (the old homepage route, replaced by `src/routes/search.js`).
+- New: `src/catalog/` (9 files, including `freshness.js` from the review repairs), `src/routes/search.js`, `public/js/search-form.js`, `prisma/seed-apply.js`, `views/results.ejs`, four partials (`search-fields`, `result-card`, `error-summary`, `demo-notice`), `test/catalog-search.test.js`, `test/search-routes.test.js` and `test/browser/search.test.js`.
 
-   The fixtures now follow a real authority chain. A fictional administrator (no credentials) grants the supervisors and the reviewer. Supervisors grant COIIIs at their own facility, the reviewer grants provider managers, and managers grant their program's editor and intake staff. A fictional Mesquite supervisor was added. Regressions: `test/seed-data.test.js` (7 tests, checking the PRD §3/§5 grant authority and timing of every fixture grant), 20 attribution cases in `test/migration-constraints.test.js`, and Prisma-level cases in `npm run test:db`.
+## Implementation choices in this slice (for review)
 
-The new PGlite test found a defect in repair 4 during this round. A grant with a time and a grantor but no `grant_source` was accepted, because `grant_source = 'ACCOUNT'` evaluates to NULL and a CHECK treats NULL as passing. Both branches now test `grant_source IS NOT NULL`. No other CHECK compares a nullable column with `=`; I audited each one.
+1. **Catalog source setting.** Your local `.env` holds the placeholder database URL, and the brief asked for the demo to work through `npm run dev`. So `CATALOG_SOURCE` defaults to the in-memory fictional fixtures outside production, rather than switching to the database whenever `DATABASE_URL` is set. Production refuses the demo source.
+2. **Demo reference points in code.** Choosing a permitted city/ZIP dataset is still open in DECISIONS.md. Demo points in code avoid a table and a migration that the real dataset may reshape.
+3. **Rounding.** The weekly amount is rounded to the nearest cent (halves up), and the budget compares that same displayed amount, so a person never sees a price that disagrees with the filter. $910 a month converts to exactly $210.00.
+4. **Conditional costs** count as unconfirmed for the budget, consistent with the schema's `CONDITIONAL` meaning.
+5. **Unknown distance.** There is no separate "include unmapped programs" control. Distance searches exclude them, and the "all of Arizona" broadening choice includes them; an empty-result note says when such programs exist. The fixtures have none.
+6. **Search submits with POST** (changed by the review repairs). Criteria stay out of the address bar and browser history. The trade-offs: results cannot be bookmarked or shared as a link, reloading a results page asks to resend the form, and going Back to one may ask the same, because pages are sent with `no-store`. Search forms carry no CSRF token because a search changes nothing on the server; every state-changing form from milestone 3 on will need one.
+7. **Day 60 is exact elapsed time.** A listing is hidden from exactly 60 × 24 hours after its stored confirmation time. Arizona does not observe daylight saving time, so this falls 60 calendar days later in Arizona time, at the confirmation's time of day rather than at midnight. If milestone 4's unpublishing job should use a day boundary instead, search and the job should share the change in `freshness.js`.
+8. **The database source filters twice.** Its query leaves out expired listings, and the shared search service checks again, so an expired listing stays hidden even if one layer changes.
+9. **Simulated demo date.** A fixed, labeled date keeps the fictional demo and its documented searches reproducible. It applies only to the in-memory demo source, which production refuses; the database source always uses the real clock.
 
-`npm run test:db` used to skip the whole suite, and Node's summary then read "tests 0, skipped 0". Each database test now skips individually, so the summary reports all 22 as skipped.
+## Verification (commands actually run on the final code)
 
-Stale notes corrected: the AGENTS.md "Current state" paragraph, the README's starter-era title, setup, file list and "Begin coding" sections, and this file. My earlier note that CLAUDE.md still required concepts before implementation was wrong; CLAUDE.md already states the revised sequence.
+Automated:
+- `npm run check`: 41/41 files pass syntax checking, the Prisma schema is valid, and `npm test` passes **192/192** (0 failed, 0 skipped, 0 cancelled). The review repairs added 13 tests (7 unit, 6 HTTP) and revised others; the slice now has 39 search unit tests and 21 HTTP tests. The unit tests cover:
+  - every billing conversion, including **$910/month = $210/week**, rounding, and the filter agreeing with the displayed amount;
+  - budget boundaries ($210.00 included, $209.99 excluded), a range's upper bound, a $0 budget, and upfront charges kept out;
+  - budget formats: `$1,200.50`, `1,200`, `$ 200` and surrounding spaces accepted; 19 malformed inputs rejected, including `20,00`, `2 00`, `1,2000`, `12,00.50` and `1 200`;
+  - day-60 freshness: a provider and a research listing one millisecond before day 60 (shown) and exactly at day 60 (hidden), each listing's own clock, broadening counts that leave expired listings out, a missing confirmation date, a required clock, the database cutoff, and the demo's simulated date (the fixtures would expire January 18, 2027, 17:00 UTC);
+  - unknown, conditional and malformed costs; unmapped listings;
+  - radius boundaries (9.99 miles in and 10.01 out at 10, and a 10.4-mile listing shown as "About 10 miles" excluded), wireframe distances, and public versus confidential coordinates;
+  - publication and Arizona filtering against every non-published status and a Nevada listing; the demo catalog serving published versions only; the database query's filters, cutoff and field list;
+  - sorting and tie-breaks, broadening choices and counts, form validation, repeated parameters, and the round trip of the hidden `applied` value.
 
-## Milestone 1 outcome
+  The HTTP tests cover POST search; `GET /search` ignoring criteria in the URL; Cancel, including a return to all of Arizona and a 303 to the homepage when nothing is applied; invalid places and malformed budgets keeping the typed values and the last results; `$1,200.50` applying; tampered or oversized `applied` values; form bodies with too many fields or over 4 KB (refused with a 4xx and a 413); and no criteria in any link, form action or asset URL. They also run day 60 through the demo catalog at controlled times just before and at expiry, and through the database catalog with a fixed clock, including an expired row that the search service still hides.
+- `npm run test:browser`: **25/25** in headless Chrome 157.0.8103.79, 0 skipped (9 page checks and 16 search checks, up from 19 in total). Search, Apply then Cancel, no matches then broadening, and invalid input (`20,00`, then `Atlantis` for two errors) each run with JavaScript enabled and disabled, using only the keyboard, with a visible focus outline on the controls used. A check that only the JavaScript enhancement announces pending edits confirms that scripts were really off. In both modes, focus starts on the error summary, its link moves focus to the field, and the typed values and last applied results remain. Every navigation request was recorded (the test requires more than 40, including more than 20 POSTs). None had a query string or named a criterion, and every search submission was a POST to `/search`. Also covered: the JavaScript pending-change marker, the narrow-screen jump link, and results, no-match, error and home states at 320, 390, 768 and 1280 px (no horizontal overflow, text at least 16 px, targets at least 44 px, filters beside results at 1280 px and above them at 390 px or less). No external requests or console, CSP or script errors occurred.
+- Database tests without a database (`node --test "test/db/*.test.js"`, which does not load `.env`): all **26** Prisma-level tests reported as skipped (25 before, plus the day-60 query test). `npm run test:db` itself was not run; with the placeholder `.env` it cannot connect.
+- Temporary scripts in the session scratchpad (outside the repository):
+  - Mutation check, rerun on the final code: all 6 reintroduced faults were caught, every file was restored byte for byte, and `git status` was unchanged afterwards. The faults: freshness removed from search (8 failing tests), the database query without the cutoff (2), the old character-stripping budget parser (2), the results form submitting with GET (1), the homepage form submitting with GET (2), and Cancel treated as Apply (1).
+  - A focus probe found that Chrome focuses the error summary through `autofocus` with JavaScript disabled. The browser test now asserts this in both modes.
+  - POST smoke checks against the database-backed app (see the table below).
 
-- Express 5.3/EJS 7 application with an app factory (`src/app.js`), entry point (`src/server.js`), validated configuration (`src/config.js`), a lazy Prisma 7 client with the pg driver adapter (`src/db.js`), and structured logging. Logs record request paths without query strings and record errors without messages.
-- Provisional, neutral, accessible homepage (skip link, landmarks, visible focus, 44px targets, fluid layout). The copy states truthfully that search and sign-in are not available and that no provider or agency has confirmed anything. No visual direction was selected.
-- `GET /health` reports only the database check: skipped, pass, or fail with 503. Deliberate 404, 400 and 500 pages never show error details; 500 pages show a reference that matches the server log.
-- Workspace prefixes (`/participant`, `/staff`, `/provider`, `/review`, `/admin`, `/workspace`) return 403 whatever the headers, cookies, query string or method. There is no role switch.
-- Security headers: an explicit Content Security Policy with `'self'` only, `frame-ancestors 'none'`, nosniff, `no-referrer`, and `Permissions-Policy` disabling geolocation, camera and microphone. HSTS and `upgrade-insecure-requests` apply in production only.
-- Private storage defaults to untracked `private-storage/` and is validated by its physical location; a location that cannot be verified is refused, as described above.
-- Prisma schema and migration `20261124151502_foundation` covering PRD tables 1–11 plus three documented supporting tables: `agencies`, `participant_capability_changes` and `location_confidential_details`. The migration was edited in place during this pre-commit repair. It had only ever been applied to in-memory databases, and its generated portion is byte-identical to `prisma migrate diff --from-empty` output.
-- Integrity enforced in the database (35 CHECK constraints plus keys and indexes):
-  - Agency + DOC number is unique, and DOC numbers are text.
-  - Roles go only to professional accounts, and profiles only to participant accounts.
-  - Each role has a valid scope, with exactly one matching scope reference.
-  - Grants, suspensions, revocations and capability changes are attributed. Only one setup-command (bootstrap) administrator grant can ever exist.
-  - Unknown costs never become zero; confirmed costs are complete.
-  - Research-only listings stay closed to inquiries and applications.
-  - At most one published version exists per program-location; publication needs reviewer attribution.
-  - Coordinates are complete pairs, and evidence is dated.
-- Fictional seed: 60 rows across 14 tables with fixed IDs, matching the wireframe programs, and every root record is fictional. No seeded account has credentials. The seed refuses to run in production or alongside non-fictional records, and it never deletes data.
-- Tooling: README commands, placeholder-only `.env.example`, `.npmrc` (exact pins, engine-strict), `.gitignore` entry for the generated client, `scripts/check-syntax.js`, and `scripts/verify-seed.js` with `scripts/lib/seed-report.js`.
-
-Changed paths: modified `.gitignore`, `AGENTS.md` (the Current state paragraph only, on top of Codex's line), `README.md` and `docs/BUILD_STATUS.md`. New: `.env.example`, `.npmrc`, `package.json`, `package-lock.json`, `prisma.config.js`, `prisma/`, `src/`, `views/`, `public/`, `scripts/` and `test/`. Generated or ignored, not for commit: `node_modules/`, `src/generated/`, `test-results/` and `private-storage/`.
-
-New dev dependency: `@electric-sql/pglite` 0.4.3 (April 2026, Apache-2.0, no dependencies). It is the same version Prisma already installs, so a single deduplicated copy exists. It runs the migration rules in `npm test` without a database service.
-
-Deferred to later milestones by design: credentials, sessions, tokens, TOTP, recovery, the administrator setup command and saved programs (3); verification cases, holds, reports, forms and maintenance ownership (4); the remaining search filter facts and city/ZIP reference points (2); and later workflow tables. Service checks needed in milestone 3: the primary COIII holds current facility authority; no duplicate active assignments; effective dates are enforced at each action; the grantor's authority is checked when granting. The database guarantees attribution but not authority.
-
-## Verification for the second repair round (commands actually run)
-
-- `npm run check`: 27/27 files pass syntax checking, `prisma validate` reports the schema valid, and `npm test` passes **130/130** (0 failed, 0 skipped, 0 cancelled). That is 7 more than the previous 123: PGlite migration rules 70 (+3 setup-grant cases), private-storage path 7 (+2), seed report 5 (+2). `npm test` does not read `.env`.
-- Mutation check (scratchpad script, outside the repo): each repair was reverted in turn and the matching regression run. All 5 mutations were caught: unexpected rows accepted again, related records displayed without the fixture check, the bootstrap-grant index dropped, the lexical fallback restored, and dangling links treated as missing. Every file was restored byte-identical.
-- `prisma migrate diff --from-empty --to-schema prisma/schema.prisma` output matches the migration's generated portion exactly, and `npm run prisma:generate` regenerated the client.
-- `npm run test:db`, an additional run outside the request. A `.env` was created locally at 16:44 UTC, after the previous round. Every line in it is the uncommented `.env.example` placeholder; no real values were inspected or printed, only key names and whether each value equals the placeholder. So `TEST_DATABASE_URL` points at the literal host `HOST`. The suite's setup hook could not reach it, all 23 tests were cancelled, and the exit code was 1: **not run**, and not a code failure. The same file run without `.env` (`node --test "test/db/*.test.js"`) reports 23 skipped, exit 0.
-- Not rerun this round: `npm run test:browser` (no view, CSS or route change; 9/9 in the previous round) and the PGlite socket-harness Prisma flow (migrate, seed twice, verify). That flow last passed in the previous round, before the new index and the stricter report, so it was stale at Claude’s handoff. See the independent final checks above.
+Manual:
+- Inspected screenshots from the final browser run. `search-no-matches-desktop.png` shows the link-style broadening buttons with counts, the simulated-date notice and the Cancel changes button. `search-error-320.png` shows both errors, the typed `Atlantis` and `lots`, and the last applied results labeled as such. Earlier in the slice, `npm run dev` on port 3124 and a screenshot review led to the 320 px "Go to results" fix.
+- Port 3000 still has the SteadRoute `node --watch` dev server that this session did not start. It reloaded the changes and was left running.
 
 Database checks, by engine:
 
 | Engine | What ran | Result |
 | --- | --- | --- |
-| PGlite 0.4.3 in-process (PostgreSQL 17.5 compiled to WebAssembly), via `npm test` | Real `migration.sql` applied to a fresh in-memory database; 70 cases covering identity, role/scope, attribution (including the single bootstrap grant), catalog facts, publication, coordinates and evidence | 70/70 pass; 14 tables, 35 CHECK constraints, no rows left after rollbacks |
-| PGlite 0.4.3 over `pglite-socket` with Prisma 7.10.1 (scratchpad harness) | Not rerun this round | Previous round passed, but predates this round's migration index and report changes |
-| Real PostgreSQL server (any version) or Neon | Nothing | Not run. The local `.env` holds placeholders only, and the installed PostgreSQL 18.6 is client-only |
+| PGlite 0.4.3 in-process (PostgreSQL 17.5 compiled to WebAssembly), via `npm test` | Migration integrity rules | 70/70 pass (the schema did not change) |
+| PGlite 0.4.3 over `pglite-socket`, with Prisma 7.10.1 and `@prisma/adapter-pg` (scratchpad harness, localhost only, stopped afterwards; a harness-only preload limits pg pools to one connection) | On a freshly migrated test database, the 3 Prisma-level search catalog tests, filtered by name. On a second database, `prisma migrate deploy`, one seed run, then the app with `CATALOG_SOURCE=database` on port 3125, exercised by POST requests | All 3 tests pass. The database catalog returns exactly the demo catalog's listings. Its query keeps all four fixtures (provider and research) one millisecond before day 60 and returns none at day 60 or a day later, and a fresh confirmation brings back only that listing. Drafts and a published Nevada listing never appear. Migration and seed passed. The app's `/health` reported the database check as passed. 86442, 10 miles and $200 returned Canyon Path and Riverbend; `$1,200.50` applied; `20,00` and `2 00` each kept the typed value and those two results; Cancel returned to the applied search; Phoenix offered two broadening forms; Cancel with nothing applied redirected home (303); a query string on `GET /search` was ignored. No URL on those pages carried criteria |
+| Real PostgreSQL server or Neon | Nothing | Not run. No authorized database is configured |
 
-Skipped or not-run tests: the 23 Prisma-level tests in `npm run test:db` did not run (cancelled with the placeholder `.env`, skipped without it). Nothing was skipped in `npm test`.
-
-From earlier rounds and not repeated: `npm run test:browser` 9/9 (previous round), a manual `npm start` route check on port 3123, and visual inspection of screenshots at 320 and 1280 px (first round).
+Skipped or not run: none of the 26 Prisma-level tests in `npm run test:db` has run against real PostgreSQL. On the stand-in, only the 3 affected search catalog tests ran; tests that expect constraint errors desynchronize the socket stand-in, and the migration's integrity rules run in-process in `npm test` instead. Nothing was skipped in `npm test` or `npm run test:browser`.
 
 ## Known gaps and limitations
 
-- Not run against real PostgreSQL or Neon: migrate, two seed runs, verify, or the 23 `npm run test:db` cases. Neon's PostgreSQL version support was not checked. The migration uses no PostgreSQL 18-only features, and IDs are generated client-side.
-- The local `.env` holds the uncommented `.env.example` placeholders for `DATABASE_URL` and `TEST_DATABASE_URL`, so `npm run test:db` fails to connect and `npm start` would report the database check as failed (503). Comment out those two lines until real values are configured. I did not modify `.env`.
-- `npm audit`: 3 high-severity advisories, all GHSA-7589-6fvf-x4pw in `effect@3.20.0`, pinned by `@prisma/config`. Only the Prisma CLI uses it, on trusted config input. The only fix offered is a downgrade to Prisma 6.12, which was rejected. Revisit on the next Prisma 7 patch. This is unchanged by the PGlite addition.
-- npm 11 allow-scripts withheld the install scripts of `prisma` and `@prisma/engines`. The CLI still works. Approving the scripts is left for review.
-- `partialIndexes` is a Prisma preview feature, pinned with Prisma 7.10.1.
-- Not covered by the private-storage check: a link placed inside `public/` that points into private storage. `public/` holds tracked files, and Express's static handler follows links.
-- Node's default output for uncaught exceptions outside request handling (startup or shutdown code) still prints the message. Request errors and health checks are covered.
-- The fictional administrator stands in for the controlled setup command, which is not built yet. It has no credentials and cannot sign in.
-- Browser checks used desktop Chrome emulation only: no assistive technology, Safari/Firefox, physical tablets or proxy usability testing.
+- **Freshness maintenance is not built (milestone 4).** Search hides listings from day 60, but nothing yet requests confirmation at day 30, sends weekly reminders, records unpublishing or requires reviewer reinstatement, and an expired listing's status stays `PUBLISHED`. The PRD's block on new submissions for overdue listings also waits for those workflows.
+- **Seeded fixtures expire in a database.** With `CATALOG_SOURCE=database`, the fixtures leave search on January 18, 2027 at 17:00 UTC, and reseeding does not refresh their confirmation dates. The in-memory demo is unaffected because of its simulated date.
+- **POST trade-offs.** Results cannot be bookmarked or shared as links, and reloading asks to resend the form. Search forms carry no CSRF token because a search changes nothing; state-changing forms from milestone 3 must add one.
+- The reference points are approximate demonstration data, not a permitted city/ZIP dataset (an open decision). Unknown places produce an explanation, never a guess.
+- Not in this slice: alternative sorts (program name, weekly cost, most recently reviewed), detailed policy filters, program profiles with sources and reporting, saves (which need sign-in from milestone 3), comparison of up to three programs, the View/Save/Compare card actions, and additional charges (not yet modeled in the schema). The cards show no inert buttons for these.
+- Nothing has run against real PostgreSQL or Neon, so database evidence comes only from the PGlite engines.
+- The local `.env` still holds the placeholder `DATABASE_URL` and `TEST_DATABASE_URL`. Search works because the catalog defaults to the demo source, but `/health` reports a database failure (503) and `npm run test:db` cannot connect.
+- Unchanged from milestone 1 (not rerun): `npm audit` reports 3 high-severity advisories (GHSA-7589-6fvf-x4pw in `effect@3.20.0` via the Prisma CLI); npm withheld the Prisma install scripts; `partialIndexes` is a preview feature; browser checks are desktop Chrome emulation only (no assistive technology, Safari/Firefox, physical tablets or proxy users).
+- The AGENTS.md "Current state" paragraph still describes milestone 1 as awaiting a checkpoint. It was left for Build & Prompts to update.
 
 ## Next task
 
-1. Amber can commit the verified foundation and pending build-workflow documents on the feature branch. Suggested message: `Add milestone 1 application foundation`. Include only the reviewed paths and the placeholder example. Keep the local environment and generated files out of the checkpoint.
-2. Real database evidence: the owner replaces the `.env` placeholders with an authorized development database (Neon direction) and a separate disposable test database. Then run `npm run db:migrate`, `npm run db:seed` twice and `npm run db:verify`, migrate the test database, and run `npm run test:db`. Expect all 23 tests to run.
-3. Milestone 2, the tested fictional research journey with provisional accessible UI. It needs a permitted city/ZIP reference dataset (an open technical selection in DECISIONS.md) and extends `listing_versions` with the remaining filter facts using the same state-plus-nullable-value pattern.
+1. Owner checkpoints the reviewed search slice on `codex/housing-search`. Suggested commit message: `Add public housing search and results`.
+2. Next milestone 2 slice: the program profile page (overview, eligibility, costs, daily rules, services and accessibility, questions and applications, sources and reporting), reached from the result cards, plus alternative sort orders. After that come the detailed policy filters (a migration adding facts in the state-plus-nullable-value pattern) and comparison of up to three programs. Saves depend on sign-in (milestone 3).
+3. Real database evidence: replace the `.env` placeholders with an authorized development database and a disposable test database. Then run `db:migrate`, `db:seed` twice, `db:verify` and `npm run test:db` (26 tests), and the app with `CATALOG_SOURCE=database`.
 
-Not authorized by this milestone: commits, pushes, deployment, service provisioning, paid calls, approving npm install scripts, and contact with real providers.
+Not authorized by this slice: commits, pushes, deployment, service provisioning, paid calls, approving npm install scripts, and contact with real providers.
+
+## Milestone 1 (committed as `0055b12`)
+
+Foundation:
+- Express 5.3/EJS 7 application with validated configuration, a truthful health check, and safe 404/403/500 pages.
+- Workspaces closed to every request.
+- Security headers, log privacy (no error messages or query strings), and private storage validated by its physical location.
+- Prisma 7.10.1 schema and migration for the people, scoped-access and catalog tables, with 35 CHECK constraints and partial unique indexes. These enforce DOC identity, role and scope validity, grant attribution with a single bootstrap grant, unknown values never becoming zero, research listings staying closed, and one published version per program-location.
+- A repeatable, fictional-only seed with a fixture-scoped verification report.
+
+Codex independently verified the final state: 130/130 tests, 9/9 browser checks, and Prisma migration plus seed repeatability on PGlite. The full review and repair record is in this file as committed in `0055b12`.
 
 ## Verification recorded by the preview milestone
 

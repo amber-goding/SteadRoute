@@ -1,17 +1,20 @@
 import { randomUUID } from "node:crypto";
 import express from "express";
 import helmet from "helmet";
-import { pagesRouter } from "./routes/pages.js";
+import { searchRouter } from "./routes/search.js";
 import { healthRouter } from "./routes/health.js";
 import { closedAreasRouter } from "./routes/closed-areas.js";
 import { notFoundHandler, errorHandler } from "./middleware/errors.js";
+import { createPlaceIndex } from "./catalog/reference-points.js";
+import * as fmt from "./catalog/format.js";
 
 // Builds the application without listening, so tests can exercise it
-// in-process. `extraRoutes` exists for tests that need a controlled failure
+// in-process. `catalog` supplies published listings (demo fixtures or the
+// database). `extraRoutes` exists for tests that need a controlled failure
 // route mounted before the 404 and error handlers; production never passes it.
-export function createApp({ config, logger, checkDatabase, extraRoutes } = {}) {
-  if (!config || !logger || !checkDatabase) {
-    throw new Error("createApp requires config, logger and checkDatabase.");
+export function createApp({ config, logger, checkDatabase, catalog, placeIndex = createPlaceIndex(), extraRoutes } = {}) {
+  if (!config || !logger || !checkDatabase || !catalog || typeof catalog.now !== "function") {
+    throw new Error("createApp requires config, logger, checkDatabase and a catalog with a clock (catalog.now).");
   }
 
   const app = express();
@@ -21,6 +24,7 @@ export function createApp({ config, logger, checkDatabase, extraRoutes } = {}) {
   app.set("view engine", "ejs");
   if (config.isProduction) app.enable("view cache");
   app.locals.siteName = "SteadRoute";
+  app.locals.fmt = fmt;
 
   app.use(securityHeaders(config));
   app.use(requestContext(logger));
@@ -35,7 +39,7 @@ export function createApp({ config, logger, checkDatabase, extraRoutes } = {}) {
     }),
   );
 
-  app.use(pagesRouter());
+  app.use(searchRouter({ catalog, placeIndex }));
   app.use(healthRouter({ checkDatabase }));
   app.use(closedAreasRouter());
   if (extraRoutes) extraRoutes(app);

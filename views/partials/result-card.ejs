@@ -1,0 +1,32 @@
+<%
+  const listing = result.listing;
+  const headingId = `result-${listing.programLocationId}`;
+  const cost = fmt.weeklyCost(result.cost);
+%>
+          <li class="result-list__item">
+            <article class="result-card" aria-labelledby="<%= headingId %>">
+              <div class="result-card__header">
+                <h3 class="result-card__title" id="<%= headingId %>"><%= listing.programName %></h3>
+                <p class="badge"><%= fmt.listingType(listing.listingType) %></p>
+              </div>
+              <p class="result-card__meta"><%= listing.city %>, <%= listing.state %> · <%= fmt.category(listing.category) %><% if (result.distanceMiles !== null) { %> · <%= fmt.distance(result.distanceMiles) %> from <%= fmt.referencePoint(applied.place) %><% } %></p>
+<% if (result.costUnconfirmedIncluded) { %>
+              <p class="result-card__flag">Weekly cost not confirmed. Shown because you chose to include unconfirmed costs. It is not a confirmed match for your budget.</p>
+<% } %>
+              <dl class="facts">
+                <div class="facts__item facts__item--wide">
+                  <dt>Weekly cost</dt>
+                  <dd><strong><%= cost.headline %></strong><% if (cost.detail) { %> <span class="facts__detail"><%= cost.detail %></span><% } %></dd>
+                </div>
+                <div class="facts__item">
+                  <dt>Upfront charges</dt>
+                  <dd><%= fmt.upfrontCost(result.upfront) %></dd>
+                </div>
+                <div class="facts__item">
+                  <dt>Intake</dt>
+                  <dd><%= fmt.intake(listing.intakeStatus) %></dd>
+                </div>
+              </dl>
+              <p class="result-card__source"><%= fmt.source(listing) %><% if (listing.isFictional) { %> · Fictional demonstration<% } %></p>
+            </article>
+          </li>

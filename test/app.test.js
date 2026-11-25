@@ -15,7 +15,7 @@ describe("pages and assets", () => {
   });
   after(() => server.close());
 
-  it("serves an accessible provisional homepage", async () => {
+  it("serves an accessible search-first homepage", async () => {
     const res = await fetch(`${server.baseUrl}/`);
     assert.equal(res.status, 200);
     assert.match(res.headers.get("content-type"), /^text\/html/);
@@ -27,11 +27,11 @@ describe("pages and assets", () => {
     assert.match(html, /<main id="main"[^>]*tabindex="-1"/);
     assert.equal((html.match(/<h1[\s>]/g) ?? []).length, 1, "exactly one h1");
     assert.match(html, /<link rel="stylesheet" href="\/assets\/css\/main.css">/);
-    // Truthful status: no claim that search, sign-in or confirmations exist yet.
-    assert.match(html, /Program search and comparison are not available yet, and no one can sign in\./);
-    assert.match(html, /fictional/);
-    assert.doesNotMatch(html, /<script/i, "no scripts are needed or allowed inline");
-    assert.doesNotMatch(html, /<form/i, "no non-functional controls are presented");
+    assert.match(html, /<form class="search-form search-form--home" action="\/search" method="post"/);
+    // Truthful status: fictional catalog, nothing confirmed, no sign-in.
+    assert.match(html, /Fictional demonstration catalog\./);
+    assert.match(html, /Nothing here has been confirmed by a housing provider or a corrections agency, and sign-in is not available yet\./);
+    assert.doesNotMatch(html, /<script/i, "the homepage needs no script");
   });
 
   it("serves the stylesheet and icon with correct types", async () => {

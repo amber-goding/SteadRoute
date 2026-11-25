@@ -13,6 +13,11 @@ import { loadConfig } from "../../src/config.js";
 import { captureLogger } from "../helpers.js";
 import * as seedData from "../../prisma/seed-data.js";
 import { buildSeedReport } from "../../scripts/lib/seed-report.js";
+import { applyFixtures } from "../../prisma/seed-apply.js";
+import { createDatabaseCatalog } from "../../src/catalog/database-catalog.js";
+import { createDemoCatalog, DEMO_AS_OF } from "../../src/catalog/demo-catalog.js";
+import { searchListings } from "../../src/catalog/search.js";
+import { createPlaceIndex } from "../../src/catalog/reference-points.js";
 
 const url = process.env.TEST_DATABASE_URL;
 const skip = url ? false : "TEST_DATABASE_URL is not set; this database test did not run.";
@@ -227,6 +232,62 @@ describe("database integrity", () => {
       await inRollback(async (tx, f) => {
         const { grantor, data } = await grantedCoiii(tx, f);
         await tx.accessAssignment.create({ data: { ...data, status: "REVOKED", revokedAt: new Date(), revokedById: grantor.id, revocationReason: "Fictional reassignment" } });
+      });
+    });
+  });
+
+  describe("search catalog", () => {
+    const fixtureVersionIds = new Set(seedData.listingVersions.map((v) => v.id));
+    const byId = (a, b) => (a.listingVersionId < b.listingVersionId ? -1 : 1);
+    // Controlled clock: the fixtures were confirmed Nov 19, 2026 17:00 UTC.
+    const DAY = 24 * 60 * 60 * 1000;
+    const CONFIRMED = new Date("2026-11-19T17:00:00.000Z");
+    const EXPIRY = new Date(CONFIRMED.getTime() + 60 * DAY);
+    const NOW = DEMO_AS_OF;
+
+    it("returns exactly the published listings the demo catalog serves", async () => {
+      const demo = [...(await createDemoCatalog().listPublished())].sort(byId);
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const fromDatabase = (await createDatabaseCatalog(async () => tx).listPublished({ now: NOW })).filter((l) => fixtureVersionIds.has(l.listingVersionId)).sort(byId);
+        assert.deepEqual(fromDatabase, demo);
+        const place = createPlaceIndex().lookup("86442").point;
+        const criteria = { place, placeInput: "86442", radiusMiles: 10, maxWeeklyCents: 21000, includeUnknownCost: false };
+        const names = (listings) => searchListings(listings, criteria, { now: NOW }).results.map((r) => r.listing.programName);
+        assert.deepEqual(names(fromDatabase), names(demo));
+      });
+    });
+
+    it("applies the day-60 cutoff in the database query, for provider and research listings", async () => {
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const fixturesAt = async (now) =>
+          (await createDatabaseCatalog(async () => tx, { clock: () => now }).listPublished()).filter((l) => fixtureVersionIds.has(l.listingVersionId));
+        const before = await fixturesAt(new Date(EXPIRY.getTime() - 1));
+        assert.equal(before.length, 4);
+        assert.deepEqual([...new Set(before.map((l) => l.listingType))].sort(), ["PROVIDER_MANAGED", "RESEARCH"]);
+        assert.deepEqual(await fixturesAt(EXPIRY), [], "the query itself excludes listings at day 60");
+        assert.deepEqual(await fixturesAt(new Date(EXPIRY.getTime() + DAY)), []);
+
+        // A fresh confirmation restarts that listing's clock.
+        await tx.listingVersion.update({ where: { id: seedData.listingVersions.find((v) => v.programLocationId === seedData.ids.programLocations.riverbend).id }, data: { lastValidConfirmationAt: new Date(CONFIRMED.getTime() + 10 * DAY) } });
+        assert.deepEqual((await fixturesAt(EXPIRY)).map((l) => l.programName), ["Riverbend Transition House"]);
+      });
+    });
+
+    it("never returns draft or non-Arizona listings from the database", async () => {
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const reviewer = seedData.ids.accounts.reviewer;
+        const at = new Date("2026-11-19T17:00:00.000Z");
+        await tx.listingVersion.create({ data: { programLocationId: seedData.ids.programLocations.canyon, versionNumber: 3, listingType: "PROVIDER_MANAGED", status: "DRAFT" } });
+        const nevada = await tx.location.create({ data: { city: "Laughlin", state: "NV", publicLatitude: "35.167800", publicLongitude: "-114.573000", coordinatePrecision: "GENERALIZED", isFictional: true } });
+        const pl = await tx.programLocation.create({ data: { programId: seedData.ids.programs.mesa, locationId: nevada.id } });
+        const nevadaVersion = await tx.listingVersion.create({ data: { programLocationId: pl.id, versionNumber: 1, listingType: "RESEARCH", status: "PUBLISHED", reviewedById: reviewer, reviewedAt: at, publishedById: reviewer, publishedAt: at, lastValidConfirmationAt: at } });
+        const listings = await createDatabaseCatalog(async () => tx).listPublished({ now: NOW });
+        assert.ok(listings.every((l) => l.status === "PUBLISHED" && l.state === "AZ"));
+        assert.ok(!listings.some((l) => l.listingVersionId === nevadaVersion.id));
+        assert.equal(listings.filter((l) => l.programLocationId === seedData.ids.programLocations.canyon).length, 1);
       });
     });
   });

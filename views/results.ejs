@@ -1,0 +1,80 @@
+<%- include("partials/top") %>
+    <h1>Housing search results</h1>
+<% if (errors.length > 0) { %>
+<%- include("partials/error-summary") %>
+<% } %>
+<% if (applied) { %>
+    <p class="applied-summary" id="applied-summary">
+      <span class="applied-summary__label">Applied search:</span>
+<% for (const item of fmt.appliedCriteria(applied)) { %>
+      <span class="applied-summary__item"><%= item %></span>
+<% } %>
+      <span class="applied-summary__item">Sort: <%= fmt.sortLabel(search.sort) %></span>
+    </p>
+    <p class="results-jump"><a class="action-link" href="#results-heading">Go to results</a></p>
+<% } %>
+<%- include("partials/demo-notice") %>
+    <div class="results-layout">
+      <form class="search-form search-form--panel" action="/search" method="post" aria-labelledby="filters-heading" data-search-form>
+        <h2 class="search-form__heading" id="filters-heading">Search filters</h2>
+<%- include("partials/search-fields") %>
+<% if (appliedQuery !== null) { %>
+        <input type="hidden" name="applied" value="<%= appliedQuery %>">
+<% } %>
+        <p class="pending-status" role="status" data-pending-status><%= errors.length > 0 ? "Your changes were not applied. Fix the problem above, then select Apply filters." : "Showing your applied filters." %></p>
+        <div class="form-actions">
+          <button class="button button--primary" type="submit" name="intent" value="apply">Apply filters</button>
+<% if (appliedQuery !== null) { %>
+          <button class="button button--secondary" type="submit" name="intent" value="cancel">Cancel changes</button>
+<% } %>
+        </div>
+        <p class="field__hint search-form__later">Filters for eligibility, family, restrictions, services, transportation, accessibility and financial assistance are planned for a later version.</p>
+      </form>
+
+      <section class="results" aria-labelledby="results-heading">
+<% if (!applied) { %>
+        <h2 id="results-heading" tabindex="-1">No search applied yet</h2>
+        <p>Fix the highlighted field, then select Apply filters to see programs.</p>
+<% } else if (search.counts.total === 0 && broadening.length === 0) { %>
+        <h2 id="results-heading" tabindex="-1">No published programs to show</h2>
+        <p>There are no published programs available right now. Nothing has been counted from unpublished listings.</p>
+<% } else if (search.counts.total === 0) { %>
+        <h2 id="results-heading" tabindex="-1">No published programs match all of your criteria</h2>
+        <p>Your search is still applied exactly as shown above. Nothing has been relaxed or counted from unpublished listings. You can choose a broader search:</p>
+        <ul class="broaden">
+<% for (const option of broadening) { %>
+          <li>
+            <form class="broaden__form" action="/search" method="post">
+<% for (const [name, value] of option.fields) { %>
+              <input type="hidden" name="<%= name %>" value="<%= value %>">
+<% } %>
+              <button class="link-button" type="submit" name="intent" value="apply"><%= option.label %></button>
+              <span class="broaden__count">(<%= option.count === 0 ? "no published programs" : fmt.plural(option.count, "published program", "published programs") %>)</span>
+            </form>
+          </li>
+<% } %>
+        </ul>
+<% if (applied.place && unmappedCount > 0) { %>
+        <p class="results__note"><%= fmt.plural(unmappedCount, "published program has", "published programs have") %> no mapped location, so distance searches cannot include them. Searching all of Arizona does.</p>
+<% } %>
+<% } else { %>
+        <h2 id="results-heading" tabindex="-1"><%= showingPrevious ? "From your last applied search: " : "" %><%= fmt.plural(search.counts.total, search.counts.fictional === search.counts.total ? "fictional program" : "program", search.counts.fictional === search.counts.total ? "fictional programs" : "programs") %></h2>
+<% if (search.counts.unconfirmedCost > 0) { %>
+        <p class="results__note"><%= fmt.plural(search.counts.unconfirmedCost, "program has", "programs have") %> an unconfirmed weekly cost and <%= search.counts.unconfirmedCost === 1 ? "is" : "are" %> marked below.</p>
+<% } %>
+<% if (applied.place) { %>
+        <p class="results__note">Distances are approximate straight-line distances from <%= fmt.referencePoint(applied.place) %>, not driving distances or your device location.</p>
+<% } %>
+<% if (applied.maxWeeklyCents !== null) { %>
+        <p class="results__note">The budget compares required recurring housing charges converted to a weekly amount. Upfront charges are shown separately and are not included.</p>
+<% } %>
+        <p class="results__note">Accepting applications does not mean a bed is available.</p>
+        <ol class="result-list">
+<% for (const result of search.results) { %>
+<%- include("partials/result-card", { result }) %>
+<% } %>
+        </ol>
+<% } %>
+      </section>
+    </div>
+<%- include("partials/bottom") %>

@@ -94,16 +94,16 @@ describe("browser: keyboard and layout", () => {
     const { context, page } = await openPage(VIEWPORTS[3], "/");
     try {
       const order = [];
-      for (let i = 0; i < 3; i += 1) {
+      for (let i = 0; i < 4; i += 1) {
         await page.keyboard.press("Tab");
         const state = await focusState(page);
-        order.push(state.text);
+        order.push(state.id || state.text);
         assert.equal(state.outlineStyle, "solid", `${state.text} shows a focus outline`);
         assert.ok(state.outlineWidth >= 2, `${state.text} focus outline is at least 2px`);
         assert.ok(state.top >= 0 && state.bottom <= state.viewportHeight, `${state.text} is on screen when focused`);
-        assert.ok(state.height >= 44, `${state.text} target is at least 44px high (got ${state.height})`);
+        assert.ok(state.height >= 44, `${state.id || state.text} target is at least 44px high (got ${state.height})`);
       }
-      assert.deepEqual(order, ["Skip to main content", "SteadRoute", "What SteadRoute is planned to include"]);
+      assert.deepEqual(order, ["Skip to main content", "SteadRoute", "Find housing", "place"], "header first, then the search form");
     } finally {
       await context.close();
     }
@@ -117,7 +117,7 @@ describe("browser: keyboard and layout", () => {
       await page.keyboard.press("Enter");
       assert.equal((await focusState(page)).id, "main");
       await page.keyboard.press("Tab");
-      assert.equal((await focusState(page)).text, "What SteadRoute is planned to include", "next Tab continues inside main");
+      assert.equal((await focusState(page)).id, "place", "next Tab reaches the search form inside main");
     } finally {
       await context.close();
     }

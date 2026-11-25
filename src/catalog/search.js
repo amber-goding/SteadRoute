@@ -1,0 +1,227 @@
+// Public housing search (PRD section 10, first slice): city/ZIP + radius and
+// maximum weekly cost over published Arizona listings.
+//
+// Rules enforced here, whichever catalog source supplied the listings:
+// - only PUBLISHED listings in Arizona are searchable, and only before day 60
+//   after their last valid confirmation (PRD section 9), checked against the
+//   `now` supplied for the request;
+// - distance is approximate straight-line distance from the selected
+//   reference point; a listing without public coordinates cannot satisfy a
+//   radius;
+// - the budget compares the converted mandatory recurring cost (upper bound
+//   of a range); unknown or conditional costs cannot satisfy it unless the
+//   person explicitly chose to include them, and those results are marked;
+// - nearest first with a destination, otherwise program name; ties break by
+//   program name, then program-location ID;
+// - nothing is relaxed silently: broadening is offered as explicit choices.
+
+import { canonicalPlaceInput } from "./reference-points.js";
+import { distanceMiles, hasCoordinates } from "./geo.js";
+import { recurringCostSummary, upfrontCostSummary, budgetOutcome } from "./costs.js";
+import { isFresh } from "./freshness.js";
+
+export const RADIUS_OPTIONS = Object.freeze([5, 10, 25, 50]);
+export const DEFAULT_RADIUS = 10;
+export const MAX_PLACE_LENGTH = 80;
+export const MAX_WEEKLY_CENTS = 1_000_000; // $10,000 a week
+
+const first = (value) => (Array.isArray(value) ? value[0] : value);
+const text = (value) => {
+  const v = first(value);
+  return typeof v === "string" ? v : "";
+};
+const isChecked = (value) => ["1", "on", "true", "yes"].includes(text(value).trim().toLowerCase());
+
+// Dollars with an optional leading "$", optional cents (one or two digits),
+// and commas only as thousands separators between groups of three digits.
+// Spaces inside the number and misplaced commas ("20,00", "2 00") are
+// rejected rather than stripped, so a typo never becomes a different budget.
+const DOLLARS = /^\$?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?$/;
+
+export function parseDollarsToCents(input) {
+  const match = DOLLARS.exec(input.trim());
+  if (!match) return null;
+  const digits = match[1].replaceAll(",", "");
+  if (digits.length > 7) return null;
+  return Number(digits) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
+}
+
+export function centsToDollarsInput(cents) {
+  const dollars = Math.floor(cents / 100);
+  const rest = cents % 100;
+  return rest === 0 ? String(dollars) : `${dollars}.${String(rest).padStart(2, "0")}`;
+}
+
+const listWords = (items) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`);
+
+function placeMessage(problem, index) {
+  const where = index.isDemo ? "the demonstration reference points" : "our Arizona place list";
+  switch (problem) {
+    case "zip-outside-arizona":
+      return "SteadRoute searches Arizona only. Enter an Arizona city or ZIP code.";
+    case "zip-not-listed":
+      return `That ZIP code isn't one of ${where} yet. Try ${listWords(index.zipCodes.slice(0, 4))}.`;
+    default:
+      return `We couldn't find that city among ${where}. Check the spelling, try ${listWords(index.cityNames.slice(0, 3))}, or enter a 5-digit ZIP code.`;
+  }
+}
+
+// Validates submitted search fields. Returns the values to show in the form
+// (exactly as entered), the normalized criteria (null when anything is
+// invalid, so a partly valid search is never applied), and field errors.
+export function readSearchForm(query, placeIndex) {
+  const raw = {
+    place: text(query.place).trim(),
+    radius: text(query.radius).trim(),
+    maxWeekly: text(query.maxWeekly).trim(),
+    unknownCost: isChecked(query.unknownCost),
+  };
+  const errors = [];
+
+  let place = null;
+  if (raw.place.length > MAX_PLACE_LENGTH) {
+    errors.push({ field: "place", message: `Enter a city or ZIP code of ${MAX_PLACE_LENGTH} characters or fewer.` });
+  } else if (raw.place !== "") {
+    const found = placeIndex.lookup(raw.place);
+    if (found.point) place = found.point;
+    else errors.push({ field: "place", message: placeMessage(found.problem, placeIndex) });
+  }
+
+  let radius = DEFAULT_RADIUS;
+  if (raw.radius !== "") {
+    const value = Number(raw.radius);
+    if (/^\d+$/.test(raw.radius) && RADIUS_OPTIONS.includes(value)) radius = value;
+    else errors.push({ field: "radius", message: `Choose a distance of ${listWords(RADIUS_OPTIONS.map((r) => `${r}`))} miles.` });
+  }
+
+  let maxWeeklyCents = null;
+  if (raw.maxWeekly !== "") {
+    const cents = parseDollarsToCents(raw.maxWeekly);
+    if (cents === null) errors.push({ field: "maxWeekly", message: "Enter a weekly amount in dollars, such as 200, 175.50 or 1,200, with commas only between thousands, or leave it empty for any budget." });
+    else if (cents > MAX_WEEKLY_CENTS) errors.push({ field: "maxWeekly", message: "Enter a weekly amount of $10,000 or less." });
+    else maxWeeklyCents = cents;
+  }
+
+  const values = {
+    place: raw.place,
+    radius: String(errors.some((e) => e.field === "radius") ? DEFAULT_RADIUS : radius),
+    maxWeekly: raw.maxWeekly,
+    unknownCost: raw.unknownCost,
+  };
+
+  if (errors.length > 0) return { values, criteria: null, errors };
+
+  const criteria = Object.freeze({
+    place,
+    placeInput: place ? canonicalPlaceInput(place) : null,
+    radiusMiles: place ? radius : null,
+    maxWeeklyCents,
+    includeUnknownCost: maxWeeklyCents !== null && raw.unknownCost,
+  });
+  // After a successful search the form shows the applied criteria.
+  return { values: formValuesFor(criteria), criteria, errors };
+}
+
+export function formValuesFor(criteria) {
+  return {
+    place: criteria?.placeInput ?? "",
+    radius: String(criteria?.radiusMiles ?? DEFAULT_RADIUS),
+    maxWeekly: criteria?.maxWeeklyCents != null ? centsToDollarsInput(criteria.maxWeeklyCents) : "",
+    unknownCost: criteria?.includeUnknownCost === true,
+  };
+}
+
+// Form fields for applied criteria, as [name, value] pairs. Criteria travel
+// only in POST bodies (hidden fields), never in URLs, because a destination
+// or budget left in a shared device's browser history could reveal plans.
+export function formFields(criteria) {
+  const fields = [];
+  if (criteria.place) {
+    fields.push(["place", criteria.placeInput], ["radius", String(criteria.radiusMiles)]);
+  }
+  if (criteria.maxWeeklyCents !== null) {
+    fields.push(["maxWeekly", centsToDollarsInput(criteria.maxWeeklyCents)]);
+    if (criteria.includeUnknownCost) fields.push(["unknownCost", "1"]);
+  }
+  return fields;
+}
+
+// The applied criteria serialized into one hidden "applied" form field, so a
+// failed submission or Cancel changes can return to them.
+export function toQueryString(criteria) {
+  return new URLSearchParams(formFields(criteria)).toString();
+}
+
+export function isSearchable(listing, now) {
+  return listing?.status === "PUBLISHED" && listing?.state === "AZ" && isFresh(listing, now);
+}
+
+function evaluate(listing, criteria) {
+  let miles = null;
+  if (criteria.place) {
+    if (!hasCoordinates(listing)) return null; // unknown distance cannot satisfy a radius
+    miles = distanceMiles(criteria.place, listing);
+    if (miles > criteria.radiusMiles) return null;
+  }
+  const cost = recurringCostSummary(listing.recurringCost);
+  let budget = "not-applied";
+  if (criteria.maxWeeklyCents !== null) {
+    budget = budgetOutcome(cost, criteria.maxWeeklyCents);
+    if (budget === "over") return null;
+    if (budget === "unknown" && !criteria.includeUnknownCost) return null;
+  }
+  return {
+    listing,
+    distanceMiles: miles,
+    cost,
+    upfront: upfrontCostSummary(listing.upfrontCost),
+    budget,
+    costUnconfirmedIncluded: budget === "unknown",
+  };
+}
+
+const compareIds = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const byName = (a, b) =>
+  a.listing.programName.localeCompare(b.listing.programName, "en", { sensitivity: "base" }) || compareIds(a.listing.programLocationId, b.listing.programLocationId);
+const byDistance = (a, b) => a.distanceMiles - b.distanceMiles || byName(a, b);
+
+export function searchListings(listings, criteria, { now } = {}) {
+  const results = [];
+  for (const listing of listings) {
+    if (!isSearchable(listing, now)) continue;
+    const result = evaluate(listing, criteria);
+    if (result) results.push(result);
+  }
+  const sort = criteria.place ? "nearest" : "name";
+  results.sort(sort === "nearest" ? byDistance : byName);
+  return {
+    results,
+    sort,
+    counts: {
+      total: results.length,
+      unconfirmedCost: results.filter((r) => r.costUnconfirmedIncluded).length,
+      fictional: results.filter((r) => r.listing.isFictional).length,
+    },
+  };
+}
+
+// Explicit, user-selected ways to broaden a search that found nothing.
+// Counts are of searchable listings only (published, Arizona, before day 60);
+// nothing changes until the person chooses an option.
+export function broadeningOptions(listings, criteria, { now } = {}) {
+  const options = [];
+  if (criteria.place) {
+    const wider = RADIUS_OPTIONS.find((r) => r > criteria.radiusMiles);
+    if (wider) options.push({ kind: "radius", label: `Search within ${wider} miles of ${criteria.place.name}`, criteria: { ...criteria, radiusMiles: wider } });
+  }
+  if (criteria.maxWeeklyCents !== null) {
+    if (!criteria.includeUnknownCost) {
+      options.push({ kind: "unknown-cost", label: "Also show programs whose weekly cost is not confirmed yet", criteria: { ...criteria, includeUnknownCost: true } });
+    }
+    options.push({ kind: "any-cost", label: "Remove the maximum weekly cost", criteria: { ...criteria, maxWeeklyCents: null, includeUnknownCost: false } });
+  }
+  if (criteria.place) {
+    options.push({ kind: "all-arizona", label: "Search all of Arizona, without a city or ZIP", criteria: { ...criteria, place: null, placeInput: null, radiusMiles: null } });
+  }
+  return options.map((option) => ({ ...option, fields: formFields(option.criteria), count: searchListings(listings, option.criteria, { now }).counts.total }));
+}

@@ -9,6 +9,7 @@
 import { existsSync } from "node:fs";
 import { createPrismaClient } from "../src/db.js";
 import * as data from "./seed-data.js";
+import { applyFixtures } from "./seed-apply.js";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 
@@ -22,15 +23,6 @@ if (process.env.NODE_ENV === "production") {
 }
 if (!process.env.DATABASE_URL) {
   fail("DATABASE_URL is not set. Configure an authorized development database in your untracked .env file.");
-}
-
-const omitId = ({ id, ...rest }) => rest;
-
-async function upsertAll(delegate, rows, { appendOnly = false } = {}) {
-  for (const row of rows) {
-    await delegate.upsert({ where: { id: row.id }, create: row, update: appendOnly ? {} : omitId(row) });
-  }
-  return rows.length;
 }
 
 const prisma = await createPrismaClient(process.env.DATABASE_URL);
@@ -48,25 +40,7 @@ try {
     fail(`the database contains records not marked fictional (${found.map(([table, count]) => `${table}: ${count}`).join(", ")}).`);
   }
 
-  const counts = await prisma.$transaction(
-    async (tx) => ({
-      agencies: await upsertAll(tx.agency, data.agencies),
-      facilities: await upsertAll(tx.facility, data.facilities),
-      accounts: await upsertAll(tx.account, data.accounts),
-      organizations: await upsertAll(tx.organization, data.organizations),
-      programs: await upsertAll(tx.program, data.programs),
-      locations: await upsertAll(tx.location, data.locations),
-      locationConfidentialDetails: await upsertAll(tx.locationConfidentialDetail, data.locationConfidentialDetails),
-      programLocations: await upsertAll(tx.programLocation, data.programLocations),
-      listingVersions: await upsertAll(tx.listingVersion, data.listingVersions),
-      sourceEvidence: await upsertAll(tx.sourceEvidence, data.sourceEvidence),
-      participantProfiles: await upsertAll(tx.participantProfile, data.participantProfiles),
-      accessAssignments: await upsertAll(tx.accessAssignment, data.accessAssignments),
-      participantCapabilities: await upsertAll(tx.participantCapability, data.participantCapabilities),
-      participantCapabilityChanges: await upsertAll(tx.participantCapabilityChange, data.participantCapabilityChanges, { appendOnly: true }),
-    }),
-    { timeout: 30000 },
-  );
+  const counts = await prisma.$transaction((tx) => applyFixtures(tx, data), { timeout: 30000 });
 
   process.stdout.write(`Fictional seed applied (upserted by fixed ID):\n${Object.entries(counts).map(([table, count]) => `  ${table}: ${count}`).join("\n")}\n`);
 } finally {

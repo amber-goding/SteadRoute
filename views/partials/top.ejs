@@ -14,6 +14,9 @@
   <header class="site-header">
     <div class="wrap site-header__inner">
       <a class="wordmark" href="/">SteadRoute</a>
+      <nav class="site-nav" aria-label="Main">
+        <a class="site-nav__link" href="/"<% if (locals.currentSection === "search") { %> aria-current="page"<% } %>>Find housing</a>
+      </nav>
       <p class="build-label">Development build</p>
     </div>
   </header>

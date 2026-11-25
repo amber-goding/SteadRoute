@@ -2,6 +2,7 @@ import { createServer, request } from "node:http";
 import { loadConfig } from "../src/config.js";
 import { createLogger } from "../src/logger.js";
 import { createApp } from "../src/app.js";
+import { createDemoCatalog } from "../src/catalog/demo-catalog.js";
 
 export const SKIPPED_DATABASE = Object.freeze({ status: "skipped", reason: "DATABASE_URL is not configured" });
 
@@ -20,11 +21,12 @@ export function captureLogger() {
   return { logger: createLogger({ stdout: sink, stderr: sink }), lines, entries: () => lines.map((line) => JSON.parse(line)) };
 }
 
-export async function startTestServer({ checkDatabase = async () => SKIPPED_DATABASE, extraRoutes, logger, config } = {}) {
+export async function startTestServer({ checkDatabase = async () => SKIPPED_DATABASE, extraRoutes, logger, config, catalog } = {}) {
   const app = createApp({
     config: config ?? testConfig(),
     logger: logger ?? createLogger({ silent: true }),
     checkDatabase,
+    catalog: catalog ?? createDemoCatalog(),
     extraRoutes,
   });
   const server = createServer(app);

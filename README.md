@@ -2,11 +2,21 @@
 
 Owner: Amber Goding. Planning baseline prepared November 24, 2026.
 
-SteadRoute helps people preparing for release compare Arizona reentry transitional housing and sober living programs. This repository holds the shared instructions, the complete approved PRD and screen figures, the implementation sequence and the application. Milestone 1 (the application foundation described below) is implemented and awaiting review; the research journey and all other workflows are not built yet. See `docs/BUILD_STATUS.md` for verified results and open gaps.
+SteadRoute helps people preparing for release compare Arizona reentry transitional housing and sober living programs. This repository holds the shared instructions, the complete approved PRD and screen figures, the implementation sequence and the application. Milestone 1 (foundation) is committed; the first slice of milestone 2 (public search and results) is implemented and awaiting review. Program profiles, detailed policy filters, saves, comparison, sign-in and every role workspace are not built yet. See `docs/BUILD_STATUS.md` for verified results and open gaps.
 
-## Application (milestone 1 foundation)
+## Application
 
-One Node.js/Express application with EJS pages, plain CSS and Prisma/PostgreSQL. What works today: a provisional accessible homepage, static assets, `/health`, deliberate 404/403/500 pages, validated configuration, the initial people/scoped-access/catalog schema with one migration, and a repeatable fictional seed. Search, sign-in and every role workspace are not built; workspace URLs return 403 regardless of headers, cookies or query strings.
+One Node.js/Express application with EJS pages, plain CSS, a little progressive-enhancement JavaScript, and Prisma/PostgreSQL. What works today:
+
+- **Housing search** (`/`) and **results** (`/search`): city or ZIP within 5, 10, 25 or 50 miles and a maximum weekly cost, applied only when submitted. Only published Arizona listings appear, and only before day 60 after their last valid confirmation (PRD section 9), checked at each search for provider and research listings alike. Distance is approximate straight-line distance from a city or ZIP reference point (never device location). The budget compares the mandatory recurring cost converted to a weekly amount (daily × 7, every two weeks ÷ 2, every four weeks ÷ 4, calendar month × 12 ÷ 52); upfront charges are shown separately. Budgets accept forms like `200`, `175.50` or `$1,200.50` and reject malformed ones such as `20,00`. Unknown costs or locations never satisfy a filter; unconfirmed costs can be included on purpose and are marked. Criteria stay applied on errors and when nothing matches, with explicit choices to broaden.
+- **No criteria in URLs.** Search, Apply filters, Cancel changes and the broadening choices all submit POST forms, so a destination or budget never appears in the address bar or browser history. Everything works with the keyboard and without JavaScript. `GET /search` browses all of Arizona and ignores query parameters. The trade-off: a results page cannot be bookmarked, and reloading it asks to resend the form.
+- `/health`, deliberate 404/403/500 pages, validated configuration, the people/scoped-access/catalog schema with one migration, and a repeatable fictional seed. Workspace URLs return 403 regardless of headers, cookies or query strings.
+
+Search reads from a catalog source chosen by `CATALOG_SOURCE`: `demo` (the fictional seed fixtures served from memory, so `npm run dev` works without a database; the default outside production and refused in production) or `database` (published listings through Prisma; required in production). The demo source checks freshness as of a fixed, labeled simulated date (Nov 24, 2026), so the fictional demonstration shows the same results whenever it runs; the database source uses the real clock. City and ZIP locations come from a small, labeled set of approximate **demonstration** reference points (`src/catalog/reference-points.js`), not an official dataset.
+
+### Try it
+
+Run `npm run dev`, open `http://127.0.0.1:3000`, enter `86442`, keep **Within 10 miles**, enter `200` as the maximum weekly cost and select **Search programs**. Two fictional programs appear: Canyon Path Residence (about 2 miles, $175 a week) and Riverbend Transition House (about 4 miles, $150 a week). Clear the budget and apply again to see Desert Crossing Living at $210 a week, converted from $910 per calendar month. Try `Phoenix` for a search with no matches.
 
 ### Requirements
 
@@ -28,11 +38,11 @@ Put real values only in the untracked `.env` file or the host's environment vari
 
 | Command | Purpose |
 | --- | --- |
-| `npm run dev` | Start with automatic restart on file changes (`node --watch`). |
+| `npm run dev` | Start with automatic restart on file changes (`node --watch`). Uses the fictional demo catalog unless `CATALOG_SOURCE=database`. |
 | `npm start` | Start the server (documented entry point: `src/server.js`). Default `http://127.0.0.1:3000`. |
 | `npm run check` | Syntax-check project files, validate the Prisma schema and run `npm test`. |
-| `npm test` | Unit, HTTP, log-privacy, seed and migration-rule tests. The migration rules run on the in-process PGlite engine (PostgreSQL compiled to WebAssembly); no database service or browser is needed. |
-| `npm run test:browser` | Keyboard and responsive-layout checks in Chrome at 320, 390, 768 and 1280 px. Screenshots go to `test-results/browser/` (untracked). |
+| `npm test` | Unit, HTTP, search, log-privacy, seed and migration-rule tests. The migration rules run on the in-process PGlite engine (PostgreSQL compiled to WebAssembly); no database service or browser is needed. |
+| `npm run test:browser` | Keyboard, search-journey and responsive-layout checks in Chrome at 320, 390, 768 and 1280 px. Screenshots go to `test-results/browser/` (untracked). |
 | `npm run test:db` | Prisma-level database tests against a real PostgreSQL database. Runs only when `TEST_DATABASE_URL` points to a disposable, already-migrated database; otherwise every test is reported as skipped. |
 | `npm run prisma:validate` / `npm run prisma:generate` | Validate the schema / regenerate the client. |
 | `npm run db:migrate` | Apply committed migrations (`prisma migrate deploy`). |
@@ -42,7 +52,7 @@ Put real values only in the untracked `.env` file or the host's environment vari
 
 Database workflow against an authorized development database: `npm run db:migrate`, `npm run db:seed` (twice is fine), then `npm run db:verify`. The seed refuses to run when `NODE_ENV=production` or when the database already holds records not marked fictional, and it never deletes data. Every seeded grant is attributed: a fictional administrator (no credentials; stands in for the controlled setup command, which is not built yet) grants supervisors and the reviewer, who grant the rest. For `npm run test:db`, first migrate the disposable test database (`DATABASE_URL=<test url> npx prisma migrate deploy`), then set `TEST_DATABASE_URL`.
 
-Server logs record request paths without query strings. Error logs keep the error name, code, call-site frames and a reference shown on the error page, never the error message.
+Search criteria travel only in POST bodies, which are never logged; server logs record request paths without query strings, and search result pages are sent with `Cache-Control: no-store`. Error logs keep the error name, code, call-site frames and a reference shown on the error page, never the error message.
 
 ### Health response
 
@@ -50,9 +60,9 @@ Server logs record request paths without query strings. Error logs keep the erro
 
 ### Layout
 
-- `src/` server code: `server.js` (entry), `app.js` (Express app factory), `config.js`, `db.js`, `log-safety.js`, `routes/`, `middleware/`.
-- `views/` EJS pages and partials. `public/` static assets served at `/assets`.
-- `prisma/` schema, migrations, fictional seed. `scripts/` syntax check and seed verification (`scripts/lib/seed-report.js`). `test/` automated tests.
+- `src/` server code: `server.js` (entry), `app.js` (Express app factory), `config.js`, `db.js`, `log-safety.js`, `routes/`, `middleware/`, and `catalog/` (search rules in `search.js`, the day-60 freshness rule in `freshness.js`, cost conversion in `costs.js`, distance in `geo.js`, demo reference points, the shared listing shape, the demo and database catalog sources, and display text in `format.js`).
+- `views/` EJS pages and partials. `public/` static assets served at `/assets` (CSS, icon and `js/search-form.js`).
+- `prisma/` schema, migrations, fictional seed (`seed-data.js`, `seed-apply.js`, `seed.js`). `scripts/` syntax check and seed verification (`scripts/lib/seed-report.js`). `test/` automated tests.
 - `private-storage/` (untracked) is the default private file directory. Configuration rejects any location physically inside `public/` or `views/`, following symbolic links and Windows junctions, and checks again after creating the directory.
 
 ### Dependencies
@@ -102,4 +112,4 @@ Stakeholder nonresponse is not a development dependency. Continue the approved b
 
 ## Build sequence
 
-Milestone 1 (foundation) is implemented and awaiting review and an owner-approved checkpoint. Next is the tested core research journey with provisional accessible UI; then the owner reviews the three existing concepts and records a selection before styling expands across the remaining workspaces. Codex normally plans and reviews in Build & Prompts while Amber runs implementation prompts in Claude Code; either tool may switch roles through the shared handoff, with one implementation writer at a time. No service credentials are included. Configure secrets outside chat when required. Hosting provisioning, paid calls, commits and deployment require separate authorization. Do not create prompt history; keep concise current status and decisions instead.
+Milestone 1 (foundation) is committed. The tested core research journey with provisional accessible UI is in progress: its first slice (search and results) awaits review, and program profiles, detailed policy filters, saves and comparison follow. Then the owner reviews the three existing concepts and records a selection before styling expands across the remaining workspaces. Codex normally plans and reviews in Build & Prompts while Amber runs implementation prompts in Claude Code; either tool may switch roles through the shared handoff, with one implementation writer at a time. No service credentials are included. Configure secrets outside chat when required. Hosting provisioning, paid calls, commits and deployment require separate authorization. Do not create prompt history; keep concise current status and decisions instead.

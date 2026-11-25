@@ -29,7 +29,13 @@ if (storageProblem) {
 }
 
 const database = createDatabase(config, logger);
-const app = createApp({ config, logger, checkDatabase: database.check });
+// The fictional demo catalog is loaded only when selected (never in
+// production; configuration refuses that combination).
+const catalog =
+  config.catalogSource === "demo"
+    ? (await import("./catalog/demo-catalog.js")).createDemoCatalog()
+    : (await import("./catalog/database-catalog.js")).createDatabaseCatalog(database.getClient);
+const app = createApp({ config, logger, checkDatabase: database.check, catalog });
 const server = createServer(app);
 
 server.on("error", (error) => {
@@ -43,6 +49,7 @@ server.listen(config.port, config.host, () => {
     url: `http://${config.host}:${port}`,
     environment: config.nodeEnv,
     database: database.configured ? "configured" : "not configured",
+    catalog: config.catalogSource === "demo" ? "fictional demo fixtures" : "database",
   });
 });
 

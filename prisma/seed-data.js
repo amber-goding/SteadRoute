@@ -122,18 +122,23 @@ export const programs = [
   { id: ids.programs.mesa, organizationId: ids.organizations.mesa, name: "Mesa Grove House", category: "TRANSITIONAL_HOUSING" },
 ];
 
-// Generalized public coordinates (illustrative). Milestone 2 aligns them with
-// the selected city/ZIP reference points.
+// Generalized public coordinates (fictional). Aligned with the demonstration
+// reference points (src/catalog/reference-points.js) so that, from the ZIP
+// 86442 point, the programs sit about 2, 4, 8 and 16 miles away, as in the
+// accepted wireframes and design previews.
 export const locations = [
-  { id: ids.locations.canyon, city: "Bullhead City", state: "AZ", postalCode: "86442", publicLatitude: "35.105000", publicLongitude: "-114.580000", coordinatePrecision: "GENERALIZED", isFictional: true },
-  { id: ids.locations.riverbend, city: "Bullhead City", state: "AZ", postalCode: "86429", publicLatitude: "35.140000", publicLongitude: "-114.570000", coordinatePrecision: "GENERALIZED", isFictional: true },
-  { id: ids.locations.desert, city: "Fort Mohave", state: "AZ", postalCode: "86426", publicLatitude: "35.000000", publicLongitude: "-114.590000", coordinatePrecision: "GENERALIZED", isFictional: true },
-  { id: ids.locations.mesa, city: "Mohave Valley", state: "AZ", postalCode: "86440", publicLatitude: "34.890000", publicLongitude: "-114.600000", coordinatePrecision: "GENERALIZED", isFictional: true },
+  { id: ids.locations.canyon, city: "Bullhead City", state: "AZ", postalCode: "86442", publicLatitude: "35.123500", publicLongitude: "-114.588000", coordinatePrecision: "GENERALIZED", isFictional: true },
+  { id: ids.locations.riverbend, city: "Bullhead City", state: "AZ", postalCode: "86429", publicLatitude: "35.152000", publicLongitude: "-114.575000", coordinatePrecision: "GENERALIZED", isFictional: true },
+  { id: ids.locations.desert, city: "Fort Mohave", state: "AZ", postalCode: "86426", publicLatitude: "34.980000", publicLongitude: "-114.585000", coordinatePrecision: "GENERALIZED", isFictional: true },
+  { id: ids.locations.mesa, city: "Mohave Valley", state: "AZ", postalCode: "86440", publicLatitude: "34.864000", publicLongitude: "-114.595000", coordinatePrecision: "GENERALIZED", isFictional: true },
 ];
 
-// Kept apart from public location fields; never displayed or used for distance.
+// Kept apart from public location fields; never displayed or used for
+// distance. Deliberately placed close to the ZIP 86442 reference point, far
+// from Desert Crossing's public point (about 8 miles), so tests can detect
+// any use of confidential coordinates in distance results.
 export const locationConfidentialDetails = [
-  { id: seedId(T.confidential, 1), locationId: ids.locations.desert, addressLine: "Fictional confidential address (not for display)", latitude: "35.003100", longitude: "-114.588200" },
+  { id: seedId(T.confidential, 1), locationId: ids.locations.desert, addressLine: "Fictional confidential address (not for display)", latitude: "35.096100", longitude: "-114.591200" },
 ];
 
 // Research-only program-locations cannot enable interactions (database CHECK).

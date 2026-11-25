@@ -81,6 +81,20 @@ describe("configuration", () => {
     assert.match(problemsFor({ PRIVATE_STORAGE_DIR: "views/uploads" }).message, /outside the views directory/);
   });
 
+  it("serves the fictional demo catalog by default outside production and the database in production", () => {
+    assert.equal(loadConfig({}).catalogSource, "demo");
+    assert.equal(loadConfig({ NODE_ENV: "test" }).catalogSource, "demo");
+    assert.equal(loadConfig({ DATABASE_URL: "postgresql://u:p@db.invalid/app" }).catalogSource, "demo", "a configured database does not switch the source by itself");
+    assert.equal(loadConfig({ NODE_ENV: "production", DATABASE_URL: "postgresql://u:p@db.invalid/app" }).catalogSource, "database");
+    assert.equal(loadConfig({ CATALOG_SOURCE: "database", DATABASE_URL: "postgresql://u:p@db.invalid/app" }).catalogSource, "database");
+  });
+
+  it("refuses the demo catalog in production and the database catalog without a database", () => {
+    assert.match(problemsFor({ NODE_ENV: "production", DATABASE_URL: "postgresql://u:p@db.invalid/app", CATALOG_SOURCE: "demo" }).message, /CATALOG_SOURCE=demo serves fictional fixtures/);
+    assert.match(problemsFor({ CATALOG_SOURCE: "database" }).message, /CATALOG_SOURCE=database requires DATABASE_URL/);
+    assert.match(problemsFor({ CATALOG_SOURCE: "fixtures" }).message, /CATALOG_SOURCE must be one of: demo, database/);
+  });
+
   it("accepts private storage in a sibling or absolute location", () => {
     assert.equal(loadConfig({ PRIVATE_STORAGE_DIR: "private-storage" }).privateStorageDir, path.join(PROJECT_ROOT, "private-storage"));
     const absolute = path.resolve(PROJECT_ROOT, "..", "steadroute-private-files");

@@ -1,0 +1,45 @@
+// Progressive enhancement for the search filters. Everything works without
+// it: filters apply only when the form is submitted, and "Cancel changes" is
+// a submit button that returns to the applied search (both POST, so criteria
+// never appear in a URL).
+//
+// - Marks unapplied changes, so pending choices are distinguished from the
+//   applied search shown above the results.
+// - Moves focus to the error summary after a failed submission, and from an
+//   error summary link to its field.
+(() => {
+  const summary = document.querySelector(".error-summary");
+  if (summary) {
+    if (document.activeElement === document.body || document.activeElement === null) summary.focus();
+    summary.addEventListener("click", (event) => {
+      const link = event.target.closest("a[href^='#']");
+      const field = link && document.getElementById(link.getAttribute("href").slice(1));
+      if (!field) return;
+      event.preventDefault();
+      const label = document.querySelector(`label[for="${field.id}"]`);
+      (label || field).scrollIntoView({ block: "start" });
+      field.focus({ preventScroll: true });
+    });
+  }
+
+  const form = document.querySelector("[data-search-form]");
+  const status = form && form.querySelector("[data-pending-status]");
+  if (!form || !status) return;
+
+  const fields = [...form.elements].filter((el) => el.name && el.type !== "hidden" && el.type !== "submit");
+  const initialValue = (el) => {
+    if (el.type === "checkbox") return String(el.defaultChecked);
+    if (el.tagName === "SELECT") return ([...el.options].find((option) => option.defaultSelected) || el.options[0]).value;
+    return el.defaultValue;
+  };
+  const currentValue = (el) => (el.type === "checkbox" ? String(el.checked) : el.value);
+  const initialText = status.textContent;
+
+  const update = () => {
+    const dirty = fields.some((el) => currentValue(el) !== initialValue(el));
+    form.classList.toggle("is-dirty", dirty);
+    status.textContent = dirty ? "Changes waiting to be applied. Select Apply filters to update the results, or Cancel changes." : initialText;
+  };
+  form.addEventListener("input", update);
+  form.addEventListener("change", update);
+})();

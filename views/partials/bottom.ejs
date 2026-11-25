@@ -5,5 +5,8 @@
       <p>SteadRoute does not make admission, placement or release decisions.</p>
     </div>
   </footer>
+<% for (const src of (locals.scripts || [])) { %>
+  <script src="<%= src %>" defer></script>
+<% } %>
 </body>
 </html>

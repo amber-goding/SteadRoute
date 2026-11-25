@@ -1,0 +1,55 @@
+<%
+  // The homepage shows the distance and cost explanations beside the fields;
+  // the results page shows them once in the results area instead.
+  const notes = locals.showFieldNotes === true;
+  const errorFor = (field) => (locals.errors || []).find((e) => e.field === field)?.message;
+  const describedBy = (...ids) => ids.filter(Boolean).join(" ");
+  const placeError = errorFor("place");
+  const radiusError = errorFor("radius");
+  const budgetError = errorFor("maxWeekly");
+%>
+      <div class="search-fields">
+        <div class="field field--place<%= placeError ? " field--error" : "" %>">
+          <label class="field__label" for="place">Destination city or ZIP code</label>
+<% if (locals.referenceNotice) { %>
+          <p class="field__hint" id="place-hint">Demo places include <%= placeIndex.cityNames.slice(0, 3).join(", ") %>, and ZIP codes such as <%= placeIndex.zipCodes.slice(0, 3).join(", ") %>.</p>
+<% } %>
+<% if (placeError) { %>
+          <p class="field__error" id="place-error"><span class="visually-hidden">Error: </span><%= placeError %></p>
+<% } %>
+          <input class="input" id="place" name="place" type="text" value="<%= values.place %>" maxlength="<%= maxPlaceLength %>" autocomplete="off" spellcheck="false" aria-describedby="<%= describedBy(locals.referenceNotice && "place-hint", placeError && "place-error", notes && "distance-note") %>"<% if (placeError) { %> aria-invalid="true"<% } %>>
+        </div>
+        <div class="field field--radius<%= radiusError ? " field--error" : "" %>">
+          <label class="field__label" for="radius">Within</label>
+<% if (radiusError) { %>
+          <p class="field__error" id="radius-error"><span class="visually-hidden">Error: </span><%= radiusError %></p>
+<% } %>
+          <select class="select" id="radius" name="radius"<% if (radiusError || notes) { %> aria-describedby="<%= describedBy(radiusError && "radius-error", notes && "distance-note") %>"<% } %><% if (radiusError) { %> aria-invalid="true"<% } %>>
+<% for (const miles of radiusOptions) { %>
+            <option value="<%= miles %>"<% if (String(miles) === values.radius) { %> selected<% } %>><%= miles %> miles</option>
+<% } %>
+          </select>
+        </div>
+        <div class="field field--budget<%= budgetError ? " field--error" : "" %>">
+          <label class="field__label" for="maxWeekly">Maximum weekly cost</label>
+          <p class="field__hint" id="maxWeekly-hint">In dollars. Leave empty for any budget.</p>
+<% if (budgetError) { %>
+          <p class="field__error" id="maxWeekly-error"><span class="visually-hidden">Error: </span><%= budgetError %></p>
+<% } %>
+          <div class="input-money">
+            <span class="input-money__symbol" aria-hidden="true">$</span>
+            <input class="input" id="maxWeekly" name="maxWeekly" type="text" inputmode="decimal" value="<%= values.maxWeekly %>" placeholder="Any budget" autocomplete="off" aria-describedby="<%= describedBy("maxWeekly-hint", budgetError && "maxWeekly-error", notes && "cost-note") %>"<% if (budgetError) { %> aria-invalid="true"<% } %>>
+          </div>
+        </div>
+        <div class="field field--check">
+          <input class="checkbox" type="checkbox" id="unknownCost" name="unknownCost" value="1"<% if (values.unknownCost) { %> checked<% } %> aria-describedby="unknownCost-hint">
+          <label class="checkbox-label" for="unknownCost">Also show programs whose weekly cost is not confirmed yet</label>
+          <p class="field__hint" id="unknownCost-hint">Used with a maximum weekly cost. These programs are marked so they are not mistaken for confirmed matches.</p>
+        </div>
+<% if (notes) { %>
+        <div class="search-fields__notes">
+          <p class="field__hint" id="distance-note">Distance uses a city or ZIP reference point, not your device location. It is approximate straight-line distance, not driving distance.</p>
+          <p class="field__hint" id="cost-note">Weekly cost compares required recurring housing charges converted to a weekly amount. Upfront charges are shown separately and are not included.</p>
+        </div>
+<% } %>
+      </div>

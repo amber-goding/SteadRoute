@@ -9,6 +9,7 @@ export const PUBLIC_DIR = path.join(PROJECT_ROOT, "public");
 export const VIEWS_DIR = path.join(PROJECT_ROOT, "views");
 
 const NODE_ENVS = ["development", "test", "production"];
+const CATALOG_SOURCES = ["demo", "database"];
 
 export class ConfigError extends Error {
   constructor(problems) {
@@ -161,6 +162,21 @@ export function loadConfig(env = process.env) {
     problems.push("DATABASE_URL is required when NODE_ENV is production.");
   }
 
+  // Where search reads listings. "demo" serves the fictional fixtures from
+  // memory so local demonstrations work without a database; it is refused in
+  // production. "database" reads published listings through Prisma.
+  let catalogSource = isProduction ? "database" : "demo";
+  if (present(env.CATALOG_SOURCE)) {
+    if (CATALOG_SOURCES.includes(env.CATALOG_SOURCE)) catalogSource = env.CATALOG_SOURCE;
+    else problems.push(`CATALOG_SOURCE must be one of: ${CATALOG_SOURCES.join(", ")}.`);
+  }
+  if (catalogSource === "demo" && isProduction) {
+    problems.push("CATALOG_SOURCE=demo serves fictional fixtures and is for development and tests only; production must use the database.");
+  }
+  if (catalogSource === "database" && !present(env.DATABASE_URL) && !isProduction) {
+    problems.push("CATALOG_SOURCE=database requires DATABASE_URL.");
+  }
+
   const requestedStorageDir = path.resolve(PROJECT_ROOT, present(env.PRIVATE_STORAGE_DIR) ? env.PRIVATE_STORAGE_DIR : "private-storage");
   const storageProblem = privateStorageProblem(requestedStorageDir);
   if (storageProblem) problems.push(storageProblem);
@@ -178,6 +194,7 @@ export function loadConfig(env = process.env) {
     port,
     host,
     hasDatabase: databaseUrl !== null,
+    catalogSource,
     privateStorageDir,
     publicDir: PUBLIC_DIR,
     viewsDir: VIEWS_DIR,
