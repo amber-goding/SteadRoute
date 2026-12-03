@@ -6,7 +6,7 @@
           <li class="result-list__item">
             <article class="result-card" aria-labelledby="<%= headingId %>">
               <div class="result-card__header">
-                <h3 class="result-card__title" id="<%= headingId %>"><%= listing.programName %></h3>
+                <h3 class="result-card__title" id="<%= headingId %>" tabindex="-1"><%= listing.programName %></h3>
                 <p class="badge"><%= fmt.listingType(listing.listingType) %></p>
               </div>
               <p class="result-card__meta"><%= listing.city %>, <%= listing.state %> · <%= fmt.category(listing.category) %><% if (result.distanceMiles !== null) { %> · <%= fmt.distance(result.distanceMiles) %> from <%= fmt.referencePoint(applied.place) %><% } %></p>
@@ -27,6 +27,11 @@
                   <dd><%= fmt.intake(listing.intakeStatus) %></dd>
                 </div>
               </dl>
-              <p class="result-card__source"><%= fmt.source(listing) %><% if (listing.isFictional) { %> · Fictional demonstration<% } %></p>
+              <p class="result-card__source"><%= fmt.reviewLabel(listing) %><% if (listing.isFictional) { %> · Fictional demonstration<% } %></p>
+<%# A POST form, so the applied search travels in the body for Back to results. %>
+              <form class="result-card__actions" action="/programs/<%= listing.programLocationId %>" method="post">
+                <input type="hidden" name="applied" value="<%= appliedQuery %>">
+                <button class="button button--secondary" type="submit">View program<span class="visually-hidden">: <%= listing.programName %></span></button>
+              </form>
             </article>
           </li>

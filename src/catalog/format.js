@@ -1,5 +1,8 @@
-// Display text for search results. Templates call these through
-// `fmt` so wording stays consistent and testable.
+// Display text for search results and program profiles. Templates call
+// these through `fmt` so wording stays consistent and testable.
+import { reviewDate, confirmationDate } from "./freshness.js";
+import { SORT_LABELS, AUTOMATIC_SORT_LABELS } from "./search.js";
+import { EVIDENCE_FIELDS, FACT_TOPICS } from "./profile.js";
 
 const DATE_FORMAT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/Phoenix" });
 
@@ -42,9 +45,19 @@ export const category = (value) => CATEGORY[value] ?? "Housing program";
 export const listingType = (value) => LISTING_TYPE[value] ?? "Listing";
 export const intake = (value) => INTAKE[value] ?? INTAKE.UNKNOWN;
 
-export function source(listing) {
-  const when = date(listing.lastValidConfirmationAt);
-  return listing.listingType === "PROVIDER_MANAGED" ? `Provider confirmed ${when}` : `Source reviewed ${when}`;
+// The review date label on result cards and profiles. It is the recorded
+// review of this listing version, the same date the "most recently reviewed"
+// sort uses, and never the freshness (confirmation) date.
+export function reviewLabel(listing) {
+  const reviewed = reviewDate(listing);
+  return reviewed ? `Reviewed ${date(reviewed)}` : "Review date not recorded";
+}
+
+// The last valid confirmation, which keeps a listing published for 60 days.
+export function confirmationLabel(listing) {
+  const confirmed = confirmationDate(listing);
+  if (!confirmed) return "Not recorded";
+  return listing.listingType === "PROVIDER_MANAGED" ? `${date(confirmed)}, by the provider` : `${date(confirmed)}, by a SteadRoute review of its sources`;
 }
 
 const lowerFirst = (value) => (/^[A-Z][a-z]/.test(value) ? value[0].toLowerCase() + value.slice(1) : value);
@@ -80,6 +93,55 @@ export function upfrontCost(summary) {
   return summary.note ?? "Not yet confirmed";
 }
 
+const capitalize = (value) => (value ? value[0].toUpperCase() + value.slice(1) : value);
+
+// { headline, detail } for the profile's mandatory recurring cost row.
+export function recurringCostDetail(summary) {
+  if (summary.status !== "confirmed") return weeklyCost(summary);
+  const range = summary.weeklyMinCents !== summary.weeklyMaxCents;
+  const headline = range ? `${money(summary.weeklyMinCents)} to ${money(summary.weeklyMaxCents)} a week` : `${money(summary.weeklyMaxCents)} a week`;
+  const billed =
+    summary.billingPeriod === "WEEKLY"
+      ? "billed weekly"
+      : `billed ${range ? `${money(summary.originalMinCents)} to ${money(summary.originalMaxCents)}` : money(summary.originalMaxCents)} ${summary.billedLabel} (${summary.conversionRule} for a weekly amount)`;
+  const parts = [capitalize(summary.basis ? `${BASIS[summary.basis]}, ${billed}` : billed)];
+  if (range) parts.push("Budgets and the weekly cost sort use the higher amount.");
+  if (summary.note) parts.push(summary.note);
+  return { headline, detail: parts.join(". ").replace(/\.\./g, ".") };
+}
+
+// A reviewed profile fact: its statement, or "Not yet confirmed".
+export function fact(value) {
+  return value?.state === "CONFIRMED" || value?.state === "CONDITIONAL" ? value.statement : INTAKE.UNKNOWN;
+}
+
+const EVIDENCE_SOURCE = {
+  PROVIDER_CONFIRMATION: "Provider confirmation",
+  PUBLIC_WEBPAGE: "Public webpage",
+  PUBLIC_DOCUMENT: "Public document",
+  REVIEWER_CONTACT: "Reviewer contact with the program",
+};
+export const evidenceSource = (value) => EVIDENCE_SOURCE[value] ?? "Source";
+
+// The listing detail an evidence record supports.
+export const evidenceField = (fieldKey) => EVIDENCE_FIELDS[fieldKey] ?? FACT_TOPICS[fieldKey]?.label ?? "Listing detail";
+
+// The reviewed value an evidence record supports, for the fields whose value
+// shape is known. Raw JSON is never shown.
+export function evidenceValue(record) {
+  const value = record.reviewedValue;
+  if (!value || typeof value !== "object") return null;
+  if (record.fieldKey === "recurringCost" && Number.isSafeInteger(value.amountCents)) {
+    const label = { DAILY: "per day", WEEKLY: "per week", EVERY_TWO_WEEKS: "every two weeks", EVERY_FOUR_WEEKS: "every four weeks", CALENDAR_MONTH: "per calendar month" }[value.billingPeriod];
+    return label ? `${money(value.amountCents)} ${label}` : null;
+  }
+  if (record.fieldKey === "intakeStatus" && typeof value.state === "string") {
+    const reason = typeof value.reason === "string" && value.reason.trim() ? ` ${value.reason.trim()}` : "";
+    return `${intake(value.state)}.${reason}`;
+  }
+  return null;
+}
+
 // Short descriptions of the applied criteria, in display order.
 export function appliedCriteria(criteria) {
   const items = [criteria.place ? `Within ${criteria.radiusMiles} miles of ${criteria.place.name}` : "All of Arizona (no city or ZIP)"];
@@ -88,6 +150,8 @@ export function appliedCriteria(criteria) {
   return items;
 }
 
-export function sortLabel(sort) {
-  return sort === "nearest" ? "Nearest first" : "Program name (A to Z)";
+// The applied order, marked "(automatic)" when no order was chosen.
+export function sortLabel(sort, automatic = false) {
+  if (automatic) return AUTOMATIC_SORT_LABELS[sort] ?? AUTOMATIC_SORT_LABELS.name;
+  return SORT_LABELS[sort] ?? SORT_LABELS.name;
 }

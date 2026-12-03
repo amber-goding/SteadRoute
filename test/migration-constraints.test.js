@@ -36,6 +36,10 @@ const listing = (cols, vals) => `INSERT INTO listing_versions (id, program_locat
 const published = (n, status) => listing("version_number, status, reviewed_by_id, reviewed_at, published_by_id, published_at, last_valid_confirmation_at", `${n}, '${status}', '${S1}', now(), '${S1}', now(), now()`);
 const evidence = (cols, vals) =>
   `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${id("e0")}', '${Q1}', 'RESEARCH', 1, now()); INSERT INTO source_evidence (id, listing_version_id, field_key, updated_at, ${cols}) VALUES (gen_random_uuid(), '${id("e0")}', 'summary', now(), ${vals})`;
+// A fact row (fact_key, state, statement) on its own draft listing version.
+const factVersion = id("e1");
+const fact = (vals, factId = id("fa1")) =>
+  `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_facts (id, listing_version_id, fact_key, state, statement, updated_at) VALUES ('${factId}', '${factVersion}', ${vals}, now())`;
 const profile = `INSERT INTO participant_profiles (id, account_id, current_facility_id, updated_at) VALUES ('${id("d1")}', '${P1}', '${F1}', now())`;
 const capability = (cols, vals) => `${profile}; INSERT INTO participant_capabilities (id, participant_profile_id, facility_id, updated_at, ${cols}) VALUES ('${id("d2")}', '${id("d1")}', '${F1}', now(), ${vals})`;
 
@@ -122,6 +126,21 @@ const GROUPS = {
     ["evidence with a javascript: URL", evidence("source_type, retrieved_at, source_url", "'PUBLIC_DOCUMENT', now(), 'javascript:alert(1)'"), "source_evidence_url_check"],
     ["malformed EIN", `INSERT INTO organizations (id, legal_name, ein, is_fictional, updated_at) VALUES (gen_random_uuid(),'Org2','123456789',true,now())`, "organizations_ein_format_check"],
   ],
+  "program-profile facts": [
+    ["unknown fact with a statement", fact("'EMPLOYMENT','UNKNOWN','Work may begin immediately'"), "listing_facts_statement_check"],
+    ["confirmed fact without a statement", fact("'EMPLOYMENT','CONFIRMED',NULL"), "listing_facts_statement_check"],
+    ["conditional fact with a blank statement", fact("'VISITORS','CONDITIONAL','   '"), "listing_facts_statement_check"],
+    ["confirmed fact of only a tab and a newline", fact(String.raw`'EMPLOYMENT','CONFIRMED',E'\t\n'`), "listing_facts_statement_check"],
+    ["conditional fact of only line breaks, a carriage return and tabs", fact(String.raw`'VISITORS','CONDITIONAL',E'\n\r\n\t \t\n'`), "listing_facts_statement_check"],
+    ["confirmed fact of only no-break, ideographic and byte-order-mark spaces", fact(String.raw`'SERVICES','CONFIRMED',E'\u00a0\u3000\ufeff\u2028'`), "listing_facts_statement_check"],
+    ["confirmed fact with visible text between tabs and newlines", fact(String.raw`'EMPLOYMENT','CONFIRMED',E'\t\nWork may begin immediately\n'`), null],
+    ["unknown fact with an empty statement", fact("'PHONE_USE','UNKNOWN',''"), "listing_facts_statement_check"],
+    ["unknown fact with a tab-only statement", fact(String.raw`'PHONE_USE','UNKNOWN',E'\t'`), "listing_facts_statement_check"],
+    ["unknown fact without a statement", fact("'PHONE_USE','UNKNOWN',NULL"), null],
+    ["confirmed and conditional facts with statements", `${fact("'EMPLOYMENT','CONFIRMED','Work may begin immediately'")}; ${fact("'VISITORS','CONDITIONAL','Visits by arrangement'", id("fa2"))}`, null],
+    ["the same topic twice for one version", `${fact("'EMPLOYMENT','CONFIRMED','Work may begin immediately'")}; ${fact("'EMPLOYMENT','UNKNOWN',NULL", id("fa2"))}`, "listing_facts_listing_version_id_fact_key_key"],
+    ["a fact for a missing listing version", `INSERT INTO listing_facts (id, listing_version_id, fact_key, state, updated_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'SERVICES', 'UNKNOWN', now())`, "listing_facts_listing_version_id_fkey"],
+  ],
 };
 
 describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
@@ -157,7 +176,7 @@ describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
     const tables = (await db.query("select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")).rows[0].n;
     const checks = (await db.query("select count(*)::int as n from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace")).rows[0].n;
     t.diagnostic(`engine: PGlite 0.4.3 (${version}, WebAssembly, in-process); ${tables} tables; ${checks} CHECK constraints`);
-    assert.equal(tables, 14);
+    assert.equal(tables, 15);
     assert.ok(checks >= 30);
   });
 
@@ -180,6 +199,31 @@ describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
       }
     });
   }
+
+  // The profile treats a statement as missing when JavaScript's trim() leaves
+  // nothing (src/catalog/profile.js). The database must refuse exactly those
+  // statements for stated facts, so a stored fact can never display as blank.
+  it("refuses a stated fact made only of whitespace that the profile's trim() removes, and accepts other characters", async () => {
+    const trimmed = ["\t", "\n", "\v", "\f", "\r", " ", "\u00a0", "\u1680", "\u2000", "\u2001", "\u2002", "\u2003", "\u2004", "\u2005", "\u2006", "\u2007", "\u2008", "\u2009", "\u200a", "\u2028", "\u2029", "\u202f", "\u205f", "\u3000", "\ufeff"];
+    const kept = ["\u200b", "\u0085", "x", "."];
+    for (const ch of [...trimmed, ...kept]) {
+      const statement = `${ch}${ch}`;
+      const blankToProfile = statement.trim() === "";
+      await db.exec("BEGIN");
+      let constraint = null;
+      try {
+        await db.exec(BASE);
+        await db.exec(`INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now())`);
+        await db.query(`INSERT INTO listing_facts (id, listing_version_id, fact_key, state, statement, updated_at) VALUES ($1, $2, 'SERVICES', 'CONFIRMED', $3, now())`, [id("fa1"), factVersion, statement]);
+      } catch (error) {
+        constraint = error.constraint ?? error.message;
+      } finally {
+        await db.exec("ROLLBACK");
+      }
+      const label = `U+${ch.codePointAt(0).toString(16).padStart(4, "0")}`;
+      assert.equal(constraint, blankToProfile ? "listing_facts_statement_check" : null, `${label}: the database and the profile agree`);
+    }
+  });
 
   it("leaves no rows behind", async () => {
     assert.equal((await db.query("select count(*)::int as n from accounts")).rows[0].n, 0);

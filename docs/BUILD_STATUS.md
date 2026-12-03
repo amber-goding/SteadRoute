@@ -1,131 +1,169 @@
 # Build status
 
-Updated November 24, 2026.
+Updated December 3, 2026.
 
 ## Current handoff
 
-Milestone 2, slice 1 (public housing search → results) is ready for the owner to commit on `codex/housing-search`, based on `0055b12`. Program details, detailed policy filters, saves, comparison and alternative sort orders are later work.
+Milestone 2, slice 2 (program details and sort choices) is ready for the owner to commit on `codex/program-details-sorting`, based on `d6282ca`. Claude Code implemented and repaired the slice. Unrelated `outputs/` files are outside this checkpoint.
 
-**Independent review after repairs, November 24.** Codex inspected all three fixes and reran `npm run check` (41 files, valid schema, 192/192 tests), `npm run test:browser` (25/25), and all three Prisma search tests on a freshly migrated local PGlite database (3/3). No tests were skipped in these runs. Both listing types disappear from results and counts at day 60. Invalid budgets preserve prior results. Search, Apply, Cancel and broadening keep criteria out of navigation URLs with JavaScript on and off. Real PostgreSQL remains unverified.
+**Independent review after repairs, December 3.** Codex inspected all four fixes and reran `npm run check` (46 files, valid schema, 246/246 tests) and `npm run test:browser` (41/41). On a fresh PGlite database, both final migrations applied, eight targeted Prisma search/profile tests passed, two seed runs and seed verification succeeded, and database-backed HTTP results matched the demo for A–Z, review order, profile dates and Back to results. The multi-rejection Prisma constraint test still fails as written on the socket stand-in. With fresh connections, all six invalid writes failed the named constraint and both valid controls succeeded. Real PostgreSQL remains unverified.
 
-Existing milestone 0 previews are preserved for later selection. Open [the local review page](design-concepts/index.html). Desert Almanac, Wayfinder and Courtyard use the same fictional search, result cards, comparisons and seven-section profiles. ZIP 86442 within 10 miles reproduces the three wireframe programs. A fourth fictional program at 16 illustrative miles exercises unknown costs and comparison replacement. Saves and selections are held in memory for one preview.
+**Review decision (Codex, December 3).** Keep the additive `listing_facts` migration and its per-version display statements. Future strict filters need typed facts.
 
-## Review repairs (November 24)
+**Repairs to Codex's four "Before commit" findings:**
 
-1. **Day-60 freshness (PRD section 9), in both catalog sources.**
-   - A listing appears only while the current time is earlier than its last valid confirmation plus 60 days (`src/catalog/freshness.js`). From that moment it is left out of the results, every broadening count and the unmapped-location note. A published listing without a confirmation date never appears. Provider-managed and research listings follow the same rule.
-   - The check runs at the search action and does not depend on a scheduled job. The shared search service checks every listing from either source, and the database source also filters in its query (confirmation later than now minus 60 days). Each request reads the catalog's clock once (`catalog.now()`), so results and counts agree.
-   - The demo stays reproducible. The in-memory demo source checks freshness as of a fixed simulated date, November 24, 2026 at 19:00 UTC (`DEMO_AS_OF`), and the page says so. Without it, every fixture (confirmed November 19, 2026 at 17:00 UTC) would disappear on January 18, 2027. The database source uses the real clock. Tests give both sources fixed clocks.
-   - Search hides an expired listing without changing its `PUBLISHED` status. Day-30 requests, weekly reminders, unpublishing records and reviewer reinstatement remain milestone 4.
-2. **Strict weekly budget.** Accepted: dollars with optional cents (one or two digits), an optional leading `$`, and commas only between groups of three digits, such as `200`, `175.50`, `1,200` and `$1,200.50`. Malformed values such as `20,00`, `2 00`, `1,2000`, `12,00.50`, `200,` and `1 200` are rejected instead of having characters stripped. The error explains the format. The field keeps exactly what was typed, nothing new is applied, and the last applied results stay visible under "From your last applied search".
-3. **No criteria in URLs.**
-   - The homepage search, Apply filters, Cancel changes and each broadening choice submit POST forms to `/search`. Cancel changes is now a submit button. It shows the applied search again, read from the hidden `applied` field in the form body, which is validated like the visible fields and ignored if malformed or over 500 characters. With no applied search, Cancel returns to the homepage (303). Each broadening choice is a small form of hidden fields with a button styled as a link.
-   - `GET /search` shows all of Arizona and ignores any query string. No link, form action or asset URL on the search pages carries criteria. Form bodies are limited to 4 KB and 20 fields.
-   - Keyboard and no-JavaScript use still work. The pending-changes message remains a JavaScript enhancement. The error summary's HTML `autofocus` attribute focuses it with or without JavaScript.
-   - Fixed along the way: after an all-of-Arizona search, a failed or cancelled submission lost that search, because its empty `applied` value read as "nothing applied". An empty value now means all of Arizona, and a regression test covers it.
+1. **Review date.** Review labels and the "most recently reviewed" sort now use the version's recorded `reviewedAt` through `reviewDate()`. The day-60 check still uses `lastValidConfirmationAt`, now through its own `confirmationDate()`.
+   - Cards show "Reviewed <date>".
+   - Profiles show the review date and, in a separate "Last confirmed" row, the confirmation date with who confirmed it.
+   - Tests cover listings whose review and confirmation dates order differently, including an old review kept current by a recent confirmation and a recent review that cannot save an expired confirmation.
+   - The Desert Crossing fixture now has an older review (Nov 5) than its confirmation (Nov 19), so the demo shows the case.
+2. **Automatic order versus explicit A to Z.** The sort control's first option is the automatic order, labeled "Nearest first (automatic)" with a destination or "Program name, A to Z (automatic)" without one. "Program name (A to Z)" is always offered as its own explicit choice. It is now stored with or without a destination, so choosing it and adding a ZIP in one Apply keeps alphabetical order. The applied summary marks the automatic order the same way. With JavaScript, the automatic option relabels as a destination is typed or cleared.
+3. **Questions, applications and intake wording.**
+   - The Applications row now states the SteadRoute application channel setting, then the program's reported intake status. It never describes a not-accepting, waitlist-only or unknown status as acceptance. It uses the same intake wording in every channel state, and it matches the header and overview intake labels.
+   - Questions and Applications each carry their own participant-permission note, shown only when that channel is on. The facility must allow the channel and the COIII must turn it on for the participant, separately from the other channel.
+   - Reporting text is unchanged and identical for every program.
+4. **Whitespace-only statements.** The `listing_facts_statement_check` constraint now requires a confirmed or conditional statement to contain a character outside the whitespace set JavaScript's `trim()` removes. That is the test the profile uses, so the database and display agree. It covers tabs, line feeds, carriage returns, no-break and other Unicode spaces, line and paragraph separators, and the byte order mark. An unknown fact must still have a null statement; empty and tab-only statements are rejected. The constraint uses ASCII `\uXXXX` escapes. I edited it in the still-uncommitted migration file rather than adding a fix-up migration. Only disposable stand-in databases ever applied the earlier draft; recreate any database that did.
 
-Files changed in this round, all within the uncommitted slice:
-- New: `src/catalog/freshness.js`.
-- Code: `src/catalog/search.js`, `demo-catalog.js` and `database-catalog.js`; `src/routes/search.js`; `src/app.js` (now requires a catalog clock).
-- Views and assets: `views/home.ejs`, `views/results.ejs`, `views/partials/demo-notice.ejs`, `public/css/main.css` and a comment in `public/js/search-form.js`.
-- Documentation: `README.md` and this file.
-- Tests: `test/catalog-search.test.js`, `test/search-routes.test.js`, `test/app.test.js`, `test/browser/search.test.js` and `test/db/foundation.test.js`.
+Existing milestone 0 previews are preserved for the later visual selection. Open [the local review page](design-concepts/index.html).
 
-## A search to try
+## A walkthrough to try
 
-Run `npm run dev` and open `http://127.0.0.1:3000`; if a dev server is already running there, as one was during this session, just open the page. Enter **86442**, keep **Within 10 miles**, enter **200** as the maximum weekly cost and select **Search programs**. The results show two fictional programs, nearest first: Canyon Path Residence (about 2 miles, $175 a week, $150 deposit) and Riverbend Transition House (about 4 miles, $150 a week, $100 entry fee). The summary reads "Within 10 miles of ZIP 86442 · Up to $200 a week · Sort: Nearest first", and the address bar shows only `/search`. Change the budget to **20,00** and select **Apply filters**: the error keeps `20,00`, and the same two results stay. Clear the budget and apply again to add Desert Crossing Living at $210 a week, billed $910 per calendar month. Then try **Phoenix** to see a search with no matches and the broadening choices. The demo notice gives the simulated freshness date, Nov 24, 2026.
+Run `npm run dev` and open `http://127.0.0.1:3000`. If a dev server is already running there, restart it or just open the page; the fixtures changed.
 
-## Milestone 2, slice 1 outcome
+1. Select **Browse all programs**. The summary ends "Sort: Program name, A to Z (automatic)". Enter **86442** in the destination field. With JavaScript, the first sort option changes to "Nearest first (automatic)".
+2. Set **Sort results by** to **Program name (A to Z)** and select **Apply filters**. Within 10 miles you get Canyon Path, Desert Crossing, then Riverbend: alphabetical, not nearest first. The summary ends "Sort: Program name (A to Z)".
+3. Select **View program** on Riverbend Transition House, then **Back to results**. The same alphabetical order returns, scrolled to Riverbend, and one Tab reaches its **View program** button.
+4. Change the radius to **25 miles**, choose **Most recently reviewed** and apply. Desert Crossing comes last and its card says "Reviewed Nov 5, 2026". Open its profile: **Review date** says Nov 5, while **Last confirmed** says Nov 19 by the provider, which is why it is still listed. Its **Applications** row says the application channel is off and the program reports waitlist only.
+5. Optional: open Riverbend's profile. Source addresses appear as text, not links, and the internal rates excerpt does not appear. Mesa Grove shows the one excerpt a reviewer marked displayable.
 
-- **Pages.** `/` is the search-first homepage (wireframe 01) and `/search` the results page (wireframe 02), with filters beside the results on wide screens and stacked above them on narrow screens. A "Go to results" link appears on narrow screens. Styling stays provisional and neutral.
-- **Applied explicitly.** City or ZIP, a radius of 5, 10, 25 or 50 miles (default 10, as in the wireframe), a maximum weekly cost, and an "include unconfirmed costs" choice change nothing until the form is submitted. An applied-search summary (criteria plus sort) sits above the results, separate from the editable form. With JavaScript, unapplied edits show as "Changes waiting to be applied". "Cancel changes" is a submit button that returns to the applied search, so it works without JavaScript.
-- **Search rules.** All rules live in `src/catalog/search.js`, `costs.js` and `freshness.js`, shared by both catalog sources:
-  - Only `PUBLISHED` Arizona listings appear, and only before day 60 after their last valid confirmation.
-  - Distance is haversine straight-line distance from the reference point, filtered on the exact value (inclusive) and displayed rounded ("About 8 miles"). A listing without public coordinates cannot satisfy a radius.
-  - The weekly cost uses the PRD conversions (daily × 7, every two weeks ÷ 2, every four weeks ÷ 4, calendar month × 12 ÷ 52), rounded to the nearest cent. The budget compares that same rounded amount, inclusively, using a range's upper bound.
-  - Unknown, conditional or incomplete costs never satisfy a budget and are never treated as zero. They appear only if the person ticks the inclusion box, and then carry a visible flag.
-  - Upfront charges and the original billing basis are shown separately.
-  - Sort is nearest first with a destination, otherwise program name, with ties broken by name, then program-location ID.
-- **Criteria preserved.**
-  - On a validation error, the fields keep exactly what was typed. An error summary (focused on load, with links to the fields) explains each problem, and the results from the last applied search stay visible, labeled as such. The form carries that search in a hidden `applied` field, validated like any other input.
-  - On an empty result, the criteria stay applied, and explicit choices offer a wider radius, inclusion of unconfirmed costs, removal of the budget, or all of Arizona, each with a count of matching published programs. Each choice is a small POST form.
-- **Catalog sources.** Both produce the same public-only listing shape (`listing-record.js`):
-  - `demo` serves the seed fixtures from memory (`demo-catalog.js`), so `npm run dev` works without a database, and checks freshness as of its labeled simulated date. It is the default outside production and refused in production.
-  - `database` (`database-catalog.js`) selects published Arizona versions confirmed within the last 60 days by the real clock, with an explicit public field list; confidential location fields are never selected. Choose it with `CATALOG_SOURCE=database`; it is the default and required in production.
-- **Demo reference points.** Fifteen labeled, hand-entered approximate points: nine Arizona cities, including Bullhead City, and six ZIP codes, including 86442 (`reference-points.js`). The pages say they are not an official dataset. Fixture coordinates were aligned so the programs sit about 2, 4, 8 and 16 miles from ZIP 86442, as in the wireframes and previews. Desert Crossing's confidential fixture point was moved next to the reference point, so any leak into distance results would be caught.
-- **Privacy.** Criteria travel only in POST bodies, never in URLs. Search pages are sent with `Cache-Control: no-store`, request logs record only the path (never a query string or form body), and nothing is stored server-side. No device location is used. Confidential locations never enter the listing shape.
+## Slice 2 outcome
 
-Changed paths since `0055b12`:
-- Modified: `.env.example` (`CATALOG_SOURCE`), `README.md`, `prisma/seed-data.js` (coordinates), `prisma/seed.js` (uses `seed-apply.js`), `public/css/main.css`, `src/app.js`, `src/config.js`, `src/server.js`, the error and home views, the layout partials, and tests (`app`, `browser/pages`, `config`, `db/foundation`, `helpers`).
-- Deleted: `src/routes/pages.js` (the old homepage route, replaced by `src/routes/search.js`).
-- New: `src/catalog/` (9 files, including `freshness.js` from the review repairs), `src/routes/search.js`, `public/js/search-form.js`, `prisma/seed-apply.js`, `views/results.ejs`, four partials (`search-fields`, `result-card`, `error-summary`, `demo-notice`), `test/catalog-search.test.js`, `test/search-routes.test.js` and `test/browser/search.test.js`.
+- **Sort choices** (PRD section 10). A **Sort results by** control sits in the filter panel, so the sort is part of the applied search. Apply, Cancel changes, validation errors, broadening, View program and Back to results all keep it.
+  - The automatic order is nearest first with a destination and program name without one, and it follows the destination as it changes. It is labeled "(automatic)" in the control and in the summary.
+  - Program name (A to Z), weekly cost (low to high) and most recently reviewed are explicit choices. They stay as chosen when a destination is added or removed.
+  - Nearest first is offered only with a destination and is never a stored choice.
+  - Weekly cost uses the same weekly amount the budget compares (`comparableWeeklyCents`, a range's upper bound). Unknown and conditional costs go last.
+  - Most recently reviewed orders by the recorded review date, newest first, with unknown dates last.
+  - Equal values break by program name, then program-location ID.
+  - A sort never changes which programs match. An unrecognized sort value is a validation error that keeps the typed values and the last applied results.
+- **Program profiles** (wireframe 04). Each program-location has one page at `/programs/<program-location ID>`.
+  - Seven sections with section links: overview, eligibility, costs, daily rules, services and accessibility, questions and applications, and sources and reporting.
+  - The profile shows recurring cost (weekly amount, basis and original billing), upfront charges, listing type, intake status, the review date, the last valid confirmation, the publication date and the displayed version's evidence.
+  - Reviewed facts belong to the displayed listing version. A missing or unknown fact reads "Not yet confirmed". Conditional facts are tagged.
+  - The website and phone appear as plain text, as do evidence addresses.
+- **Questions, applications and reporting.**
+  - A research listing has no participating provider, so nothing can be sent to it. A paused program says new questions and applications are on hold.
+  - For a participating program, each row states whether that SteadRoute channel is on or off. The Applications row also states the reported intake status, in the same words as the header and overview.
+  - A participant-permission note (facility plus COIII, separate for each channel) appears only for a channel that is on.
+  - The page says sign-in, questions and applications are not built yet. Reporting reads the same for every program and does not depend on any channel. No inert buttons are shown.
+- **Back to results.** View program is a POST form carrying the applied search, including the sort, in a hidden field. The profile's Back to results posts it back with `intent=back`. The form action ends in `#result-<id>`, which scrolls to the program's card. With JavaScript, focus moves to the card heading; without it, Chrome continues keyboard navigation from there. A profile opened directly shows **Browse all programs** instead.
+- **Visibility on direct requests.** A direct profile request uses exactly the search rule: `PUBLISHED`, Arizona, and earlier than the last valid confirmation plus 60 days. It is checked with one clock reading per request. Both catalog sources filter in their own lookup, and `findVisibleProfile` checks again. Malformed or uppercase IDs, unknown IDs, draft-only, superseded-only, unpublished and non-Arizona program-locations, and expired listings all get the same 404 page.
+- **Privacy.** Confidential location details are never selected or loaded. The database lookup never selects source excerpts or original values; it fetches displayable excerpts in a second query. Source addresses are kept only for public webpages and documents. Profile pages are sent with `Cache-Control: no-store`. No URL carries criteria.
 
 ## Implementation choices in this slice (for review)
 
-1. **Catalog source setting.** Your local `.env` holds the placeholder database URL, and the brief asked for the demo to work through `npm run dev`. So `CATALOG_SOURCE` defaults to the in-memory fictional fixtures outside production, rather than switching to the database whenever `DATABASE_URL` is set. Production refuses the demo source.
-2. **Demo reference points in code.** Choosing a permitted city/ZIP dataset is still open in DECISIONS.md. Demo points in code avoid a table and a migration that the real dataset may reshape.
-3. **Rounding.** The weekly amount is rounded to the nearest cent (halves up), and the budget compares that same displayed amount, so a person never sees a price that disagrees with the filter. $910 a month converts to exactly $210.00.
-4. **Conditional costs** count as unconfirmed for the budget, consistent with the schema's `CONDITIONAL` meaning.
-5. **Unknown distance.** There is no separate "include unmapped programs" control. Distance searches exclude them, and the "all of Arizona" broadening choice includes them; an empty-result note says when such programs exist. The fixtures have none.
-6. **Search submits with POST** (changed by the review repairs). Criteria stay out of the address bar and browser history. The trade-offs: results cannot be bookmarked or shared as a link, reloading a results page asks to resend the form, and going Back to one may ask the same, because pages are sent with `no-store`. Search forms carry no CSRF token because a search changes nothing on the server; every state-changing form from milestone 3 on will need one.
-7. **Day 60 is exact elapsed time.** A listing is hidden from exactly 60 × 24 hours after its stored confirmation time. Arizona does not observe daylight saving time, so this falls 60 calendar days later in Arizona time, at the confirmation's time of day rather than at midnight. If milestone 4's unpublishing job should use a day boundary instead, search and the job should share the change in `freshness.js`.
-8. **The database source filters twice.** Its query leaves out expired listings, and the shared search service checks again, so an expired listing stays hidden even if one layer changes.
-9. **Simulated demo date.** A fixed, labeled date keeps the fictional demo and its documented searches reproducible. It applies only to the in-memory demo source, which production refuses; the database source always uses the real clock.
+1. **`listing_facts` table and migration** (kept by Codex's December 3 decision). Each row is one listing version plus one topic (13-value enum), with a `FactState` and a public statement.
+   - The CHECK constraint: an UNKNOWN fact has a null statement; CONFIRMED and CONDITIONAL facts need a statement with a visible character.
+   - A topic can have only one row per version, and a missing row means unknown.
+   - These are display statements. The filter slice must add typed, queryable values (PRD section 16).
+2. **The automatic order is the empty option**, labeled "(automatic)" for the current form. Explicit choices, including program name, are stored as chosen. Nearest first is never stored, so it can never apply without a destination.
+3. **The review date is `reviewedAt`.** The card label, the profile and the sort use `reviewDate()`; expiry uses `confirmationDate()`. A listing can be current (confirmed) without a review date in memory, but not in the database, because `PUBLISHED` requires `reviewed_at`. Such a listing shows "Review date not recorded" and sorts last.
+4. **Conditional costs sort as unknown**, consistent with the budget filter.
+5. **POST navigation.** A profile opened from results cannot open in a new tab or be bookmarked with its context. Reloading asks to resend the form, and the browser's Back button may too. The in-page Back to results is the supported route; `GET /programs/<id>` always works.
+6. **No inert controls**, as in slice 1. Wireframe 04's disabled buttons are replaced by text.
+7. **Reentry acceptance is a stored fact for each version.**
+8. **Fixture changes.**
+   - The seed has 29 fictional facts.
+   - Mesa Grove's evidence excerpt is displayable; Riverbend's stays internal.
+   - Desert Crossing's version is reviewed and published Nov 5, with the provider's confirmation on Nov 19; its evidence record is dated Nov 5. Every confirmation date, and so every documented day-60 boundary, is unchanged (Jan 18, 2027, 17:00 UTC).
+9. **Catalogs must provide `getProfile`.** `createApp` refuses a catalog without it.
+10. **The availability record changed shape.** Each channel is `{ channelOn, text, permission }`, replacing `available` and the single `participantStep`. `channelOn` describes the SteadRoute setting only, not acceptance.
+11. **The migration was edited in place** for the whitespace rule, as explained under repair 4.
 
-## Verification (commands actually run on the final code)
+## Changed paths since `d6282ca`
+
+- **New:**
+  - `prisma/migrations/20261125120000_listing_facts/migration.sql`
+  - `src/catalog/profile.js` and `src/routes/programs.js`
+  - `views/program.ejs`, `views/program-unavailable.ejs` and `views/partials/profile-fact.ejs`
+  - `test/catalog-profile.test.js`, `test/program-routes.test.js` and `test/browser/profile.test.js`
+- **Modified:**
+  - `prisma/schema.prisma` (comment only in this round), `prisma/seed-data.js` and `prisma/seed-apply.js`
+  - `scripts/lib/seed-report.js`
+  - `src/app.js` and `src/routes/search.js`
+  - `src/catalog/search.js`, `costs.js`, `freshness.js`, `format.js`, `demo-catalog.js` and `database-catalog.js`
+  - `views/results.ejs`, `views/partials/result-card.ejs` and `views/home.ejs`
+  - `public/css/main.css` and `public/js/search-form.js`
+  - `README.md` and this file
+  - tests: `catalog-search`, `search-routes`, `migration-constraints`, `seed-report`, `db/foundation`, and in this round `browser/search` (three summary labels)
+- **Touched by the December 3 repairs:** `src/catalog/freshness.js`, `format.js`, `search.js` and `profile.js`; `src/routes/search.js`; `views/results.ejs`, `views/program.ejs` and `views/partials/result-card.ejs`; `public/js/search-form.js`; `prisma/migrations/20261125120000_listing_facts/migration.sql`, `prisma/schema.prisma` and `prisma/seed-data.js`; and the tests listed below.
+
+## Verification of the December 3 repairs (commands actually run on the final code)
+
+All test runs used PowerShell from `C:\Users\amber\Desktop\Projects\SteadRoute`; see the first known gap.
 
 Automated:
-- `npm run check`: 41/41 files pass syntax checking, the Prisma schema is valid, and `npm test` passes **192/192** (0 failed, 0 skipped, 0 cancelled). The review repairs added 13 tests (7 unit, 6 HTTP) and revised others; the slice now has 39 search unit tests and 21 HTTP tests. The unit tests cover:
-  - every billing conversion, including **$910/month = $210/week**, rounding, and the filter agreeing with the displayed amount;
-  - budget boundaries ($210.00 included, $209.99 excluded), a range's upper bound, a $0 budget, and upfront charges kept out;
-  - budget formats: `$1,200.50`, `1,200`, `$ 200` and surrounding spaces accepted; 19 malformed inputs rejected, including `20,00`, `2 00`, `1,2000`, `12,00.50` and `1 200`;
-  - day-60 freshness: a provider and a research listing one millisecond before day 60 (shown) and exactly at day 60 (hidden), each listing's own clock, broadening counts that leave expired listings out, a missing confirmation date, a required clock, the database cutoff, and the demo's simulated date (the fixtures would expire January 18, 2027, 17:00 UTC);
-  - unknown, conditional and malformed costs; unmapped listings;
-  - radius boundaries (9.99 miles in and 10.01 out at 10, and a 10.4-mile listing shown as "About 10 miles" excluded), wireframe distances, and public versus confidential coordinates;
-  - publication and Arizona filtering against every non-published status and a Nevada listing; the demo catalog serving published versions only; the database query's filters, cutoff and field list;
-  - sorting and tie-breaks, broadening choices and counts, form validation, repeated parameters, and the round trip of the hidden `applied` value.
+- **`npm run check`:** 46/46 files pass syntax checking, the schema is valid, and `npm test` passes **246/246** (0 failed, 0 skipped, 0 cancelled), up from 234. The 12 new tests:
+  - 7 migration rules: tab-and-newline, line-break and carriage-return, and no-break/ideographic/byte-order-mark statements rejected; visible text between tabs and newlines accepted; an empty and a tab-only unknown statement rejected; and a loop showing the database rejects a stated fact made of each of the 25 characters `trim()` removes and accepts four characters it keeps (zero-width space, U+0085, `x`, `.`);
+  - 1 sort test where review and confirmation dates disagree (review order, review label, confirmation label, expiry by confirmation);
+  - 1 profile test with each intake status under the channel on and off;
+  - 3 HTTP tests: explicit A to Z with a new ZIP in one Apply, through a profile and back; the application channel with all four intake statuses rendered, checking that the header, overview and Applications row agree; and independent question and application permissions.
 
-  The HTTP tests cover POST search; `GET /search` ignoring criteria in the URL; Cancel, including a return to all of Arizona and a 303 to the homepage when nothing is applied; invalid places and malformed budgets keeping the typed values and the last results; `$1,200.50` applying; tampered or oversized `applied` values; form bodies with too many fields or over 4 KB (refused with a 4xx and a 413); and no criteria in any link, form action or asset URL. They also run day 60 through the demo catalog at controlled times just before and at expiry, and through the database catalog with a fixed clock, including an expired row that the search service still hides.
-- `npm run test:browser`: **25/25** in headless Chrome 157.0.8103.79, 0 skipped (9 page checks and 16 search checks, up from 19 in total). Search, Apply then Cancel, no matches then broadening, and invalid input (`20,00`, then `Atlantis` for two errors) each run with JavaScript enabled and disabled, using only the keyboard, with a visible focus outline on the controls used. A check that only the JavaScript enhancement announces pending edits confirms that scripts were really off. In both modes, focus starts on the error summary, its link moves focus to the field, and the typed values and last applied results remain. Every navigation request was recorded (the test requires more than 40, including more than 20 POSTs). None had a query string or named a criterion, and every search submission was a POST to `/search`. Also covered: the JavaScript pending-change marker, the narrow-screen jump link, and results, no-match, error and home states at 320, 390, 768 and 1280 px (no horizontal overflow, text at least 16 px, targets at least 44 px, filters beside results at 1280 px and above them at 390 px or less). No external requests or console, CSP or script errors occurred.
-- Database tests without a database (`node --test "test/db/*.test.js"`, which does not load `.env`): all **26** Prisma-level tests reported as skipped (25 before, plus the day-60 query test). `npm run test:db` itself was not run; with the placeholder `.env` it cannot connect.
-- Temporary scripts in the session scratchpad (outside the repository):
-  - Mutation check, rerun on the final code: all 6 reintroduced faults were caught, every file was restored byte for byte, and `git status` was unchanged afterwards. The faults: freshness removed from search (8 failing tests), the database query without the cutoff (2), the old character-stripping budget parser (2), the results form submitting with GET (1), the homepage form submitting with GET (2), and Cancel treated as Apply (1).
-  - A focus probe found that Chrome focuses the error summary through `autofocus` with JavaScript disabled. The browser test now asserts this in both modes.
-  - POST smoke checks against the database-backed app (see the table below).
+  Rewritten in place: the unknown-review-date sort test (now reachable in results), the automatic-versus-explicit sort test, the broadening test (explicit A to Z survives losing the destination), the availability permission test, the sort-options HTTP test, the review-order HTTP test (Desert Crossing last), and the card and profile date labels.
+- **`npm run test:browser`:** **41/41** in headless Chrome 157.0.8103.79, 0 skipped, up from 37. The four new journeys run at 1280 and 390 px with JavaScript on and off. Each starts from statewide results, types 86442, chooses Program name (A to Z) with arrow keys and applies once. It checks alphabetical order and the explicit summary, opens Riverbend's profile, returns, and checks the same order, the sort value and that the next Tab reaches Riverbend's button. With JavaScript the automatic option relabels while typing; without it the label is unchanged until Apply, which also confirms scripts were off.
+- **Database tests without a database:** `node --test "test/db/*.test.js"` reports all **32** as skipped (one new).
+- **Mutation check** (scratchpad scripts): 7 of 7 reintroduced faults caught, with each file restored byte for byte and the `git diff` unchanged afterwards. The faults:
+  - the review date read from the confirmation date (5 failing tests);
+  - expiry counted from the review date (8);
+  - explicit A to Z dropped without a destination (3);
+  - the automatic order labeled like the explicit choice (3);
+  - the application channel described as acceptance (2);
+  - one combined permission for both channels (3);
+  - the statement check reverted to `btrim()` (4).
 
-Manual:
-- Inspected screenshots from the final browser run. `search-no-matches-desktop.png` shows the link-style broadening buttons with counts, the simulated-date notice and the Cancel changes button. `search-error-320.png` shows both errors, the typed `Atlantis` and `lots`, and the last applied results labeled as such. Earlier in the slice, `npm run dev` on port 3124 and a screenshot review led to the 320 px "Go to results" fix.
-- Port 3000 still has the SteadRoute `node --watch` dev server that this session did not start. It reloaded the changes and was left running.
+Database checks on the stand-in: PGlite 0.4.3 over `pglite-socket` 0.1.3, with Prisma 7.10.1 and `@prisma/adapter-pg`. The harness was recreated in the scratchpad, on localhost ports 55432 and 55433, with a preload limiting pg pools to one connection, and was stopped afterwards. It was run twice; the second run used fresh databases after the final migration bytes.
+- `prisma migrate deploy` applied both migrations to both fresh databases.
+- The 8 affected Prisma tests, selected by name, pass 8/8: the 3 search catalog tests, the 4 profile tests, and the new test where review and confirmation disagree in the database (Canyon is excluded by an expired confirmation despite a recent review; Riverbend is kept by a recent confirmation despite an old review; the review order is Mesa, Desert, Riverbend).
+- `prisma db seed` twice, then `node scripts/verify-seed.js`: idempotent (29/29 facts), and verification passed.
+- **Fact constraint through Prisma:** run as written in `test/db/foundation.test.js`, the test fails on this stand-in with "Cannot read properties of null (reading 'id')" after its first expected rejection. This is the socket desync already documented for constraint-error tests on one client. A scratchpad probe ran the same eight cases with a fresh Prisma client each: all eight behaved as designed, with six rejected by `listing_facts_statement_check` and visible text and a null unknown accepted. The test has not run on real PostgreSQL.
+- **App against the database:** on the first run, with `CATALOG_SOURCE=database` on port 3126, `/health` passed. The review order and labels matched the demo (Desert Crossing last, "Reviewed Nov 5, 2026"). Statewide results showed "(automatic)". A to Z with a ZIP in one Apply stayed alphabetical through a profile and back, while the automatic option with a ZIP gave nearest first. Desert Crossing's profile showed the review date, the last confirmation, the channel-off and waitlist wording, and the reporting text. That app run used the earlier migration bytes, before only the regex's encoding changed; the final bytes were then migrated, tested and seeded as above.
 
-Database checks, by engine:
+Correction made during this round: the first version of the new regex held the Unicode space characters as literal, invisible bytes in the migration and two test files, because escapes were decoded on the way in. Every one was replaced with an ASCII `\uXXXX` escape. The migration-rule loop was rerun to confirm PostgreSQL reads the escapes correctly, and the earlier PGlite probe, which had in effect tested the literal characters, was not relied on.
 
-| Engine | What ran | Result |
-| --- | --- | --- |
-| PGlite 0.4.3 in-process (PostgreSQL 17.5 compiled to WebAssembly), via `npm test` | Migration integrity rules | 70/70 pass (the schema did not change) |
-| PGlite 0.4.3 over `pglite-socket`, with Prisma 7.10.1 and `@prisma/adapter-pg` (scratchpad harness, localhost only, stopped afterwards; a harness-only preload limits pg pools to one connection) | On a freshly migrated test database, the 3 Prisma-level search catalog tests, filtered by name. On a second database, `prisma migrate deploy`, one seed run, then the app with `CATALOG_SOURCE=database` on port 3125, exercised by POST requests | All 3 tests pass. The database catalog returns exactly the demo catalog's listings. Its query keeps all four fixtures (provider and research) one millisecond before day 60 and returns none at day 60 or a day later, and a fresh confirmation brings back only that listing. Drafts and a published Nevada listing never appear. Migration and seed passed. The app's `/health` reported the database check as passed. 86442, 10 miles and $200 returned Canyon Path and Riverbend; `$1,200.50` applied; `20,00` and `2 00` each kept the typed value and those two results; Cancel returned to the applied search; Phoenix offered two broadening forms; Cancel with nothing applied redirected home (303); a query string on `GET /search` was ignored. No URL on those pages carried criteria |
-| Real PostgreSQL server or Neon | Nothing | Not run. No authorized database is configured |
-
-Skipped or not run: none of the 26 Prisma-level tests in `npm run test:db` has run against real PostgreSQL. On the stand-in, only the 3 affected search catalog tests ran; tests that expect constraint errors desynchronize the socket stand-in, and the migration's integrity rules run in-process in `npm test` instead. Nothing was skipped in `npm test` or `npm run test:browser`.
+Previous round, before these repairs: 234/234 tests, 37/37 browser checks, 7/7 targeted Prisma tests on the stand-in, 12/12 mutation faults caught. Codex independently reran the first two on December 3.
 
 ## Known gaps and limitations
 
-- **Freshness maintenance is not built (milestone 4).** Search hides listings from day 60, but nothing yet requests confirmation at day 30, sends weekly reminders, records unpublishing or requires reviewer reinstatement, and an expired listing's status stays `PUBLISHED`. The PRD's block on new submissions for overdue listings also waits for those workflows.
-- **Seeded fixtures expire in a database.** With `CATALOG_SOURCE=database`, the fixtures leave search on January 18, 2027 at 17:00 UTC, and reseeding does not refresh their confirmation dates. The in-memory demo is unaffected because of its simulated date.
-- **POST trade-offs.** Results cannot be bookmarked or shared as links, and reloading asks to resend the form. Search forms carry no CSRF token because a search changes nothing; state-changing forms from milestone 3 must add one.
-- The reference points are approximate demonstration data, not a permitted city/ZIP dataset (an open decision). Unknown places produce an explanation, never a guess.
-- Not in this slice: alternative sorts (program name, weekly cost, most recently reviewed), detailed policy filters, program profiles with sources and reporting, saves (which need sign-in from milestone 3), comparison of up to three programs, the View/Save/Compare card actions, and additional charges (not yet modeled in the schema). The cards show no inert buttons for these.
-- Nothing has run against real PostgreSQL or Neon, so database evidence comes only from the PGlite engines.
-- The local `.env` still holds the placeholder `DATABASE_URL` and `TEST_DATABASE_URL`. Search works because the catalog defaults to the demo source, but `/health` reports a database failure (503) and `npm run test:db` cannot connect.
-- Unchanged from milestone 1 (not rerun): `npm audit` reports 3 high-severity advisories (GHSA-7589-6fvf-x4pw in `effect@3.20.0` via the Prisma CLI); npm withheld the Prisma install scripts; `partialIndexes` is a preview feature; browser checks are desktop Chrome emulation only (no assistive technology, Safari/Firefox, physical tablets or proxy users).
-- The AGENTS.md "Current state" paragraph still describes milestone 1 as awaiting a checkpoint. It was left for Build & Prompts to update.
+- **Pre-existing test sensitivity.** Two `test/config.test.js` cases fail when Node starts with a lowercase drive letter in the working directory (`c:\…`, as the Bash tool does). They pass from PowerShell (`C:\…`). This is unrelated to this slice and was not changed.
+- **No real PostgreSQL run.** The Prisma-level fact constraint test has not passed as written on any engine; see the stand-in note above. Nothing has run against real PostgreSQL or Neon.
+- **Facts are display statements only.** Detailed policy filters need typed, queryable values.
+- **Workflows not built:** questions, applications, saves, reporting and sign-in. Comparison follows the filter slice.
+- **No street address on profiles.** Profiles show the city only, even where `Location.publicAddress` could be published.
+- **POST trade-offs** for results and profiles opened from results; see choice 5.
+- **Seeded fixtures expire in a database.** They leave search and profiles on January 18, 2027 at 17:00 UTC; the in-memory demo is unaffected.
+- **Not rerun from milestone 1:** `npm audit` (3 high-severity advisories through the Prisma CLI), and npm withheld the Prisma install scripts.
+- **Browser coverage** is desktop Chrome emulation only: no assistive technology, Safari or Firefox, physical tablets or proxy users.
+- **Local configuration.** The local `.env` still holds placeholder database URLs.
+- **Outdated AGENTS.md paragraph.** Its "Current state" paragraph still describes milestone 1 as awaiting a checkpoint.
 
 ## Next task
 
-1. Owner checkpoints the reviewed search slice on `codex/housing-search`. Suggested commit message: `Add public housing search and results`.
-2. Next milestone 2 slice: the program profile page (overview, eligibility, costs, daily rules, services and accessibility, questions and applications, sources and reporting), reached from the result cards, plus alternative sort orders. After that come the detailed policy filters (a migration adding facts in the state-plus-nullable-value pattern) and comparison of up to three programs. Saves depend on sign-in (milestone 3).
-3. Real database evidence: replace the `.env` placeholders with an authorized development database and a disposable test database. Then run `db:migrate`, `db:seed` twice, `db:verify` and `npm run test:db` (26 tests), and the app with `CATALOG_SOURCE=database`.
+1. Owner checkpoints the reviewed slice on `codex/program-details-sorting`. Suggested commit message: `Add program profiles and sort choices`.
+2. Next milestone 2 slice: detailed policy filters (restrictions, family, employment, transportation, accessibility, financial assistance, intake) with typed facts, then comparison of up to three programs. Saves depend on sign-in (milestone 3).
+3. Real database evidence: configure an authorized development database and a disposable test database, then run `db:migrate`, `db:seed` twice, `db:verify`, `npm run test:db` (32 tests) and the app with `CATALOG_SOURCE=database`.
 
-Not authorized by this slice: commits, pushes, deployment, service provisioning, paid calls, approving npm install scripts, and contact with real providers.
+Not authorized by this slice: staging, commits, pushes, deployment, service provisioning, paid calls, approving npm install scripts, and contact with real providers.
+
+## Milestone 2, slice 1 (committed as `d6282ca`)
+
+Public housing search and results (wireframes 01 and 02):
+- A search-first homepage and a results page, with city/ZIP reference points and a 5, 10, 25 or 50 mile radius (approximate straight-line distance).
+- A strict weekly budget using the PRD conversions; unknown and conditional costs are included only on request and are marked.
+- Explicit Apply and Cancel, preserved criteria on errors, and user-chosen broadening with counts.
+- Exact day-60 freshness at the search action for both listing types.
+- Criteria only in POST bodies, and demo and database catalog sources with the same public listing shape.
+
+Codex independently verified the repaired state: 192/192 tests, 25/25 browser checks, and 3/3 Prisma search tests on PGlite. The full slice record, review repairs and verification are in this file as committed in `d6282ca`.
 
 ## Milestone 1 (committed as `0055b12`)
 

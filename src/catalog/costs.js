@@ -58,10 +58,20 @@ export function recurringCostSummary(recurring) {
   return { ...base, status: "unknown", weeklyMinCents: null, weeklyMaxCents: null };
 }
 
+// The single weekly amount used to compare programs: the converted weekly
+// cost of a confirmed charge (a range's upper bound), or null when the cost
+// is unknown or conditional. The budget filter and the weekly-cost sort both
+// use this value, so a program never sorts by a different amount than it is
+// filtered on.
+export function comparableWeeklyCents(summary) {
+  return summary.status === "confirmed" ? summary.weeklyMaxCents : null;
+}
+
 // "within" | "over" | "unknown". Only a confirmed cost can satisfy a budget.
 export function budgetOutcome(summary, maxWeeklyCents) {
-  if (summary.status !== "confirmed") return "unknown";
-  return summary.weeklyMaxCents <= maxWeeklyCents ? "within" : "over";
+  const weeklyCents = comparableWeeklyCents(summary);
+  if (weeklyCents === null) return "unknown";
+  return weeklyCents <= maxWeeklyCents ? "within" : "over";
 }
 
 // status: "confirmed" | "conditional" | "unknown"

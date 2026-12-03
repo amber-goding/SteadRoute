@@ -587,6 +587,15 @@ main {
   font-size: 0.875rem;
 }
 
+.result-card__actions {
+  margin-top: var(--space-3);
+}
+
+/* The card heading receives focus on returning from a program profile. */
+.result-card__title {
+  scroll-margin-top: var(--space-4);
+}
+
 .broaden li {
   margin-bottom: var(--space-2);
 }
@@ -619,6 +628,178 @@ main {
 
 .broaden__count {
   color: var(--color-muted);
+}
+
+/* ---------- Program profile ---------- */
+
+.profile-back {
+  margin-bottom: var(--space-4);
+}
+
+.profile-header__eyebrow {
+  margin-bottom: var(--space-1);
+  color: var(--color-muted);
+  font-weight: 600;
+}
+
+.profile-header h1 {
+  margin-bottom: var(--space-2);
+}
+
+.profile-header__meta {
+  margin-bottom: var(--space-1);
+  color: var(--color-muted);
+}
+
+.profile-header__note {
+  margin-top: var(--space-2);
+  color: var(--color-muted);
+  font-size: 0.9375rem;
+}
+
+.section-nav {
+  margin-block: var(--space-4);
+}
+
+.section-nav__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.section-nav__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.section-nav__link:hover {
+  text-decoration: underline;
+}
+
+.profile-section {
+  padding-block: var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.profile-section h2 {
+  scroll-margin-top: var(--space-3);
+}
+
+.profile-section h2:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.profile-facts {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+}
+
+.profile-facts__row {
+  display: grid;
+  gap: 0 var(--space-4);
+}
+
+@media (min-width: 40rem) {
+  .profile-facts__row {
+    grid-template-columns: minmax(9rem, 15rem) 1fr;
+  }
+}
+
+.profile-facts dt {
+  font-weight: 600;
+}
+
+.profile-facts dd {
+  margin: 0;
+}
+
+.profile-facts__detail {
+  display: block;
+  color: var(--color-muted);
+  font-size: 0.9375rem;
+}
+
+.profile-facts__unknown {
+  color: var(--color-muted);
+}
+
+.tag {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-flag-border);
+  border-radius: var(--radius);
+  background: var(--color-flag-bg);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.profile-section__note {
+  color: var(--color-muted);
+  font-size: 0.9375rem;
+}
+
+.profile-section__subheading {
+  margin-top: var(--space-4);
+  font-size: 1.125rem;
+}
+
+/* External references are text, never links. */
+.reference-text {
+  font-family: var(--font-mono);
+  font-size: 0.9375em;
+  overflow-wrap: anywhere;
+}
+
+.evidence {
+  margin-block: var(--space-3);
+}
+
+/* The flex summary hides the browser's marker, so draw one. */
+.evidence summary::before {
+  content: "";
+  flex: none;
+  width: 0;
+  height: 0;
+  margin-right: var(--space-2);
+  border-block: 0.35em solid transparent;
+  border-left: 0.55em solid currentColor;
+}
+
+.evidence[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.disclosure .evidence__list {
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-2);
+  list-style: none;
+}
+
+.evidence__item {
+  padding-block: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.evidence__title {
+  margin-bottom: var(--space-2);
+  font-size: 1.0625rem;
+}
+
+.evidence__excerpt {
+  margin: 0;
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--color-border-strong);
 }
 
 .site-footer {

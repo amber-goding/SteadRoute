@@ -10,9 +10,9 @@ import { createDemoCatalog, DEMO_AS_OF } from "../src/catalog/demo-catalog.js";
 import { createDatabaseCatalog, PUBLISHED_LISTING_SELECT, publishedListingWhere } from "../src/catalog/database-catalog.js";
 import { createPlaceIndex, normalizeCityName } from "../src/catalog/reference-points.js";
 import { distanceMiles } from "../src/catalog/geo.js";
-import { toWeeklyCents, recurringCostSummary, budgetOutcome } from "../src/catalog/costs.js";
-import { readSearchForm, searchListings, broadeningOptions, toQueryString, formFields, parseDollarsToCents, isSearchable } from "../src/catalog/search.js";
-import { isFresh, freshnessExpiresAt, freshnessCutoff, FRESHNESS_DAYS } from "../src/catalog/freshness.js";
+import { toWeeklyCents, recurringCostSummary, budgetOutcome, comparableWeeklyCents } from "../src/catalog/costs.js";
+import { readSearchForm, searchListings, broadeningOptions, toQueryString, formFields, parseDollarsToCents, isSearchable, effectiveSort, sortOptionsFor, parseAppliedCriteria, COMPARATORS } from "../src/catalog/search.js";
+import { isFresh, freshnessExpiresAt, freshnessCutoff, FRESHNESS_DAYS, reviewDate } from "../src/catalog/freshness.js";
 import * as fmt from "../src/catalog/format.js";
 
 const places = createPlaceIndex();
@@ -45,7 +45,7 @@ function pointAt(origin, miles, bearing = 0) {
 let nextId = 0;
 const CONFIRMED = new Date("2026-11-19T17:00:00.000Z");
 
-function listing({ name, status = "PUBLISHED", state = "AZ", point = null, recurring = {}, upfront = {}, id, listingType = "RESEARCH", confirmedAt = CONFIRMED } = {}) {
+function listing({ name, status = "PUBLISHED", state = "AZ", point = null, recurring = {}, upfront = {}, id, listingType = "RESEARCH", confirmedAt = CONFIRMED, reviewedAt = confirmedAt } = {}) {
   nextId += 1;
   const key = id ?? `t${String(nextId).padStart(3, "0")}`;
   return toListingRecord({
@@ -62,6 +62,7 @@ function listing({ name, status = "PUBLISHED", state = "AZ", point = null, recur
       upfrontCostState: upfront.state ?? "UNKNOWN",
       upfrontCostCents: upfront.cents ?? null,
       lastValidConfirmationAt: confirmedAt,
+      reviewedAt,
     },
     programLocationId: `pl-${key}`,
     program: { name: name ?? `Program ${key}`, category: "TRANSITIONAL_HOUSING" },
@@ -272,6 +273,147 @@ describe("sorting", () => {
     const results = search(demoListings, criteria());
     assert.equal(results.sort, "name");
     assert.deepEqual(names(results), ["Canyon Path Residence", "Desert Crossing Living", "Mesa Grove House", "Riverbend Transition House"]);
+  });
+
+  it("sorts by weekly cost low to high on the budget's weekly amount, with unknown and conditional costs last", () => {
+    const supplied = [
+      listing({ name: "Bravo", recurring: weekly(200), id: "b1" }),
+      listing({ name: "Alpha", recurring: weekly(200), id: "a2" }),
+      listing({ name: "alpha", recurring: weekly(200), id: "a1" }),
+      listing({ name: "Monthly", recurring: { state: "CONFIRMED", min: 91000, max: 91000, period: "CALENDAR_MONTH", basis: "PER_PERSON" }, id: "m1" }),
+      // A range compares by its upper bound ($250), as the budget does, not its $100 lower bound.
+      listing({ name: "Range", recurring: { state: "CONFIRMED", min: 10000, max: 25000, period: "WEEKLY", basis: "PER_PERSON" }, id: "r1" }),
+      listing({ name: "Zulu conditional", recurring: { state: "CONDITIONAL", max: 5000, period: "WEEKLY" }, id: "c1" }),
+      listing({ name: "Echo unknown", id: "u1" }),
+      listing({ name: "Cheapest", recurring: weekly(90), id: "z9" }),
+    ];
+    const sorted = search(supplied, criteria({ sortChoice: "cost" }));
+    assert.equal(sorted.sort, "cost");
+    assert.deepEqual(sorted.results.map((r) => r.listing.programLocationId), ["pl-z9", "pl-a1", "pl-a2", "pl-b1", "pl-m1", "pl-r1", "pl-u1", "pl-c1"]);
+    // The sort key is exactly the amount the budget filter compares.
+    const range = sorted.results.find((r) => r.listing.programName === "Range");
+    assert.equal(comparableWeeklyCents(range.cost), 25000);
+    assert.equal(budgetOutcome(range.cost, 24999), "over");
+    assert.equal(comparableWeeklyCents(sorted.results.find((r) => r.listing.programName === "Monthly").cost), 21000);
+    assert.equal(comparableWeeklyCents(sorted.results.find((r) => r.listing.programName === "Zulu conditional").cost), null, "a conditional maximum never counts as known");
+  });
+
+  it("sorts by most recently reviewed, newest first, breaking ties by name and then ID", () => {
+    const at = (iso) => new Date(iso);
+    const sorted = search(
+      [
+        listing({ name: "Older", confirmedAt: at("2026-11-01T17:00:00.000Z"), id: "o1" }),
+        listing({ name: "Same day B", confirmedAt: at("2026-11-20T17:00:00.000Z"), id: "s2" }),
+        listing({ name: "Same day A", confirmedAt: at("2026-11-20T17:00:00.000Z"), id: "s3" }),
+        listing({ name: "same day a", confirmedAt: at("2026-11-20T17:00:00.000Z"), id: "s1" }),
+        listing({ name: "Newest", confirmedAt: at("2026-11-24T18:59:59.000Z"), id: "n1" }),
+      ],
+      criteria({ sortChoice: "reviewed" }),
+    );
+    assert.equal(sorted.sort, "reviewed");
+    assert.deepEqual(sorted.results.map((r) => r.listing.programLocationId), ["pl-n1", "pl-s1", "pl-s3", "pl-s2", "pl-o1"]);
+    assert.equal(fmt.sortLabel(sorted.sort), "Most recently reviewed");
+  });
+
+  it("orders by the recorded review date and expires by the last confirmation when the two disagree", () => {
+    const at = (iso) => new Date(iso);
+    // NOW is Nov 24, 2026, 19:00 UTC.
+    const supplied = [
+      // Reviewed Nov 1, but the provider confirmed unchanged information Nov 22.
+      listing({ name: "Old review, new confirmation", reviewedAt: at("2026-11-01T17:00:00.000Z"), confirmedAt: at("2026-11-22T17:00:00.000Z"), id: "a1" }),
+      // Reviewed Nov 18, confirmed Nov 19.
+      listing({ name: "Newer review", reviewedAt: at("2026-11-18T17:00:00.000Z"), confirmedAt: at("2026-11-19T17:00:00.000Z"), id: "b1" }),
+      // Reviewed more than 60 days ago, kept current by a recent confirmation: still shown.
+      listing({ name: "Long-ago review", reviewedAt: at("2026-09-01T17:00:00.000Z"), confirmedAt: at("2026-11-20T17:00:00.000Z"), id: "c1" }),
+      // A recent review cannot keep a listing whose last confirmation passed day 60.
+      listing({ name: "Recent review, expired confirmation", reviewedAt: at("2026-11-23T17:00:00.000Z"), confirmedAt: at("2026-09-20T17:00:00.000Z"), id: "d1" }),
+    ];
+    const sorted = search(supplied, criteria({ sortChoice: "reviewed" }));
+    assert.deepEqual(names(sorted), ["Newer review", "Old review, new confirmation", "Long-ago review"], "review order, not confirmation order");
+    assert.equal(fmt.reviewLabel(sorted.results[1].listing), "Reviewed Nov 1, 2026", "the label shows the review, not the Nov 22 confirmation");
+    assert.equal(fmt.confirmationLabel(sorted.results[1].listing), "Nov 22, 2026, by a SteadRoute review of its sources");
+    assert.ok(!isSearchable(supplied[3], NOW), "expiry follows the confirmation date");
+    assert.ok(isSearchable(supplied[2], NOW));
+    assert.equal(freshnessExpiresAt(supplied[0]).toISOString(), "2027-01-21T17:00:00.000Z", "day 60 counts from the Nov 22 confirmation, not the Nov 1 review");
+    assert.equal(reviewDate(supplied[0]).toISOString(), "2026-11-01T17:00:00.000Z");
+  });
+
+  it("puts an unknown review date after known ones in results", () => {
+    // A listing can be current (confirmed) without a recorded review date in
+    // memory, though the database requires one for publication.
+    const supplied = [
+      listing({ name: "Unknown A", reviewedAt: null, id: "ua" }),
+      listing({ name: "Known old", reviewedAt: new Date("2026-10-01T00:00:00Z"), id: "k1" }),
+      listing({ name: "Unknown B", reviewedAt: null, id: "ub" }),
+      listing({ name: "Known new", reviewedAt: new Date("2026-11-01T00:00:00Z"), id: "k2" }),
+    ];
+    const sorted = search(supplied, criteria({ sortChoice: "reviewed" }));
+    assert.equal(sorted.counts.total, 4, "confirmed listings are shown whether or not a review date is recorded");
+    assert.deepEqual(names(sorted), ["Known new", "Known old", "Unknown A", "Unknown B"]);
+    assert.equal(fmt.reviewLabel(supplied[0]), "Review date not recorded");
+    assert.deepEqual([...supplied].map((l) => ({ listing: l })).sort(COMPARATORS.reviewed).map((r) => r.listing.programName), ["Known new", "Known old", "Unknown A", "Unknown B"]);
+  });
+
+  it("keeps the automatic order unless a person chooses another, and keeps an explicit A to Z choice with or without a destination", () => {
+    const read = (fields) => readSearchForm(fields, places);
+    assert.equal(effectiveSort(read({ place: "86442" }).criteria), "nearest");
+    assert.equal(effectiveSort(read({}).criteria), "name");
+    assert.equal(effectiveSort(read({ place: "86442", sort: "name" }).criteria), "name");
+    assert.equal(effectiveSort(read({ place: "86442", sort: "cost" }).criteria), "cost");
+    assert.equal(effectiveSort(read({ sort: "reviewed" }).criteria), "reviewed");
+    // Explicit A to Z is stored even without a destination, so adding a
+    // destination in the same Apply keeps alphabetical order.
+    assert.equal(read({ sort: "name" }).criteria.sortChoice, "name");
+    assert.equal(read({ sort: "" }).criteria.sortChoice, null);
+    assert.equal(search(demoListings, read({ place: "86442", radius: "25", sort: "name" }).criteria).sortAutomatic, false);
+    assert.deepEqual(names(search(demoListings, read({ place: "86442", radius: "25", sort: "name" }).criteria)), ["Canyon Path Residence", "Desert Crossing Living", "Mesa Grove House", "Riverbend Transition House"]);
+    assert.deepEqual(names(search(demoListings, read({ place: "86442", radius: "25" }).criteria)), ["Canyon Path Residence", "Riverbend Transition House", "Desert Crossing Living", "Mesa Grove House"], "the automatic order follows the destination");
+    const auto = search(demoListings, read({}).criteria);
+    assert.equal(auto.sortAutomatic, true);
+    assert.equal(fmt.sortLabel(auto.sort, auto.sortAutomatic), "Program name, A to Z (automatic)");
+    const explicit = search(demoListings, read({ sort: "name" }).criteria);
+    assert.equal(fmt.sortLabel(explicit.sort, explicit.sortAutomatic), "Program name (A to Z)");
+    assert.deepEqual(names(auto), names(explicit), "the same order today, labeled differently");
+    // Nearest first is never a stored choice; it is only the automatic order with a destination.
+    for (const typed of ["nearest", "distance", "COST", "cost; drop"]) {
+      const { criteria: c, errors, values } = read({ place: "86442", sort: typed });
+      assert.equal(c, null, typed);
+      assert.deepEqual(errors.map((e) => e.field), ["sort"], typed);
+      assert.equal(values.sort, "", "the form falls back to the automatic option");
+    }
+    assert.deepEqual(sortOptionsFor(true).map((o) => [o.value, o.label]), [["", "Nearest first (automatic)"], ["name", "Program name (A to Z)"], ["cost", "Weekly cost (low to high)"], ["reviewed", "Most recently reviewed"]]);
+    assert.deepEqual(sortOptionsFor(false).map((o) => [o.value, o.label]), [["", "Program name, A to Z (automatic)"], ["name", "Program name (A to Z)"], ["cost", "Weekly cost (low to high)"], ["reviewed", "Most recently reviewed"]]);
+    // A sort never changes which programs match.
+    const near = near86442(10);
+    for (const sortChoice of [null, "name", "cost", "reviewed"]) {
+      assert.deepEqual(names(search(demoListings, { ...near, sortChoice })).sort(), ["Canyon Path Residence", "Desert Crossing Living", "Riverbend Transition House"], String(sortChoice));
+    }
+  });
+
+  it("carries a chosen sort through the applied field, Cancel and broadening, and never applies nearest without a destination", () => {
+    const applied = readSearchForm({ place: "86442", radius: "10", maxWeekly: "140", sort: "cost" }, places).criteria;
+    const query = toQueryString(applied);
+    assert.equal(query, "place=86442&radius=10&maxWeekly=140&sort=cost");
+    assert.deepEqual(parseAppliedCriteria(query, places), applied);
+    assert.deepEqual(parseAppliedCriteria([query, "place=Phoenix"], places), applied, "the first value of a repeated field");
+    for (const bad of [undefined, null, 7, { x: 1 }, "sort=nearest", "sort=bogus", `sort=cost&x=${"y".repeat(600)}`]) assert.equal(parseAppliedCriteria(bad, places), null, String(bad));
+    assert.deepEqual(parseAppliedCriteria("", places), readSearchForm({}, places).criteria, "empty is an applied all-of-Arizona search");
+
+    const options = broadeningOptions(demoListings, applied, { now: NOW });
+    for (const option of options) assert.deepEqual(option.fields.at(-1), ["sort", "cost"], option.kind);
+    const byName = readSearchForm({ place: "86442", radius: "10", maxWeekly: "140", sort: "name" }, places).criteria;
+    const allArizona = broadeningOptions(demoListings, byName, { now: NOW }).find((o) => o.kind === "all-arizona");
+    assert.equal(allArizona.criteria.sortChoice, "name", "an explicit A to Z choice survives losing the destination");
+    assert.deepEqual(allArizona.fields, [["maxWeekly", "140"], ["sort", "name"]]);
+    assert.deepEqual(parseAppliedCriteria("sort=name", places).sortChoice, "name");
+    // An automatic nearest search broadened to all of Arizona sorts by name, still automatically.
+    const nearest = broadeningOptions(demoListings, near86442(10, { maxWeeklyCents: 14000 }), { now: NOW }).find((o) => o.kind === "all-arizona");
+    assert.equal(search(demoListings, nearest.criteria).sort, "name");
+    assert.equal(search(demoListings, nearest.criteria).sortAutomatic, true);
+    assert.ok(!nearest.fields.some(([name]) => name === "sort"));
+    // Even if code passes nearest (or an unknown order) without a destination, the default applies.
+    assert.equal(search(demoListings, criteria({ sortChoice: "nearest" })).sort, "name");
+    assert.equal(search(demoListings, criteria({ sortChoice: "best-match" })).sort, "name");
   });
 });
 

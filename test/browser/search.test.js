@@ -132,7 +132,7 @@ describe("browser: housing search", () => {
         await submitWithEnter(page);
 
         assert.deepEqual(await cardTitles(page), ["Canyon Path Residence", "Riverbend Transition House"]);
-        assert.deepEqual(await appliedItems(page), ["Within 10 miles of ZIP 86442", "Up to $200 a week", "Sort: Nearest first"]);
+        assert.deepEqual(await appliedItems(page), ["Within 10 miles of ZIP 86442", "Up to $200 a week", "Sort: Nearest first (automatic)"]);
         assert.match(await page.title(), /^2 programs: Housing search results/);
         assertCleanUrl(page);
         assert.equal(navigations.at(-1).method, "POST", "the search was submitted as a POST");
@@ -188,7 +188,7 @@ describe("browser: housing search", () => {
         assert.deepEqual(await cardTitles(page), []);
         assert.equal(await page.locator("#place").inputValue(), "Phoenix", "criteria preserved in the form");
         assert.equal(await page.locator("#radius").inputValue(), "10");
-        assert.deepEqual(await appliedItems(page), ["Within 10 miles of Phoenix", "Any weekly cost", "Sort: Nearest first"]);
+        assert.deepEqual(await appliedItems(page), ["Within 10 miles of Phoenix", "Any weekly cost", "Sort: Nearest first (automatic)"]);
         assertCleanUrl(page);
         if (javaScriptEnabled) await page.screenshot({ path: path.join(SHOTS, "search-no-matches-desktop.png"), fullPage: true });
 
@@ -196,7 +196,7 @@ describe("browser: housing search", () => {
         assert.ok(broaden.outline, "broadening button shows a focus outline");
         await submitWithEnter(page);
         assert.deepEqual(await cardTitles(page), ["Canyon Path Residence", "Desert Crossing Living", "Mesa Grove House", "Riverbend Transition House"]);
-        assert.deepEqual(await appliedItems(page), ["All of Arizona (no city or ZIP)", "Any weekly cost", "Sort: Program name (A to Z)"]);
+        assert.deepEqual(await appliedItems(page), ["All of Arizona (no city or ZIP)", "Any weekly cost", "Sort: Program name, A to Z (automatic)"]);
         assertCleanUrl(page);
       } finally {
         await context.close();

@@ -1,0 +1,57 @@
+// Program profiles: one page per program-location (PRD section 10).
+//
+// GET /programs/:id opens a profile directly. POST /programs/:id opens it from
+// a results page: the body carries the applied search (filters and sort) in
+// the hidden "applied" field, so the profile can offer Back to results
+// without putting criteria in any URL. The program-location ID in the path is
+// not a search criterion.
+//
+// Visibility is the search rule, checked at this request with one clock
+// reading: a program-location that is not published, not in Arizona or past
+// day 60 gets the same 404 page as one that does not exist.
+import { Router } from "express";
+import { findVisibleProfile, interactionAvailability, PROFILE_SECTIONS, FACT_TOPICS, factKeysFor } from "../catalog/profile.js";
+import { parseAppliedCriteria, toQueryString } from "../catalog/search.js";
+import { recurringCostSummary, upfrontCostSummary } from "../catalog/costs.js";
+import { readForm } from "./search.js";
+
+export function programRouter({ catalog, placeIndex }) {
+  const router = Router();
+
+  async function renderProfile(req, res, applied) {
+    const now = catalog.now();
+    const profile = await findVisibleProfile(catalog, req.params.id, { now });
+    // The page may carry the applied search, and which program someone
+    // viewed can be sensitive on a shared device.
+    res.set("Cache-Control", "no-store");
+    const appliedQuery = applied ? toQueryString(applied) : null;
+    const shared = { currentSection: "program", catalogIsDemo: catalog.isDemo, simulatedDate: catalog.simulatedDate ?? null, appliedQuery };
+
+    if (!profile) {
+      res.status(404).render("program-unavailable", { ...shared, pageTitle: "Program not available" });
+      return;
+    }
+    res.render("program", {
+      ...shared,
+      pageTitle: `${profile.listing.programName}: Program profile`,
+      profile,
+      listing: profile.listing,
+      cost: recurringCostSummary(profile.listing.recurringCost),
+      upfront: upfrontCostSummary(profile.listing.upfrontCost),
+      availability: interactionAvailability(profile),
+      sections: PROFILE_SECTIONS,
+      factTopics: FACT_TOPICS,
+      factKeysFor,
+    });
+  }
+
+  router.get("/programs/:id", async (req, res) => {
+    await renderProfile(req, res, null);
+  });
+
+  router.post("/programs/:id", readForm, async (req, res) => {
+    await renderProfile(req, res, parseAppliedCriteria(req.body?.applied, placeIndex));
+  });
+
+  return router;
+}

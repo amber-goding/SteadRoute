@@ -1,36 +1,23 @@
 import express, { Router } from "express";
-import { readSearchForm, searchListings, broadeningOptions, toQueryString, formValuesFor, isSearchable, RADIUS_OPTIONS, MAX_PLACE_LENGTH } from "../catalog/search.js";
+import { readSearchForm, searchListings, broadeningOptions, toQueryString, formValuesFor, isSearchable, parseAppliedCriteria, sortOptionsFor, RADIUS_OPTIONS, MAX_PLACE_LENGTH, AUTOMATIC_SORT_LABELS } from "../catalog/search.js";
 import { DEMO_REFERENCE_POINTS_NOTICE } from "../catalog/reference-points.js";
 import { hasCoordinates } from "../catalog/geo.js";
 import { plural } from "../catalog/format.js";
 
-const MAX_APPLIED_LENGTH = 500;
-
 // Search criteria travel only in POST bodies, never in URLs, so a
 // destination or budget is not left in a shared device's browser history.
 // The form has a handful of short fields, so the limits are small.
-const readForm = express.urlencoded({ extended: false, limit: "4kb", parameterLimit: 20 });
+export const readForm = express.urlencoded({ extended: false, limit: "4kb", parameterLimit: 20 });
 
-const firstText = (value) => {
+export const firstText = (value) => {
   const v = Array.isArray(value) ? value[0] : value;
   return typeof v === "string" ? v : null;
 };
 
-// The form carries the last applied search in a hidden "applied" field so a
-// failed submission or Cancel changes can return to it. Absent means no
-// search has been applied; an empty value is an applied search with no
-// criteria (all of Arizona). It is untrusted input and goes through exactly
-// the same validation as the visible fields.
-function previousCriteria(value, placeIndex) {
-  const raw = firstText(value);
-  if (raw === null || raw.length > MAX_APPLIED_LENGTH) return null;
-  const params = new URLSearchParams(raw);
-  const parsed = readSearchForm(
-    { place: params.get("place") ?? "", radius: params.get("radius") ?? "", maxWeekly: params.get("maxWeekly") ?? "", unknownCost: params.get("unknownCost") ?? "" },
-    placeIndex,
-  );
-  return parsed.errors.length === 0 ? parsed.criteria : null;
-}
+// Intents that show the applied search again from the hidden "applied"
+// field: Cancel changes (discarding unapplied edits) and Back to results
+// (from a program profile).
+const RETURN_INTENTS = new Set(["cancel", "back"]);
 
 function titleFor({ errors, applied, search }) {
   if (errors.length > 0) return applied ? "Error: Housing search results" : "Error: Housing search";
@@ -66,6 +53,9 @@ export function searchRouter({ catalog, placeIndex }) {
       values,
       errors,
       applied,
+      // Nearest first is offered only when the form has a destination.
+      sortOptions: sortOptionsFor(values.place !== ""),
+      automaticSortLabels: AUTOMATIC_SORT_LABELS,
       appliedQuery: applied ? toQueryString(applied) : null,
       showingPrevious,
       search,
@@ -88,10 +78,11 @@ export function searchRouter({ catalog, placeIndex }) {
 
   router.post("/search", readForm, async (req, res) => {
     const body = req.body ?? {};
-    const previous = previousCriteria(body.applied, placeIndex);
+    const previous = parseAppliedCriteria(body.applied, placeIndex);
 
-    if (firstText(body.intent) === "cancel") {
-      // Discard unapplied edits and show the applied search again.
+    if (RETURN_INTENTS.has(firstText(body.intent))) {
+      // Discard unapplied edits and show the applied search again, with its
+      // filters and sort.
       if (!previous) {
         res.redirect(303, "/");
         return;

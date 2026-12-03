@@ -31,10 +31,12 @@ const T = {
   programLocation: 12,
   listingVersion: 13,
   evidence: 14,
+  fact: 15,
 };
 
 const REVIEWED = new Date("2026-11-19T17:00:00.000Z");
 const EARLIER_REVIEW = new Date("2026-10-01T17:00:00.000Z");
+const DESERT_REVIEWED = new Date("2026-11-05T17:00:00.000Z");
 const ENROLLED = new Date("2026-11-02T16:00:00.000Z");
 const SEED_NOTE = "Fictional development seed; no real verification was performed.";
 const DOMAIN = "fictional-demo.example";
@@ -201,11 +203,17 @@ export const listingVersions = [
   },
   {
     // Billed by calendar month: $910 x 12 / 52 = $210 per week.
+    // Reviewed and published Nov 5; the provider validly confirmed the
+    // unchanged information on Nov 19. Its review date (Nov 5) is older than
+    // the others while its freshness clock (Nov 19) matches theirs, so review
+    // labels and "most recently reviewed" differ from the day-60 date.
     id: seedId(T.listingVersion, 4),
     programLocationId: ids.programLocations.desert,
     versionNumber: 1,
     listingType: "PROVIDER_MANAGED",
     ...published,
+    reviewedAt: DESERT_REVIEWED,
+    publishedAt: DESERT_REVIEWED,
     summary: "A shared sober living program with recovery groups. Work may begin on arrival. Overnight shifts and off-site plans require coordination.",
     intakeStatus: "WAITLIST_ONLY",
     recurringCostState: "CONFIRMED", recurringCostMinCents: 91000, recurringCostMaxCents: 91000, recurringBillingPeriod: "CALENDAR_MONTH", recurringCostBasis: "PER_PERSON",
@@ -231,8 +239,57 @@ export const sourceEvidence = [
   { id: seedId(T.evidence, 1), listingVersionId: seedId(T.listingVersion, 2), fieldKey: "recurringCost", sourceType: "PROVIDER_CONFIRMATION", confirmedAt: REVIEWED, originalValue: { amountCents: 17500, billingPeriod: "WEEKLY" }, reviewedValue: { amountCents: 17500, billingPeriod: "WEEKLY" }, recordedById: ids.accounts.editorCanyon, reviewedById: ids.accounts.reviewer, reviewedAt: REVIEWED },
   { id: seedId(T.evidence, 2), listingVersionId: seedId(T.listingVersion, 3), fieldKey: "recurringCost", sourceType: "PUBLIC_WEBPAGE", sourceUrl: `https://riverbend.${DOMAIN}/rates`, sourceTitle: "Riverbend rates page (fictional)", excerpt: "Fictional excerpt: weekly program fee of $150 per resident.", retrievedAt: new Date("2026-11-18T18:00:00.000Z"), originalValue: { amountCents: 15000, billingPeriod: "WEEKLY" }, reviewedValue: { amountCents: 15000, billingPeriod: "WEEKLY" }, recordedById: ids.accounts.reviewer, reviewedById: ids.accounts.reviewer, reviewedAt: REVIEWED },
   { id: seedId(T.evidence, 3), listingVersionId: seedId(T.listingVersion, 3), fieldKey: "intakeStatus", sourceType: "PUBLIC_WEBPAGE", sourceUrl: `https://riverbend.${DOMAIN}/`, sourceTitle: "Riverbend home page (fictional)", excerpt: null, retrievedAt: new Date("2026-11-18T18:00:00.000Z"), reviewedValue: { state: "UNKNOWN", reason: "The source does not state intake status." }, recordedById: ids.accounts.reviewer, reviewedById: ids.accounts.reviewer, reviewedAt: REVIEWED },
-  { id: seedId(T.evidence, 4), listingVersionId: seedId(T.listingVersion, 4), fieldKey: "recurringCost", sourceType: "PROVIDER_CONFIRMATION", confirmedAt: REVIEWED, originalValue: { amountCents: 91000, billingPeriod: "CALENDAR_MONTH" }, reviewedValue: { amountCents: 91000, billingPeriod: "CALENDAR_MONTH" }, recordedById: ids.accounts.managerDesert, reviewedById: ids.accounts.reviewer, reviewedAt: REVIEWED },
-  { id: seedId(T.evidence, 5), listingVersionId: seedId(T.listingVersion, 5), fieldKey: "summary", sourceType: "PUBLIC_WEBPAGE", sourceUrl: `https://mesa-grove.${DOMAIN}/`, sourceTitle: "Mesa Grove House listing (fictional)", excerpt: "Fictional excerpt: transitional residence offering employment referrals.", retrievedAt: new Date("2026-11-18T18:00:00.000Z"), recordedById: ids.accounts.reviewer, reviewedById: ids.accounts.reviewer, reviewedAt: REVIEWED },
+  { id: seedId(T.evidence, 4), listingVersionId: seedId(T.listingVersion, 4), fieldKey: "recurringCost", sourceType: "PROVIDER_CONFIRMATION", confirmedAt: DESERT_REVIEWED, originalValue: { amountCents: 91000, billingPeriod: "CALENDAR_MONTH" }, reviewedValue: { amountCents: 91000, billingPeriod: "CALENDAR_MONTH" }, recordedById: ids.accounts.managerDesert, reviewedById: ids.accounts.reviewer, reviewedAt: DESERT_REVIEWED },
+  // Excerpts stay internal unless a reviewer marks them displayable. Only this
+  // one is; Riverbend's rates excerpt above must never reach a public page.
+  { id: seedId(T.evidence, 5), listingVersionId: seedId(T.listingVersion, 5), fieldKey: "summary", sourceType: "PUBLIC_WEBPAGE", sourceUrl: `https://mesa-grove.${DOMAIN}/`, sourceTitle: "Mesa Grove House listing (fictional)", excerpt: "Fictional excerpt: transitional residence offering employment referrals.", excerptDisplayable: true, retrievedAt: new Date("2026-11-18T18:00:00.000Z"), recordedById: ids.accounts.reviewer, reviewedById: ids.accounts.reviewer, reviewedAt: REVIEWED },
+];
+
+// Reviewed program-profile facts for each current published version, from
+// the accepted wireframes and design previews. A topic with no row is
+// unknown; some unknowns are stored explicitly to exercise both forms.
+// CONDITIONAL means confirmed but dependent on the stated conditions.
+const listingVersionIds = { canyon: seedId(T.listingVersion, 2), riverbend: seedId(T.listingVersion, 3), desert: seedId(T.listingVersion, 4), mesa: seedId(T.listingVersion, 5) };
+const REENTRY = "Accepts people returning from incarceration";
+let factNumber = 0;
+const fact = (version, factKey, state, statement = null) => {
+  factNumber += 1;
+  return { id: seedId(T.fact, factNumber), listingVersionId: listingVersionIds[version], factKey, state, statement };
+};
+
+export const listingFacts = [
+  fact("canyon", "REENTRY_ACCEPTANCE", "CONFIRMED", REENTRY),
+  fact("canyon", "ADDITIONAL_CRITERIA", "UNKNOWN"),
+  fact("canyon", "INSURANCE", "CONFIRMED", "Insurance does not pay for housing. Coverage for services is not confirmed."),
+  fact("canyon", "HOUSING_COST_ASSISTANCE", "UNKNOWN"),
+  fact("canyon", "EMPLOYMENT", "CONFIRMED", "Work may begin immediately"),
+  fact("canyon", "PERSONAL_OUTINGS", "CONFIRMED", "Off-site personal outings after 7 days"),
+  fact("canyon", "VISITORS", "CONFIRMED", "Visits allowed after 7 days"),
+  fact("canyon", "FAMILY_HOUSING", "CONFIRMED", "No housing for children, partners or other household members"),
+  fact("canyon", "PHONE_USE", "UNKNOWN"),
+  fact("canyon", "SERVICES", "CONFIRMED", "Recovery groups"),
+  fact("canyon", "TRANSPORTATION", "CONDITIONAL", "Rides to appointments by arrangement with staff"),
+  fact("canyon", "ACCESSIBILITY", "CONFIRMED", "Step-free entry confirmed. Bathroom features are not confirmed."),
+
+  fact("riverbend", "REENTRY_ACCEPTANCE", "CONFIRMED", REENTRY),
+  fact("riverbend", "EMPLOYMENT", "CONFIRMED", "Work may begin after 14 days"),
+  fact("riverbend", "PERSONAL_OUTINGS", "CONFIRMED", "Personal outings after 14 days"),
+  fact("riverbend", "VISITORS", "CONFIRMED", "Visits allowed after 14 days"),
+  fact("riverbend", "SERVICES", "CONFIRMED", "Employment referrals"),
+  fact("riverbend", "TRANSPORTATION", "CONFIRMED", "Public transit stops nearby. Routes to specific destinations were not checked."),
+
+  fact("desert", "REENTRY_ACCEPTANCE", "CONFIRMED", REENTRY),
+  fact("desert", "ADDITIONAL_CHARGES", "CONFIRMED", "Optional rides to work cost extra. The amount is not confirmed."),
+  fact("desert", "INSURANCE", "CONFIRMED", "Insurance does not pay for rent. Counseling coverage is not confirmed."),
+  fact("desert", "EMPLOYMENT", "CONDITIONAL", "Work may begin immediately. Overnight shifts require staff approval."),
+  fact("desert", "PERSONAL_OUTINGS", "CONDITIONAL", "Personal outings by arrangement with staff"),
+  fact("desert", "VISITORS", "CONDITIONAL", "Family visits by arrangement with staff"),
+  fact("desert", "SERVICES", "CONFIRMED", "Recovery groups"),
+  fact("desert", "TRANSPORTATION", "CONFIRMED", "Rides to work for an additional charge"),
+  fact("desert", "ACCESSIBILITY", "CONFIRMED", "Ground-floor room confirmed. Other access features are not confirmed."),
+
+  fact("mesa", "REENTRY_ACCEPTANCE", "CONFIRMED", REENTRY),
+  fact("mesa", "SERVICES", "CONFIRMED", "Employment referrals"),
 ];
 
 // Every grant is attributed and follows a plausible authority chain:

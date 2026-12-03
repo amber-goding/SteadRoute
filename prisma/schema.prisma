@@ -180,6 +180,24 @@ enum EvidenceSourceType {
   REVIEWER_CONTACT
 }
 
+/// Program-profile topics recorded as reviewed facts for one listing version
+/// (PRD section 10, program profiles). Each maps to one profile row.
+enum ListingFactKey {
+  REENTRY_ACCEPTANCE
+  ADDITIONAL_CRITERIA
+  ADDITIONAL_CHARGES
+  INSURANCE
+  HOUSING_COST_ASSISTANCE
+  EMPLOYMENT
+  PERSONAL_OUTINGS
+  VISITORS
+  FAMILY_HOUSING
+  PHONE_USE
+  SERVICES
+  TRANSPORTATION
+  ACCESSIBILITY
+}
+
 // ---------------------------------------------------------------------------
 // People and scoped access
 // ---------------------------------------------------------------------------
@@ -580,6 +598,7 @@ model ListingVersion {
   reviewedBy      Account?         @relation("ListingReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
   publishedBy     Account?         @relation("ListingPublishedBy", fields: [publishedById], references: [id], onDelete: Restrict)
   sourceEvidence  SourceEvidence[]
+  facts           ListingFact[]
 
   @@unique([programLocationId, versionNumber])
   @@unique([programLocationId], map: "listing_versions_one_published_per_program_location", where: raw("status = 'PUBLISHED'"))
@@ -617,4 +636,32 @@ model SourceEvidence {
 
   @@index([listingVersionId, fieldKey])
   @@map("source_evidence")
+}
+
+/// Reviewed program-profile facts (milestone 2, program profiles): one row
+/// per listing version and topic, holding the public wording a reviewer
+/// approved with that version. Facts belong to the version, so a new version
+/// carries its own facts and a superseded version's facts are never shown
+/// with the current one. A missing row means the topic is unknown, exactly as
+/// an UNKNOWN row does; neither is ever shown as "none" or "unrestricted".
+/// These statements are for display. Detailed policy filters need typed,
+/// queryable values (PRD section 16); that later slice may add nullable typed
+/// columns here or separate fields, keeping this state-plus-value pattern.
+///
+/// CHECK: UNKNOWN stores no statement; CONFIRMED and CONDITIONAL store a
+///        statement with a visible character (not only spaces, tabs, line
+///        breaks or other whitespace that the profile's trim() removes).
+model ListingFact {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  listingVersionId String         @map("listing_version_id") @db.Uuid
+  factKey          ListingFactKey @map("fact_key")
+  state            FactState      @default(UNKNOWN)
+  statement        String?        @db.VarChar(500)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  listingVersion ListingVersion @relation(fields: [listingVersionId], references: [id], onDelete: Restrict)
+
+  @@unique([listingVersionId, factKey])
+  @@map("listing_facts")
 }

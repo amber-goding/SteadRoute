@@ -28,6 +28,7 @@ const TABLE_ROWS = {
   locationConfidentialDetail: data.locationConfidentialDetails,
   programLocation: data.programLocations,
   listingVersion: data.listingVersions,
+  listingFact: data.listingFacts,
   sourceEvidence: data.sourceEvidence,
 };
 

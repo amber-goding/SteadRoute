@@ -11,19 +11,62 @@
 // - the budget compares the converted mandatory recurring cost (upper bound
 //   of a range); unknown or conditional costs cannot satisfy it unless the
 //   person explicitly chose to include them, and those results are marked;
-// - nearest first with a destination, otherwise program name; ties break by
-//   program name, then program-location ID;
+// - the automatic order is nearest first with a destination, otherwise
+//   program name. A person can instead choose program name, weekly cost (low
+//   to high) or most recently reviewed, and that choice stays when a
+//   destination is added or removed; nearest first is offered only with a
+//   destination. Unknown costs or review dates sort after known ones. Equal
+//   values break by program name, then program-location ID;
 // - nothing is relaxed silently: broadening is offered as explicit choices.
 
 import { canonicalPlaceInput } from "./reference-points.js";
 import { distanceMiles, hasCoordinates } from "./geo.js";
-import { recurringCostSummary, upfrontCostSummary, budgetOutcome } from "./costs.js";
-import { isFresh } from "./freshness.js";
+import { recurringCostSummary, upfrontCostSummary, budgetOutcome, comparableWeeklyCents } from "./costs.js";
+import { isFresh, reviewDate } from "./freshness.js";
 
 export const RADIUS_OPTIONS = Object.freeze([5, 10, 25, 50]);
 export const DEFAULT_RADIUS = 10;
 export const MAX_PLACE_LENGTH = 80;
 export const MAX_WEEKLY_CENTS = 1_000_000; // $10,000 a week
+export const MAX_APPLIED_LENGTH = 500;
+
+export const SORT_LABELS = Object.freeze({
+  nearest: "Nearest first",
+  name: "Program name (A to Z)",
+  cost: "Weekly cost (low to high)",
+  reviewed: "Most recently reviewed",
+});
+
+// The automatic order, labeled as automatic wherever it appears, so it is
+// never mistaken for the explicit program-name choice.
+export const AUTOMATIC_SORT_LABELS = Object.freeze({
+  nearest: "Nearest first (automatic)",
+  name: "Program name, A to Z (automatic)",
+});
+
+// Orders a person can choose. An empty choice is the automatic order
+// (nearest first with a destination, otherwise program name), which follows
+// the destination as it is added or removed. An explicit choice, including
+// program name, stays as chosen. Nearest first is never a stored choice: it
+// exists only as the automatic order with a destination.
+export const SORT_CHOICES = Object.freeze(["name", "cost", "reviewed"]);
+
+export const defaultSort = (place) => (place ? "nearest" : "name");
+
+// The order a search actually uses.
+export function effectiveSort(criteria) {
+  return criteria?.sortChoice ?? defaultSort(criteria?.place ?? null);
+}
+
+// Options for the sort control, given whether the form has a destination.
+// The first option (value "") is the automatic order, labeled for that form.
+// Program name (A to Z) is always offered separately as an explicit choice.
+export function sortOptionsFor(hasDestination) {
+  return [
+    { value: "", label: hasDestination ? AUTOMATIC_SORT_LABELS.nearest : AUTOMATIC_SORT_LABELS.name },
+    ...SORT_CHOICES.map((value) => ({ value, label: SORT_LABELS[value] })),
+  ];
+}
 
 const first = (value) => (Array.isArray(value) ? value[0] : value);
 const text = (value) => {
@@ -75,6 +118,7 @@ export function readSearchForm(query, placeIndex) {
     radius: text(query.radius).trim(),
     maxWeekly: text(query.maxWeekly).trim(),
     unknownCost: isChecked(query.unknownCost),
+    sort: text(query.sort).trim(),
   };
   const errors = [];
 
@@ -102,11 +146,18 @@ export function readSearchForm(query, placeIndex) {
     else maxWeeklyCents = cents;
   }
 
+  let sortChoice = null;
+  if (raw.sort !== "") {
+    if (SORT_CHOICES.includes(raw.sort)) sortChoice = raw.sort;
+    else errors.push({ field: "sort", message: "Choose a sort order from the list." });
+  }
+
   const values = {
     place: raw.place,
     radius: String(errors.some((e) => e.field === "radius") ? DEFAULT_RADIUS : radius),
     maxWeekly: raw.maxWeekly,
     unknownCost: raw.unknownCost,
+    sort: errors.some((e) => e.field === "sort") ? "" : raw.sort,
   };
 
   if (errors.length > 0) return { values, criteria: null, errors };
@@ -117,6 +168,7 @@ export function readSearchForm(query, placeIndex) {
     radiusMiles: place ? radius : null,
     maxWeeklyCents,
     includeUnknownCost: maxWeeklyCents !== null && raw.unknownCost,
+    sortChoice,
   });
   // After a successful search the form shows the applied criteria.
   return { values: formValuesFor(criteria), criteria, errors };
@@ -128,6 +180,7 @@ export function formValuesFor(criteria) {
     radius: String(criteria?.radiusMiles ?? DEFAULT_RADIUS),
     maxWeekly: criteria?.maxWeeklyCents != null ? centsToDollarsInput(criteria.maxWeeklyCents) : "",
     unknownCost: criteria?.includeUnknownCost === true,
+    sort: criteria?.sortChoice ?? "",
   };
 }
 
@@ -143,13 +196,37 @@ export function formFields(criteria) {
     fields.push(["maxWeekly", centsToDollarsInput(criteria.maxWeeklyCents)]);
     if (criteria.includeUnknownCost) fields.push(["unknownCost", "1"]);
   }
+  if (criteria.sortChoice) fields.push(["sort", criteria.sortChoice]);
   return fields;
 }
 
 // The applied criteria serialized into one hidden "applied" form field, so a
-// failed submission or Cancel changes can return to them.
+// failed submission, Cancel changes, a program profile and Back to results
+// can return to them.
 export function toQueryString(criteria) {
   return new URLSearchParams(formFields(criteria)).toString();
+}
+
+// Reads a hidden "applied" field. Absent (or not text) means no search has
+// been applied; an empty value is an applied search with no criteria (all of
+// Arizona, default order). It is untrusted input and goes through exactly
+// the same validation as the visible fields: anything malformed or too long
+// counts as no previous search.
+export function parseAppliedCriteria(value, placeIndex) {
+  const raw = typeof value === "string" ? value : Array.isArray(value) && typeof value[0] === "string" ? value[0] : null;
+  if (raw === null || raw.length > MAX_APPLIED_LENGTH) return null;
+  const params = new URLSearchParams(raw);
+  const parsed = readSearchForm(
+    {
+      place: params.get("place") ?? "",
+      radius: params.get("radius") ?? "",
+      maxWeekly: params.get("maxWeekly") ?? "",
+      unknownCost: params.get("unknownCost") ?? "",
+      sort: params.get("sort") ?? "",
+    },
+    placeIndex,
+  );
+  return parsed.errors.length === 0 ? parsed.criteria : null;
 }
 
 export function isSearchable(listing, now) {
@@ -183,7 +260,24 @@ function evaluate(listing, criteria) {
 const compareIds = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const byName = (a, b) =>
   a.listing.programName.localeCompare(b.listing.programName, "en", { sensitivity: "base" }) || compareIds(a.listing.programLocationId, b.listing.programLocationId);
-const byDistance = (a, b) => a.distanceMiles - b.distanceMiles || byName(a, b);
+
+// Known values first, in the given order; unknown (null) values after them.
+// Equal or unknown values leave the decision to the tie-break.
+const knownFirst = (a, b, compareKnown) => {
+  if (a === null || b === null) return a === b ? 0 : a === null ? 1 : -1;
+  return compareKnown(a, b);
+};
+const reviewTime = (listing) => reviewDate(listing)?.getTime() ?? null;
+
+// Exported for tests. A listing without a review date never reaches a sort
+// in practice (the day-60 rule hides it), but the order still puts unknown
+// dates last rather than relying on that.
+export const COMPARATORS = Object.freeze({
+  nearest: (a, b) => a.distanceMiles - b.distanceMiles || byName(a, b),
+  name: byName,
+  cost: (a, b) => knownFirst(comparableWeeklyCents(a.cost), comparableWeeklyCents(b.cost), (x, y) => x - y) || byName(a, b),
+  reviewed: (a, b) => knownFirst(reviewTime(a.listing), reviewTime(b.listing), (x, y) => y - x) || byName(a, b),
+});
 
 export function searchListings(listings, criteria, { now } = {}) {
   const results = [];
@@ -192,11 +286,17 @@ export function searchListings(listings, criteria, { now } = {}) {
     const result = evaluate(listing, criteria);
     if (result) results.push(result);
   }
-  const sort = criteria.place ? "nearest" : "name";
-  results.sort(sort === "nearest" ? byDistance : byName);
+  // Nearest needs a destination to measure from; an order this module does
+  // not know is never applied. Either way the automatic order is used.
+  const chosen = effectiveSort(criteria);
+  const usable = COMPARATORS[chosen] && !(chosen === "nearest" && !criteria.place);
+  const sort = usable ? chosen : defaultSort(criteria.place);
+  results.sort(COMPARATORS[sort]);
   return {
     results,
     sort,
+    // True when the automatic order applied rather than a person's choice.
+    sortAutomatic: !(usable && SORT_CHOICES.includes(criteria.sortChoice)),
     counts: {
       total: results.length,
       unconfirmedCost: results.filter((r) => r.costUnconfirmedIncluded).length,
@@ -221,7 +321,11 @@ export function broadeningOptions(listings, criteria, { now } = {}) {
     options.push({ kind: "any-cost", label: "Remove the maximum weekly cost", criteria: { ...criteria, maxWeeklyCents: null, includeUnknownCost: false } });
   }
   if (criteria.place) {
-    options.push({ kind: "all-arizona", label: "Search all of Arizona, without a city or ZIP", criteria: { ...criteria, place: null, placeInput: null, radiusMiles: null } });
+    options.push({
+      kind: "all-arizona",
+      label: "Search all of Arizona, without a city or ZIP",
+      criteria: { ...criteria, place: null, placeInput: null, radiusMiles: null, sortChoice: criteria.sortChoice ?? null },
+    });
   }
   return options.map((option) => ({ ...option, fields: formFields(option.criteria), count: searchListings(listings, option.criteria, { now }).counts.total }));
 }

@@ -7,6 +7,8 @@
 //   applied search shown above the results.
 // - Moves focus to the error summary after a failed submission, and from an
 //   error summary link to its field.
+// - Returns focus to the program's card after Back to results.
+// - Relabels the automatic sort option as a destination is typed or cleared.
 (() => {
   const summary = document.querySelector(".error-summary");
   if (summary) {
@@ -20,6 +22,15 @@
       (label || field).scrollIntoView({ block: "start" });
       field.focus({ preventScroll: true });
     });
+  }
+
+  // Back to results ends the address with #result-<id>. Move focus to that
+  // program's card heading, so keyboard and screen reader users continue
+  // from the card they opened. Without JavaScript the browser scrolls there
+  // and continues keyboard navigation from that heading.
+  if (!summary && location.hash.startsWith("#result-")) {
+    const heading = document.getElementById(location.hash.slice(1));
+    if (heading && heading.classList.contains("result-card__title")) heading.focus();
   }
 
   const form = document.querySelector("[data-search-form]");
@@ -42,4 +53,18 @@
   };
   form.addEventListener("input", update);
   form.addEventListener("change", update);
+
+  // The automatic sort option says what it will do for the destination being
+  // typed: nearest first with a city or ZIP, program name without one. Its
+  // value stays empty, so relabeling is not a change by itself. Without
+  // JavaScript the label follows the destination after Apply.
+  const place = form.querySelector("#place");
+  const automatic = form.querySelector("#sort option[value='']");
+  if (place && automatic && automatic.dataset.automaticWithDestination) {
+    const relabel = () => {
+      automatic.textContent = place.value.trim() === "" ? automatic.dataset.automaticWithoutDestination : automatic.dataset.automaticWithDestination;
+    };
+    place.addEventListener("input", relabel);
+    relabel();
+  }
 })();

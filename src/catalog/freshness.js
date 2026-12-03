@@ -22,9 +22,28 @@ function requireDate(now) {
   return now;
 }
 
+const validDate = (value) => (value instanceof Date && !Number.isNaN(value.getTime()) ? value : null);
+
+// The listing version's recorded review date (`reviewedAt`), as people see
+// it. Result cards, the program profile and the "most recently reviewed"
+// sort all use this one value. Null when it is missing.
+//
+// It is deliberately not the freshness date. A provider can validly confirm
+// unchanged information long after the version was reviewed, so the last
+// valid confirmation can be newer than the review. Expiry follows the
+// confirmation (below); review labels and review order follow the review.
+export function reviewDate(listing) {
+  return validDate(listing?.reviewedAt);
+}
+
+// The last valid confirmation, which starts the day-60 clock.
+export function confirmationDate(listing) {
+  return validDate(listing?.lastValidConfirmationAt);
+}
+
 export function freshnessExpiresAt(listing) {
-  const confirmed = listing?.lastValidConfirmationAt;
-  if (!(confirmed instanceof Date) || Number.isNaN(confirmed.getTime())) return null;
+  const confirmed = confirmationDate(listing);
+  if (confirmed === null) return null;
   return new Date(confirmed.getTime() + FRESHNESS_DAYS * DAY_MS);
 }
 

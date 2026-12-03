@@ -292,6 +292,114 @@ describe("database integrity", () => {
     });
   });
 
+  describe("program profiles", () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const CONFIRMED = new Date("2026-11-19T17:00:00.000Z");
+    const EXPIRY = new Date(CONFIRMED.getTime() + 60 * DAY);
+    const NOW = DEMO_AS_OF;
+    const pls = seedData.ids.programLocations;
+
+    it("returns exactly the profiles the demo catalog serves, facts and evidence included", async () => {
+      const demo = createDemoCatalog();
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const database = createDatabaseCatalog(async () => tx);
+        for (const id of Object.values(pls)) {
+          assert.deepEqual(await database.getProfile(id, { now: NOW }), await demo.getProfile(id), id);
+        }
+        const mesa = await database.getProfile(pls.mesa, { now: NOW });
+        assert.equal(mesa.evidence[0].excerpt, "Fictional excerpt: transitional residence offering employment referrals.");
+        assert.equal(mesa.facts.PHONE_USE.state, "UNKNOWN");
+      });
+    });
+
+    it("applies the day-60 cutoff to direct profile lookups, for provider and research listings", async () => {
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const at = (now) => createDatabaseCatalog(async () => tx, { clock: () => now });
+        for (const id of Object.values(pls)) {
+          assert.ok(await at(new Date(EXPIRY.getTime() - 1)).getProfile(id), `${id} one millisecond before day 60`);
+          assert.equal(await at(EXPIRY).getProfile(id), null, `${id} at day 60: the query itself excludes it`);
+        }
+      });
+    });
+
+    it("never returns a profile for draft-only, superseded-only or non-Arizona program-locations", async () => {
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const reviewer = seedData.ids.accounts.reviewer;
+        const at = new Date("2026-11-19T17:00:00.000Z");
+        const reviewed = { reviewedById: reviewer, reviewedAt: at, publishedById: reviewer, publishedAt: at, lastValidConfirmationAt: at };
+        const draftOnly = await tx.programLocation.create({ data: { programId: seedData.ids.programs.mesa, locationId: seedData.ids.locations.canyon } });
+        await tx.listingVersion.create({ data: { programLocationId: draftOnly.id, versionNumber: 1, listingType: "RESEARCH", status: "DRAFT" } });
+        const supersededOnly = await tx.programLocation.create({ data: { programId: seedData.ids.programs.mesa, locationId: seedData.ids.locations.riverbend } });
+        await tx.listingVersion.create({ data: { programLocationId: supersededOnly.id, versionNumber: 1, listingType: "RESEARCH", status: "SUPERSEDED", ...reviewed } });
+        const nevada = await tx.location.create({ data: { city: "Laughlin", state: "NV", publicLatitude: "35.167800", publicLongitude: "-114.573000", coordinatePrecision: "GENERALIZED", isFictional: true } });
+        const nevadaPl = await tx.programLocation.create({ data: { programId: seedData.ids.programs.mesa, locationId: nevada.id } });
+        await tx.listingVersion.create({ data: { programLocationId: nevadaPl.id, versionNumber: 1, listingType: "RESEARCH", status: "PUBLISHED", ...reviewed } });
+        const catalog = createDatabaseCatalog(async () => tx);
+        for (const id of [draftOnly.id, supersededOnly.id, nevadaPl.id]) assert.equal(await catalog.getProfile(id, { now: NOW }), null, id);
+      });
+    });
+
+    it("selects only displayable excerpts, and only this version's facts and evidence", async () => {
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const canyonPublished = seedData.listingVersions.find((v) => v.programLocationId === pls.canyon && v.status === "PUBLISHED");
+        const canyonOld = seedData.listingVersions.find((v) => v.programLocationId === pls.canyon && v.status === "SUPERSEDED");
+        const internal = await tx.sourceEvidence.create({ data: { listingVersionId: canyonPublished.id, fieldKey: "summary", sourceType: "PROVIDER_CONFIRMATION", confirmedAt: CONFIRMED, excerpt: "Internal fictional note: not for display" } });
+        await tx.sourceEvidence.create({ data: { listingVersionId: canyonOld.id, fieldKey: "summary", sourceType: "PROVIDER_CONFIRMATION", confirmedAt: CONFIRMED, excerpt: "Old displayable fictional excerpt", excerptDisplayable: true } });
+        await tx.listingFact.create({ data: { listingVersionId: canyonOld.id, factKey: "PHONE_USE", state: "CONFIRMED", statement: "Old phone rule from the superseded version" } });
+        const canyon = await createDatabaseCatalog(async () => tx).getProfile(pls.canyon, { now: NOW });
+        const text = JSON.stringify(canyon);
+        assert.ok(canyon.evidence.some((e) => e.id === internal.id && e.excerpt === null), "the internal record is listed without its excerpt");
+        for (const forbidden of ["Internal fictional note", "Old displayable fictional excerpt", "Old phone rule"]) assert.ok(!text.includes(forbidden), forbidden);
+        assert.equal(canyon.facts.PHONE_USE.state, "UNKNOWN");
+        const riverbend = await createDatabaseCatalog(async () => tx).getProfile(pls.riverbend, { now: NOW });
+        assert.ok(!JSON.stringify(riverbend).includes("weekly program fee"), "the seeded internal excerpt stays in the database");
+      });
+    });
+
+    it("orders by the recorded review and expires by the last confirmation when the two disagree", async () => {
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const versionOf = (id) => seedData.listingVersions.find((v) => v.programLocationId === id && v.status === "PUBLISHED").id;
+        // Riverbend: reviewed long ago, kept current by a recent confirmation.
+        await tx.listingVersion.update({ where: { id: versionOf(pls.riverbend) }, data: { reviewedAt: new Date("2026-09-01T17:00:00.000Z"), lastValidConfirmationAt: new Date("2026-11-22T17:00:00.000Z") } });
+        // Canyon: reviewed recently, but its last confirmation is past day 60.
+        await tx.listingVersion.update({ where: { id: versionOf(pls.canyon) }, data: { reviewedAt: new Date("2026-11-23T17:00:00.000Z"), lastValidConfirmationAt: new Date("2026-09-20T17:00:00.000Z") } });
+        const catalog = createDatabaseCatalog(async () => tx);
+        const fixtureVersionIds = new Set(seedData.listingVersions.map((v) => v.id));
+        const listings = (await catalog.listPublished({ now: NOW })).filter((l) => fixtureVersionIds.has(l.listingVersionId));
+        assert.ok(!listings.some((l) => l.programLocationId === pls.canyon), "a recent review cannot keep a listing whose confirmation expired");
+        const reviewed = searchListings(listings, { place: null, placeInput: null, radiusMiles: null, maxWeeklyCents: null, includeUnknownCost: false, sortChoice: "reviewed" }, { now: NOW });
+        assert.deepEqual(reviewed.results.map((r) => r.listing.programName), ["Mesa Grove House", "Desert Crossing Living", "Riverbend Transition House"], "Nov 19, Nov 5, then Sep 1 reviews");
+        assert.equal(await catalog.getProfile(pls.canyon, { now: NOW }), null);
+        const riverbend = await catalog.getProfile(pls.riverbend, { now: NOW });
+        assert.equal(riverbend.listing.reviewedAt.toISOString(), "2026-09-01T17:00:00.000Z");
+        assert.equal(riverbend.listing.lastValidConfirmationAt.toISOString(), "2026-11-22T17:00:00.000Z");
+      });
+    });
+
+    it("requires a visible statement for stated facts and none for unknown ones", async () => {
+      const version = seedData.listingVersions.find((v) => v.programLocationId === pls.mesa).id;
+      const rejected = [
+        ["UNKNOWN", "Phones allowed"],
+        ["UNKNOWN", ""],
+        ["CONFIRMED", undefined],
+        ["CONFIRMED", "\t\n"],
+        ["CONDITIONAL", "\r\n\t \n"],
+        ["CONFIRMED", "\u00a0\u3000"],
+      ];
+      for (const [state, statement] of rejected) {
+        await expectRejected("listing_facts_statement_check", async (tx) => {
+          await applyFixtures(tx, seedData);
+          await tx.listingFact.create({ data: { listingVersionId: version, factKey: "PHONE_USE", state, statement } });
+        });
+      }
+    });
+  });
+
   describe("seed verification report", () => {
     it("never prints a non-fictional person, only counts", async () => {
       await inRollback(async (tx, f) => {

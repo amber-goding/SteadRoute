@@ -1,0 +1,14 @@
+<%- include("partials/top") %>
+    <div class="measure">
+      <h1>Program not available</h1>
+      <p>This program profile isn't available. Programs appear only while their reviewed information is published and current.</p>
+<% if (appliedQuery !== null) { %>
+      <form action="/search" method="post">
+        <input type="hidden" name="applied" value="<%= appliedQuery %>">
+        <button class="button button--secondary" type="submit" name="intent" value="back">Back to results</button>
+      </form>
+<% } else { %>
+      <p><a class="action-link" href="/search">Browse all programs</a></p>
+<% } %>
+    </div>
+<%- include("partials/bottom") %>

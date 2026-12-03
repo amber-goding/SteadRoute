@@ -4,9 +4,12 @@
 // after their last valid confirmation, with an explicit field list of public
 // or generalized values. Confidential location details are never selected.
 // The search service re-checks publication, state and freshness as well.
+// Program profiles use the same filter for one program-location, plus that
+// version's facts and evidence; internal source excerpts are never selected.
 // The clock is the real one unless a test supplies another.
 import { toListingRecord } from "./listing-record.js";
 import { freshnessCutoff } from "./freshness.js";
+import { toProfileRecord, toEvidenceRecord } from "./profile.js";
 
 export const PUBLISHED_LISTING_SELECT = Object.freeze({
   id: true,
@@ -54,6 +57,54 @@ export function publishedListingWhere(now) {
   };
 }
 
+// Source evidence fields a public profile may use. The excerpt and the
+// original (pre-review) value are not selected here: displayable excerpts
+// are fetched separately, so an internal excerpt never leaves the database.
+export const PUBLIC_EVIDENCE_SELECT = Object.freeze({
+  id: true,
+  fieldKey: true,
+  sourceType: true,
+  sourceTitle: true,
+  sourceUrl: true,
+  excerptDisplayable: true,
+  reviewedValue: true,
+  retrievedAt: true,
+  confirmedAt: true,
+  reviewedAt: true,
+});
+
+// The listing fields plus what a profile adds: external references, the
+// program-location's participation settings, and this version's own facts
+// and evidence (nested relations, so another version's rows cannot appear).
+export const PROFILE_SELECT = Object.freeze({
+  ...PUBLISHED_LISTING_SELECT,
+  publicWebsite: true,
+  publicPhone: true,
+  programLocation: {
+    select: {
+      ...PUBLISHED_LISTING_SELECT.programLocation.select,
+      participationStatus: true,
+      inquiriesEnabled: true,
+      applicationsEnabled: true,
+    },
+  },
+  facts: { select: { factKey: true, state: true, statement: true }, orderBy: { factKey: "asc" } },
+  sourceEvidence: { select: PUBLIC_EVIDENCE_SELECT, orderBy: { id: "asc" } },
+});
+
+export function profileFromDatabaseRow(row, excerptsById = new Map()) {
+  const programLocation = row.programLocation;
+  return toProfileRecord({
+    version: row,
+    programLocation,
+    program: programLocation.program,
+    organization: programLocation.program.organization,
+    location: programLocation.location,
+    facts: row.facts,
+    evidence: row.sourceEvidence.map((e) => toEvidenceRecord(e, e.excerptDisplayable ? excerptsById.get(e.id) ?? null : null)),
+  });
+}
+
 export function createDatabaseCatalog(getClient, { clock = () => new Date() } = {}) {
   return Object.freeze({
     kind: "database",
@@ -68,6 +119,21 @@ export function createDatabaseCatalog(getClient, { clock = () => new Date() } = 
         orderBy: { id: "asc" },
       });
       return rows.map(fromDatabaseRow);
+    },
+    // The published, current Arizona version for one program-location, or
+    // null. The profile service checks visibility again with the same clock.
+    async getProfile(programLocationId, { now = clock() } = {}) {
+      const prisma = await getClient();
+      const row = await prisma.listingVersion.findFirst({
+        where: { ...publishedListingWhere(now), programLocationId },
+        select: PROFILE_SELECT,
+      });
+      if (!row) return null;
+      const displayable = row.sourceEvidence.filter((e) => e.excerptDisplayable).map((e) => e.id);
+      const excerpts = displayable.length
+        ? await prisma.sourceEvidence.findMany({ where: { id: { in: displayable }, listingVersionId: row.id, excerptDisplayable: true }, select: { id: true, excerpt: true } })
+        : [];
+      return profileFromDatabaseRow(row, new Map(excerpts.map((e) => [e.id, e.excerpt])));
     },
   });
 }

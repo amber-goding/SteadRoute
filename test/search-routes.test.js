@@ -75,7 +75,7 @@ describe("search pages", () => {
     assert.equal(res.status, 200);
     assert.equal(res.headers.get("cache-control"), "no-store");
     assert.deepEqual(cards(html), ["Canyon Path Residence", "Riverbend Transition House"]);
-    assert.deepEqual(appliedItems(html), ["Within 10 miles of ZIP 86442", "Up to $200 a week", "Sort: Nearest first"]);
+    assert.deepEqual(appliedItems(html), ["Within 10 miles of ZIP 86442", "Up to $200 a week", "Sort: Nearest first (automatic)"]);
     assert.match(html, /<h2 id="results-heading" tabindex="-1">2 fictional programs<\/h2>/);
     assert.match(html, /About 2 miles from the ZIP 86442 reference point/);
     assert.match(html, /Distances are approximate straight-line distances from the ZIP 86442 reference point, not driving distances or your device location\./);
@@ -98,15 +98,17 @@ describe("search pages", () => {
     assert.match(html, /<strong>\$210 a week<\/strong> <span class="facts__detail">mandatory recurring cost · per person · billed \$910 per calendar month \(× 12 ÷ 52 for a weekly amount\)<\/span>/);
     assert.match(html, /<dt>Upfront charges<\/dt>\s*<dd>\$150 deposit<\/dd>/);
     assert.match(html, /<dt>Upfront charges<\/dt>\s*<dd>Deposit amount not yet confirmed<\/dd>/);
-    assert.match(html, /Provider confirmed Nov 19, 2026 · Fictional demonstration/);
-    assert.match(html, /Source reviewed Nov 19, 2026 · Fictional demonstration/);
+    // Each card shows its version's recorded review date, not the later
+    // provider confirmation (Desert Crossing: reviewed Nov 5, confirmed Nov 19).
+    const reviewLabels = [...html.matchAll(/<p class="result-card__source">([^<]+)<\/p>/g)].map((m) => m[1]);
+    assert.deepEqual(reviewLabels, ["Reviewed Nov 19, 2026 · Fictional demonstration", "Reviewed Nov 19, 2026 · Fictional demonstration", "Reviewed Nov 5, 2026 · Fictional demonstration"]);
   });
 
   it("browses all of Arizona alphabetically with GET, ignoring any criteria in the URL", async () => {
     for (const path of ["/search", "/search?place=86442&radius=5&maxWeekly=100&unknownCost=1"]) {
       const { html } = await get(server, path);
       assert.deepEqual(cards(html), ["Canyon Path Residence", "Desert Crossing Living", "Mesa Grove House", "Riverbend Transition House"], path);
-      assert.deepEqual(appliedItems(html), ["All of Arizona (no city or ZIP)", "Any weekly cost", "Sort: Program name (A to Z)"], path);
+      assert.deepEqual(appliedItems(html), ["All of Arizona (no city or ZIP)", "Any weekly cost", "Sort: Program name, A to Z (automatic)"], path);
       assert.equal(inputValue(html, "place"), "", "criteria are never read from URLs");
       assert.equal(hiddenApplied(html), "", "an applied search with no criteria");
       assertNoCriteriaInUrls(html);
@@ -133,7 +135,7 @@ describe("search pages", () => {
     assert.equal(inputValue(html, "place"), "Phoenix");
     assert.equal(selectedRadius(html), "10");
     assert.equal(hiddenApplied(html), "place=Phoenix&radius=10");
-    assert.deepEqual(appliedItems(html), ["Within 10 miles of Phoenix", "Any weekly cost", "Sort: Nearest first"]);
+    assert.deepEqual(appliedItems(html), ["Within 10 miles of Phoenix", "Any weekly cost", "Sort: Nearest first (automatic)"]);
     assert.deepEqual(broadening(html), [
       { label: "Search within 25 miles of Phoenix", count: "no published programs", fields: [["place", "Phoenix"], ["radius", "25"]] },
       { label: "Search all of Arizona, without a city or ZIP", count: "4 published programs", fields: [] },
@@ -163,7 +165,7 @@ describe("search pages", () => {
     assert.match(html, /Nothing was changed\. The results below are from your last applied search\./);
     assert.deepEqual(cards(html), ["Canyon Path Residence", "Riverbend Transition House", "Desert Crossing Living"]);
     assert.match(html, /From your last applied search: 3 fictional programs/);
-    assert.deepEqual(appliedItems(html), ["Within 10 miles of ZIP 86442", "Any weekly cost", "Sort: Nearest first"]);
+    assert.deepEqual(appliedItems(html), ["Within 10 miles of ZIP 86442", "Any weekly cost", "Sort: Nearest first (automatic)"]);
     assert.equal(hiddenApplied(html), "place=86442&radius=10");
     assert.match(html, /value="cancel">Cancel changes<\/button>/);
     assert.match(html, /Your changes were not applied\./);
@@ -177,7 +179,7 @@ describe("search pages", () => {
       assert.equal(inputValue(html, "maxWeekly"), typed, "the typed value is kept exactly");
       assert.match(html, /commas only between thousands/);
       assert.deepEqual(cards(html), ["Canyon Path Residence", "Riverbend Transition House"], "the last applied ($200) results are kept");
-      assert.deepEqual(appliedItems(html), ["Within 10 miles of ZIP 86442", "Up to $200 a week", "Sort: Nearest first"], "no $2,000 or $200 budget was applied from the typo");
+      assert.deepEqual(appliedItems(html), ["Within 10 miles of ZIP 86442", "Up to $200 a week", "Sort: Nearest first (automatic)"], "no $2,000 or $200 budget was applied from the typo");
       assert.equal(hiddenApplied(html), "place=86442&radius=10&maxWeekly=200");
     }
     const valid = await post(server, { place: "86442", radius: "10", maxWeekly: "$1,200.50" });
@@ -224,7 +226,8 @@ describe("search pages", () => {
   });
 
   it("uses the first of repeated fields and ignores unknown ones", async () => {
-    const body = new URLSearchParams([["place", "86442"], ["place", "Phoenix"], ["radius", "5"], ["sort", "cost"], ["debug", "1"]]);
+    // "sort" became a real field in this slice, so unknown names are used here.
+    const body = new URLSearchParams([["place", "86442"], ["place", "Phoenix"], ["radius", "5"], ["order", "cost"], ["debug", "1"]]);
     const { html } = await post(server, body);
     assert.deepEqual(cards(html), ["Canyon Path Residence", "Riverbend Transition House"]);
   });
@@ -303,6 +306,7 @@ describe("search catalog sources", () => {
         record("Nevada", { location: { state: "NV" } }),
         record("Overdue", { version: { lastValidConfirmationAt: new Date(DEMO_AS_OF.getTime() - 60 * DAY) } }),
       ],
+      getProfile: async () => null,
     };
     const server = await startTestServer({ catalog });
     try {
@@ -373,7 +377,7 @@ describe("search catalog sources", () => {
   });
 
   it("shows the safe error page if the catalog cannot be read", async () => {
-    const catalog = { isDemo: false, now: fixedClock(DEMO_AS_OF), listPublished: async () => { throw new Error("connection refused: postgresql://user:secret-value@db.invalid/app"); } };
+    const catalog = { isDemo: false, now: fixedClock(DEMO_AS_OF), listPublished: async () => { throw new Error("connection refused: postgresql://user:secret-value@db.invalid/app"); }, getProfile: async () => null };
     const server = await startTestServer({ catalog });
     try {
       const { res, html } = await post(server, { place: "86442" });

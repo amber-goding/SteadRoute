@@ -9,7 +9,7 @@
 <% for (const item of fmt.appliedCriteria(applied)) { %>
       <span class="applied-summary__item"><%= item %></span>
 <% } %>
-      <span class="applied-summary__item">Sort: <%= fmt.sortLabel(search.sort) %></span>
+      <span class="applied-summary__item">Sort: <%= fmt.sortLabel(search.sort, search.sortAutomatic) %></span>
     </p>
     <p class="results-jump"><a class="action-link" href="#results-heading">Go to results</a></p>
 <% } %>
@@ -18,6 +18,19 @@
       <form class="search-form search-form--panel" action="/search" method="post" aria-labelledby="filters-heading" data-search-form>
         <h2 class="search-form__heading" id="filters-heading">Search filters</h2>
 <%- include("partials/search-fields") %>
+<% const sortError = errors.find((e) => e.field === "sort")?.message; %>
+        <div class="field field--sort<%= sortError ? " field--error" : "" %>">
+          <label class="field__label" for="sort">Sort results by</label>
+          <p class="field__hint" id="sort-hint">Automatic order is nearest first with a city or ZIP code, and program name without one. Choose Program name (A to Z) to keep alphabetical order when you add a city or ZIP code.</p>
+<% if (sortError) { %>
+          <p class="field__error" id="sort-error"><span class="visually-hidden">Error: </span><%= sortError %></p>
+<% } %>
+          <select class="select" id="sort" name="sort" aria-describedby="sort-hint<%= sortError ? " sort-error" : "" %>"<% if (sortError) { %> aria-invalid="true"<% } %>>
+<% for (const option of sortOptions) { %>
+            <option value="<%= option.value %>"<% if (option.value === values.sort) { %> selected<% } %><% if (option.value === "") { %> data-automatic-with-destination="<%= automaticSortLabels.nearest %>" data-automatic-without-destination="<%= automaticSortLabels.name %>"<% } %>><%= option.label %></option>
+<% } %>
+          </select>
+        </div>
 <% if (appliedQuery !== null) { %>
         <input type="hidden" name="applied" value="<%= appliedQuery %>">
 <% } %>
