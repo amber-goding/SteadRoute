@@ -3,6 +3,7 @@ import { readSearchForm, searchListings, broadeningOptions, toQueryString, formV
 import { DEMO_REFERENCE_POINTS_NOTICE } from "../catalog/reference-points.js";
 import { hasCoordinates } from "../catalog/geo.js";
 import { plural } from "../catalog/format.js";
+import { WAIT_ACTIVITIES, appliedWaitActivities } from "../catalog/waits.js";
 
 // Search criteria travel only in POST bodies, never in URLs, so a
 // destination or budget is not left in a shared device's browser history.
@@ -56,6 +57,8 @@ export function searchRouter({ catalog, placeIndex }) {
       // Nearest first is offered only when the form has a destination.
       sortOptions: sortOptionsFor(values.place !== ""),
       automaticSortLabels: AUTOMATIC_SORT_LABELS,
+      waitActivities: WAIT_ACTIVITIES,
+      appliedWaits: applied ? appliedWaitActivities(applied) : [],
       appliedQuery: applied ? toQueryString(applied) : null,
       showingPrevious,
       search,

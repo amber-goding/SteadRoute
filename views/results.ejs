@@ -18,6 +18,7 @@
       <form class="search-form search-form--panel" action="/search" method="post" aria-labelledby="filters-heading" data-search-form>
         <h2 class="search-form__heading" id="filters-heading">Search filters</h2>
 <%- include("partials/search-fields") %>
+<%- include("partials/policy-filters") %>
 <% const sortError = errors.find((e) => e.field === "sort")?.message; %>
         <div class="field field--sort<%= sortError ? " field--error" : "" %>">
           <label class="field__label" for="sort">Sort results by</label>
@@ -41,7 +42,7 @@
           <button class="button button--secondary" type="submit" name="intent" value="cancel">Cancel changes</button>
 <% } %>
         </div>
-        <p class="field__hint search-form__later">Filters for eligibility, family, restrictions, services, transportation, accessibility and financial assistance are planned for a later version.</p>
+        <p class="field__hint search-form__later">Filters for eligibility, family, employment details, services, transportation, accessibility and financial assistance are planned for a later version.</p>
       </form>
 
       <section class="results" aria-labelledby="results-heading">
@@ -80,6 +81,12 @@
 <% } %>
 <% if (applied.maxWeeklyCents !== null) { %>
         <p class="results__note">The budget compares required recurring housing charges converted to a weekly amount. Upfront charges are shown separately and are not included.</p>
+<% } %>
+<% if (search.counts.unconfirmedWait > 0) { %>
+        <p class="results__note"><%= fmt.plural(search.counts.unconfirmedWait, "program has", "programs have") %> a waiting period that is not confirmed and <%= search.counts.unconfirmedWait === 1 ? "is" : "are" %> marked below.</p>
+<% } %>
+<% if (appliedWaits.length > 0) { %>
+        <p class="results__note">Waiting periods count from arrival. Only a confirmed number of days matches a limit; waits that depend on conditions or have no set end do not.</p>
 <% } %>
         <p class="results__note">Accepting applications does not mean a bed is available.</p>
         <ol class="result-list">

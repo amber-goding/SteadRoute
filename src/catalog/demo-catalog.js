@@ -24,6 +24,7 @@ export function publishedListingsFrom(data) {
   const programs = new Map(data.programs.map((p) => [p.id, p]));
   const organizations = new Map(data.organizations.map((o) => [o.id, o]));
   const locations = new Map(data.locations.map((l) => [l.id, l]));
+  const waits = data.listingWaitPeriods ?? [];
 
   return data.listingVersions
     .filter((version) => version.status === "PUBLISHED")
@@ -36,6 +37,8 @@ export function publishedListingsFrom(data) {
         program,
         organization: organizations.get(program.organizationId),
         location: locations.get(programLocation.locationId),
+        // This version's typed waits only, never a superseded version's.
+        waits: waits.filter((w) => w.listingVersionId === version.id),
       });
     });
 }
@@ -52,6 +55,7 @@ export function publishedProfilesFrom(data) {
   const locations = new Map(data.locations.map((l) => [l.id, l]));
   const facts = data.listingFacts ?? [];
   const evidence = data.sourceEvidence ?? [];
+  const waits = data.listingWaitPeriods ?? [];
 
   const profiles = new Map();
   for (const version of data.listingVersions.filter((v) => v.status === "PUBLISHED")) {
@@ -66,6 +70,7 @@ export function publishedProfilesFrom(data) {
         organization: organizations.get(program.organizationId),
         location: locations.get(programLocation.locationId),
         facts: facts.filter((f) => f.listingVersionId === version.id),
+        waits: waits.filter((w) => w.listingVersionId === version.id),
         evidence: evidence.filter((e) => e.listingVersionId === version.id).map((e) => toEvidenceRecord(e, e.excerptDisplayable === true ? e.excerpt : null)),
       }),
     );

@@ -29,6 +29,7 @@ const TABLE_ROWS = {
   programLocation: data.programLocations,
   listingVersion: data.listingVersions,
   listingFact: data.listingFacts,
+  listingWaitPeriod: data.listingWaitPeriods,
   sourceEvidence: data.sourceEvidence,
 };
 

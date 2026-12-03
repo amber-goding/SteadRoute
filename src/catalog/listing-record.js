@@ -1,6 +1,7 @@
 // The public listing shape that every catalog source produces and the search
 // service consumes. It carries public or generalized location fields only:
 // confidential addresses and coordinates are never loaded into it.
+import { waitsFrom } from "./waits.js";
 
 const toNumber = (value) => {
   if (value === null || value === undefined) return null;
@@ -10,7 +11,9 @@ const toNumber = (value) => {
 const toDate = (value) => (value ? new Date(value) : null);
 const orNull = (value) => (value === undefined ? null : value);
 
-export function toListingRecord({ version, programLocationId, program, organization, location }) {
+// `waits` are this version's typed waiting-period rows (any order); every
+// activity without a usable row is unknown.
+export function toListingRecord({ version, programLocationId, program, organization, location, waits = [] }) {
   return Object.freeze({
     listingVersionId: version.id,
     programLocationId,
@@ -40,6 +43,7 @@ export function toListingRecord({ version, programLocationId, program, organizat
       cents: orNull(version.upfrontCostCents),
       note: orNull(version.upfrontCostNote),
     }),
+    waits: waitsFrom(waits),
     lastValidConfirmationAt: toDate(version.lastValidConfirmationAt),
     reviewedAt: toDate(version.reviewedAt),
     publishedAt: toDate(version.publishedAt),

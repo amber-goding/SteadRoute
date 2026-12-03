@@ -100,9 +100,9 @@ const byEvidenceOrder = (a, b) =>
 
 // The profile shape both catalog sources produce. `facts` and `evidence`
 // must already belong to `version`; sources scope them by version ID.
-export function toProfileRecord({ version, programLocation, program, organization, location, facts = [], evidence = [] }) {
+export function toProfileRecord({ version, programLocation, program, organization, location, facts = [], evidence = [], waits = [] }) {
   return Object.freeze({
-    listing: toListingRecord({ version, programLocationId: programLocation.id, program, organization, location }),
+    listing: toListingRecord({ version, programLocationId: programLocation.id, program, organization, location, waits }),
     participation: Object.freeze({
       status: programLocation.participationStatus ?? "RESEARCH_ONLY",
       inquiriesEnabled: programLocation.inquiriesEnabled === true,

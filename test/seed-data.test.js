@@ -110,3 +110,33 @@ describe("seed is fictional", () => {
     }
   });
 });
+
+describe("seeded waiting periods", () => {
+  // A typed wait drives filters and cards; the reviewed statement drives the
+  // profile. A confirmed, conditional or indefinite wait must never sit beside
+  // a profile topic that reads "Not yet confirmed".
+  const topicFor = { WORK_START: "EMPLOYMENT", PERSONAL_OUTINGS: "PERSONAL_OUTINGS", VISITORS: "VISITORS", PHONE_USE: "PHONE_USE" };
+  const versionIds = new Set(data.listingVersions.map((v) => v.id));
+
+  it("records at most one typed wait per version and activity, on existing versions", () => {
+    const keys = data.listingWaitPeriods.map((w) => `${w.listingVersionId}:${w.activity}`);
+    assert.equal(new Set(keys).size, keys.length);
+    for (const w of data.listingWaitPeriods) assert.ok(versionIds.has(w.listingVersionId), w.id);
+  });
+
+  it("states every typed wait in the same version's reviewed profile wording", () => {
+    for (const w of data.listingWaitPeriods.filter((x) => x.state !== "UNKNOWN")) {
+      const fact = data.listingFacts.find((f) => f.listingVersionId === w.listingVersionId && f.factKey === topicFor[w.activity]);
+      assert.ok(fact && fact.state !== "UNKNOWN", `${w.id} (${w.activity}) has a reviewed ${topicFor[w.activity]} statement`);
+    }
+  });
+
+  it("follows the database rules for days and notes", () => {
+    for (const w of data.listingWaitPeriods) {
+      if (w.state === "CONFIRMED") assert.ok(Number.isInteger(w.days) && w.days >= 0 && w.days <= 2147483647, w.id);
+      else assert.equal(w.days, null, w.id);
+      if (w.state === "UNKNOWN") assert.equal(w.note, null, w.id);
+      if (w.state === "CONDITIONAL" || w.state === "INDEFINITE") assert.ok(typeof w.note === "string" && w.note.trim() !== "", w.id);
+    }
+  });
+});

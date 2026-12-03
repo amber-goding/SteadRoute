@@ -40,6 +40,9 @@ const evidence = (cols, vals) =>
 const factVersion = id("e1");
 const fact = (vals, factId = id("fa1")) =>
   `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_facts (id, listing_version_id, fact_key, state, statement, updated_at) VALUES ('${factId}', '${factVersion}', ${vals}, now())`;
+// A typed wait row (activity, state, days, note) on its own draft listing version.
+const wait = (vals, waitId = id("da1")) =>
+  `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_wait_periods (id, listing_version_id, activity, state, days, note, updated_at) VALUES ('${waitId}', '${factVersion}', ${vals}, now())`;
 const profile = `INSERT INTO participant_profiles (id, account_id, current_facility_id, updated_at) VALUES ('${id("d1")}', '${P1}', '${F1}', now())`;
 const capability = (cols, vals) => `${profile}; INSERT INTO participant_capabilities (id, participant_profile_id, facility_id, updated_at, ${cols}) VALUES ('${id("d2")}', '${id("d1")}', '${F1}', now(), ${vals})`;
 
@@ -141,6 +144,28 @@ const GROUPS = {
     ["the same topic twice for one version", `${fact("'EMPLOYMENT','CONFIRMED','Work may begin immediately'")}; ${fact("'EMPLOYMENT','UNKNOWN',NULL", id("fa2"))}`, "listing_facts_listing_version_id_fact_key_key"],
     ["a fact for a missing listing version", `INSERT INTO listing_facts (id, listing_version_id, fact_key, state, updated_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'SERVICES', 'UNKNOWN', now())`, "listing_facts_listing_version_id_fkey"],
   ],
+  // CHECK constraints run alphabetically (days before note), so each
+  // rejected case breaks exactly one rule.
+  "typed waiting periods": [
+    ["confirmed wait without days", wait("'VISITORS','CONFIRMED',NULL,NULL"), "listing_wait_periods_days_check"],
+    ["confirmed wait of -1 days", wait("'VISITORS','CONFIRMED',-1,NULL"), "listing_wait_periods_days_check"],
+    ["confirmed wait of 0 days (immediate access)", wait("'WORK_START','CONFIRMED',0,NULL"), null],
+    ["confirmed wait of 365 days", wait("'PHONE_USE','CONFIRMED',365,NULL"), null],
+    ["confirmed wait of 366 days (no one-year cap)", wait("'VISITORS','CONFIRMED',366,NULL"), null],
+    ["confirmed wait of 2147483647 days (the integer limit)", wait("'PHONE_USE','CONFIRMED',2147483647,NULL"), null],
+    ["unknown wait with days", wait("'VISITORS','UNKNOWN',7,NULL"), "listing_wait_periods_days_check"],
+    ["conditional wait with days", wait("'VISITORS','CONDITIONAL',7,'By arrangement'"), "listing_wait_periods_days_check"],
+    ["indefinite wait with days", wait("'PHONE_USE','INDEFINITE',30,'Until staff approval'"), "listing_wait_periods_days_check"],
+    ["unknown wait with a note", wait("'VISITORS','UNKNOWN',NULL,'Source is silent'"), "listing_wait_periods_note_check"],
+    ["conditional wait without a note", wait("'VISITORS','CONDITIONAL',NULL,NULL"), "listing_wait_periods_note_check"],
+    ["indefinite wait with only a tab and a newline as its note", wait(String.raw`'PHONE_USE','INDEFINITE',NULL,E'\t\n'`), "listing_wait_periods_note_check"],
+    ["confirmed wait with only spaces as its note", wait("'WORK_START','CONFIRMED',0,'   '"), "listing_wait_periods_note_check"],
+    ["confirmed wait with a limitation note", wait("'WORK_START','CONFIRMED',0,'Overnight shifts require staff approval.'"), null],
+    ["conditional and indefinite waits with notes", `${wait("'VISITORS','CONDITIONAL',NULL,'By arrangement with staff.'")}; ${wait("'PHONE_USE','INDEFINITE',NULL,'Phones are held until staff approval; no set time.'", id("da2"))}`, null],
+    ["unknown wait without days or note", wait("'PERSONAL_OUTINGS','UNKNOWN',NULL,NULL"), null],
+    ["the same activity twice for one version", `${wait("'VISITORS','CONFIRMED',7,NULL")}; ${wait("'VISITORS','CONFIRMED',14,NULL", id("da2"))}`, "listing_wait_periods_listing_version_id_activity_key"],
+    ["a wait for a missing listing version", `INSERT INTO listing_wait_periods (id, listing_version_id, activity, state, updated_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'VISITORS', 'UNKNOWN', now())`, "listing_wait_periods_listing_version_id_fkey"],
+  ],
 };
 
 describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
@@ -176,7 +201,7 @@ describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
     const tables = (await db.query("select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")).rows[0].n;
     const checks = (await db.query("select count(*)::int as n from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace")).rows[0].n;
     t.diagnostic(`engine: PGlite 0.4.3 (${version}, WebAssembly, in-process); ${tables} tables; ${checks} CHECK constraints`);
-    assert.equal(tables, 15);
+    assert.equal(tables, 16);
     assert.ok(checks >= 30);
   });
 
@@ -223,6 +248,11 @@ describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
       const label = `U+${ch.codePointAt(0).toString(16).padStart(4, "0")}`;
       assert.equal(constraint, blankToProfile ? "listing_facts_statement_check" : null, `${label}: the database and the profile agree`);
     }
+  });
+
+  it("refuses a confirmed wait one day past the integer column's limit", async () => {
+    const result = await outcome(wait("'PHONE_USE','CONFIRMED',2147483648,NULL"));
+    assert.equal(result, "error without constraint: integer out of range");
   });
 
   it("leaves no rows behind", async () => {

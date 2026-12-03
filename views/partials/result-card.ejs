@@ -2,6 +2,9 @@
   const listing = result.listing;
   const headingId = `result-${listing.programLocationId}`;
   const cost = fmt.weeklyCost(result.cost);
+  // Work start always (as in wireframe 02), plus any other activity with an
+  // applied waiting-period limit. Values come from typed waits only.
+  const shownWaits = waitActivities.filter((w) => w.activity === "WORK_START" || appliedWaits.some((a) => a.activity === w.activity));
 %>
           <li class="result-list__item">
             <article class="result-card" aria-labelledby="<%= headingId %>">
@@ -12,6 +15,9 @@
               <p class="result-card__meta"><%= listing.city %>, <%= listing.state %> · <%= fmt.category(listing.category) %><% if (result.distanceMiles !== null) { %> · <%= fmt.distance(result.distanceMiles) %> from <%= fmt.referencePoint(applied.place) %><% } %></p>
 <% if (result.costUnconfirmedIncluded) { %>
               <p class="result-card__flag">Weekly cost not confirmed. Shown because you chose to include unconfirmed costs. It is not a confirmed match for your budget.</p>
+<% } %>
+<% if (result.unconfirmedWaits.length > 0) { %>
+              <p class="result-card__flag">Waiting period not confirmed for <%= fmt.waitNouns(result.unconfirmedWaits) %>. Shown because you chose to include unconfirmed waiting periods. It is not a confirmed match for your limit.</p>
 <% } %>
               <dl class="facts">
                 <div class="facts__item facts__item--wide">
@@ -26,6 +32,12 @@
                   <dt>Intake</dt>
                   <dd><%= fmt.intake(listing.intakeStatus) %></dd>
                 </div>
+<% for (const { activity, label } of shownWaits) { const value = fmt.waitValue(activity, listing.waits[activity]); %>
+                <div class="facts__item" data-wait="<%= activity %>">
+                  <dt><%= label %></dt>
+                  <dd><%= value.text %><% if (value.detail) { %> <span class="facts__detail"><%= value.detail %></span><% } %></dd>
+                </div>
+<% } %>
               </dl>
               <p class="result-card__source"><%= fmt.reviewLabel(listing) %><% if (listing.isFictional) { %> · Fictional demonstration<% } %></p>
 <%# A POST form, so the applied search travels in the body for Back to results. %>

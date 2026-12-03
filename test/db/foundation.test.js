@@ -67,6 +67,30 @@ describe("database integrity", () => {
     });
   }
 
+  // Like expectRejected, but on its own short-lived client, so an expected
+  // constraint error cannot affect the shared client used by other tests.
+  // (On the pglite-socket stand-in, consecutive constraint errors on one
+  // client desynchronize the connection; real PostgreSQL is unaffected.)
+  async function expectRejectedFresh(constraint, work) {
+    const client = await createPrismaClient(url);
+    try {
+      await assert.rejects(
+        client.$transaction(async (tx) => {
+          await work(tx);
+          throw new Rollback();
+        }, { timeout: 15000 }),
+        (error) => {
+          const detail = `${error?.message ?? ""} ${JSON.stringify(error?.meta ?? {})}`;
+          assert.ok(!(error instanceof Rollback), `expected violation of ${constraint}, but the write succeeded`);
+          assert.ok(detail.includes(constraint), `expected violation of ${constraint}, got: ${detail.slice(0, 400)}`);
+          return true;
+        },
+      );
+    } finally {
+      await client.$disconnect();
+    }
+  }
+
   async function fixtures(tx) {
     const tag = randomUUID().slice(0, 8);
     const agency = await tx.agency.create({ data: { code: `T-${tag}`, name: `Test agency ${tag}`, isFictional: true } });
@@ -392,9 +416,89 @@ describe("database integrity", () => {
         ["CONFIRMED", "\u00a0\u3000"],
       ];
       for (const [state, statement] of rejected) {
-        await expectRejected("listing_facts_statement_check", async (tx) => {
+        await expectRejectedFresh("listing_facts_statement_check", async (tx) => {
           await applyFixtures(tx, seedData);
           await tx.listingFact.create({ data: { listingVersionId: version, factKey: "PHONE_USE", state, statement } });
+        });
+      }
+    });
+  });
+
+  describe("typed waiting periods", () => {
+    const NOW = DEMO_AS_OF;
+    const pls = seedData.ids.programLocations;
+    const fixtureVersionIds = new Set(seedData.listingVersions.map((v) => v.id));
+    const limits = (overrides = {}) => ({ WORK_START: null, PERSONAL_OUTINGS: null, VISITORS: null, PHONE_USE: null, ...overrides });
+    const base = { place: null, placeInput: null, radiusMiles: null, maxWeeklyCents: null, includeUnknownCost: false, maxWaitDays: limits(), includeUnknownWaits: false, acceptingOnly: false, sortChoice: null };
+    const CASES = [
+      ["visitors within 7 days", { maxWaitDays: limits({ VISITORS: 7 }) }],
+      ["visitors within 14 days", { maxWaitDays: limits({ VISITORS: 14 }) }],
+      ["visitors within 7 days, unconfirmed included", { maxWaitDays: limits({ VISITORS: 7 }), includeUnknownWaits: true }],
+      ["work immediately", { maxWaitDays: limits({ WORK_START: 0 }) }],
+      ["phone use within 90 days", { maxWaitDays: limits({ PHONE_USE: 90 }) }],
+      ["accepting applications only", { acceptingOnly: true }],
+    ];
+
+    it("loads the same typed waits and gives the same filter results as the demo catalog", async () => {
+      const demo = await createDemoCatalog().listPublished();
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const fromDatabase = (await createDatabaseCatalog(async () => tx).listPublished({ now: NOW })).filter((l) => fixtureVersionIds.has(l.listingVersionId));
+        const waits = (listings) => Object.fromEntries(listings.map((l) => [l.programName, l.waits]));
+        assert.deepEqual(waits(fromDatabase), waits(demo));
+        const names = (listings, criteria) => searchListings(listings, { ...base, ...criteria }, { now: NOW }).results.map((r) => [r.listing.programName, r.unconfirmedWaits]);
+        for (const [label, criteria] of CASES) assert.deepEqual(names(fromDatabase, criteria), names(demo, criteria), label);
+        assert.deepEqual(names(fromDatabase, CASES[0][1]).map(([n]) => n), ["Canyon Path Residence"]);
+        assert.deepEqual(names(fromDatabase, CASES[1][1]).map(([n]) => n), ["Canyon Path Residence", "Riverbend Transition House"]);
+      });
+    });
+
+    it("stores, reads and matches confirmed waits past one year, up to the integer limit", async () => {
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const mesaVersion = seedData.listingVersions.find((v) => v.programLocationId === pls.mesa).id;
+        await tx.listingWaitPeriod.create({ data: { listingVersionId: mesaVersion, activity: "VISITORS", state: "CONFIRMED", days: 366 } });
+        await tx.listingWaitPeriod.create({ data: { listingVersionId: mesaVersion, activity: "PHONE_USE", state: "CONFIRMED", days: 2147483647 } });
+        const listings = (await createDatabaseCatalog(async () => tx).listPublished({ now: NOW })).filter((l) => fixtureVersionIds.has(l.listingVersionId));
+        const mesa = listings.find((l) => l.programLocationId === pls.mesa);
+        assert.deepEqual(mesa.waits.VISITORS, { state: "CONFIRMED", days: 366, note: null });
+        assert.deepEqual(mesa.waits.PHONE_USE, { state: "CONFIRMED", days: 2147483647, note: null });
+        const names = (criteria) => searchListings(listings, { ...base, ...criteria }, { now: NOW }).results.map((r) => r.listing.programName);
+        assert.ok(!names({ maxWaitDays: limits({ VISITORS: 365 }) }).includes("Mesa Grove House"), "over a 365-day limit");
+        assert.ok(names({ maxWaitDays: limits({ VISITORS: 366 }) }).includes("Mesa Grove House"), "at a 366-day limit");
+        assert.deepEqual(names({ maxWaitDays: limits({ PHONE_USE: 2147483646 }) }), []);
+        assert.deepEqual(names({ maxWaitDays: limits({ PHONE_USE: 2147483647 }) }), ["Mesa Grove House"]);
+      });
+    });
+
+    it("uses only the displayed version's typed waits", async () => {
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const superseded = seedData.listingVersions.find((v) => v.programLocationId === pls.canyon && v.status === "SUPERSEDED");
+        await tx.listingWaitPeriod.create({ data: { listingVersionId: superseded.id, activity: "PHONE_USE", state: "CONFIRMED", days: 0 } });
+        const canyon = (await createDatabaseCatalog(async () => tx).listPublished({ now: NOW })).find((l) => l.programLocationId === pls.canyon);
+        assert.equal(canyon.waits.PHONE_USE.state, "UNKNOWN");
+        assert.equal(canyon.waits.VISITORS.days, 7);
+        const profile = await createDatabaseCatalog(async () => tx).getProfile(pls.canyon, { now: NOW });
+        assert.deepEqual(profile.listing.waits, canyon.waits, "the profile carries the same typed waits");
+      });
+    });
+
+    it("enforces days only for confirmed waits and explanations for conditional or indefinite ones", async () => {
+      const version = seedData.listingVersions.find((v) => v.programLocationId === pls.mesa).id;
+      const rejected = [
+        ["listing_wait_periods_days_check", { activity: "VISITORS", state: "CONFIRMED" }],
+        ["listing_wait_periods_days_check", { activity: "VISITORS", state: "CONFIRMED", days: -1 }],
+        ["listing_wait_periods_days_check", { activity: "VISITORS", state: "UNKNOWN", days: 7 }],
+        ["listing_wait_periods_days_check", { activity: "VISITORS", state: "CONDITIONAL", days: 7, note: "By arrangement" }],
+        ["listing_wait_periods_note_check", { activity: "VISITORS", state: "CONDITIONAL" }],
+        ["listing_wait_periods_note_check", { activity: "PHONE_USE", state: "INDEFINITE", note: "\t\n" }],
+        ["listing_wait_periods_note_check", { activity: "PHONE_USE", state: "UNKNOWN", note: "Source is silent" }],
+      ];
+      for (const [constraint, wait] of rejected) {
+        await expectRejectedFresh(constraint, async (tx) => {
+          await applyFixtures(tx, seedData);
+          await tx.listingWaitPeriod.create({ data: { listingVersionId: version, ...wait } });
         });
       }
     });

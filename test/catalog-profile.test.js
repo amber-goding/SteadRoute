@@ -177,6 +177,7 @@ describe("database profile lookup", () => {
       publicWebsite: null,
       publicPhone: null,
       facts: data.listingFacts.filter((f) => f.listingVersionId === version.id).map(({ factKey, state, statement }) => ({ factKey, state, statement })),
+      waitPeriods: data.listingWaitPeriods.filter((w) => w.listingVersionId === version.id).map(({ activity, state, days, note }) => ({ activity, state, days, note })),
       sourceEvidence: data.sourceEvidence
         .filter((e) => e.listingVersionId === version.id)
         .map((e) => ({ id: e.id, fieldKey: e.fieldKey, sourceType: e.sourceType, sourceTitle: e.sourceTitle ?? null, sourceUrl: e.sourceUrl ?? null, excerptDisplayable: e.excerptDisplayable ?? false, reviewedValue: e.reviewedValue ?? null, retrievedAt: e.retrievedAt ?? null, confirmedAt: e.confirmedAt ?? null, reviewedAt: e.reviewedAt ?? null })),

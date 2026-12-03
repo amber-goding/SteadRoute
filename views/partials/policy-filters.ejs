@@ -1,0 +1,33 @@
+<%
+  // Waiting-period maximums and the accepting-applications choice. Like the
+  // other filters, nothing changes until the form is submitted. Waits are
+  // text fields so an invalid entry is kept exactly as typed beside its error.
+  const errorFor = (field) => (locals.errors || []).find((e) => e.field === field)?.message;
+  const describedBy = (...ids) => ids.filter(Boolean).join(" ");
+%>
+        <fieldset class="filter-group">
+          <legend class="filter-group__legend">Longest wait you would accept after arrival</legend>
+          <p class="field__hint" id="waits-hint">Enter the most days you would wait, such as 10, or 0 for immediately. Leave a field blank for any wait. A wait matches only when the program has confirmed a number of days.</p>
+<% for (const { field, label } of waitActivities) { const error = errorFor(field); %>
+          <div class="field field--wait<%= error ? " field--error" : "" %>">
+            <label class="field__label" for="<%= field %>"><%= label %>, in days</label>
+<% if (error) { %>
+            <p class="field__error" id="<%= field %>-error"><span class="visually-hidden">Error: </span><%= error %></p>
+<% } %>
+            <input class="input" id="<%= field %>" name="<%= field %>" type="text" inputmode="numeric" value="<%= values[field] %>" placeholder="Any wait" autocomplete="off" spellcheck="false" aria-describedby="<%= describedBy("waits-hint", error && `${field}-error`) %>"<% if (error) { %> aria-invalid="true"<% } %>>
+          </div>
+<% } %>
+          <div class="field field--check">
+            <input class="checkbox" type="checkbox" id="waitUnknown" name="waitUnknown" value="1"<% if (values.waitUnknown) { %> checked<% } %> aria-describedby="waitUnknown-hint">
+            <label class="checkbox-label" for="waitUnknown">Also show programs whose waiting periods are not confirmed</label>
+            <p class="field__hint" id="waitUnknown-hint">Used with a waiting-period limit. Includes waits that are unknown, depend on conditions or have no set end. They are marked so they are not mistaken for confirmed matches.</p>
+          </div>
+        </fieldset>
+        <fieldset class="filter-group">
+          <legend class="filter-group__legend">Intake</legend>
+          <div class="field field--check">
+            <input class="checkbox" type="checkbox" id="accepting" name="accepting" value="1"<% if (values.accepting) { %> checked<% } %> aria-describedby="accepting-hint">
+            <label class="checkbox-label" for="accepting">Accepting applications only</label>
+            <p class="field__hint" id="accepting-hint">Leaves out waitlist only, not accepting and unconfirmed intake. Accepting applications does not mean a bed is available.</p>
+          </div>
+        </fieldset>

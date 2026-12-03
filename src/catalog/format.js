@@ -3,6 +3,7 @@
 import { reviewDate, confirmationDate } from "./freshness.js";
 import { SORT_LABELS, AUTOMATIC_SORT_LABELS } from "./search.js";
 import { EVIDENCE_FIELDS, FACT_TOPICS } from "./profile.js";
+import { WAIT_ACTIVITIES, appliedWaitActivities } from "./waits.js";
 
 const DATE_FORMAT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/Phoenix" });
 
@@ -142,11 +143,45 @@ export function evidenceValue(record) {
   return null;
 }
 
+// A typed waiting period for a result card: { text, detail }. Built only
+// from the typed fact (state, days and its reviewed note), never from the
+// profile's display wording.
+export function waitValue(activity, wait) {
+  const work = activity === "WORK_START";
+  if (wait?.state === "CONFIRMED") {
+    const text = wait.days === 0 ? (work ? "May begin immediately" : "Allowed immediately") : `${work ? "May begin" : "Allowed"} after ${dayCount(wait.days)}`;
+    return { text, detail: wait.note };
+  }
+  if (wait?.state === "CONDITIONAL") return { text: "Depends on conditions", detail: wait.note };
+  if (wait?.state === "INDEFINITE") return { text: "Waiting period has no set end", detail: wait.note };
+  return { text: INTAKE.UNKNOWN, detail: null };
+}
+
+// "1 day", "10 days", "2,147,483,647 days".
+export function dayCount(days) {
+  return `${days.toLocaleString("en-US")} ${days === 1 ? "day" : "days"}`;
+}
+
+// The applied limit for one activity, as shown in the applied summary.
+export function waitCriterion(label, maxDays) {
+  return maxDays === 0 ? `${label}: immediately` : `${label}: within ${dayCount(maxDays)}`;
+}
+
+// "visitors and phone use" for an unconfirmed-wait flag.
+export function waitNouns(activities) {
+  const nouns = WAIT_ACTIVITIES.filter((w) => activities.includes(w.activity)).map((w) => w.noun);
+  return nouns.length <= 1 ? nouns.join("") : `${nouns.slice(0, -1).join(", ")} and ${nouns.at(-1)}`;
+}
+
 // Short descriptions of the applied criteria, in display order.
 export function appliedCriteria(criteria) {
   const items = [criteria.place ? `Within ${criteria.radiusMiles} miles of ${criteria.place.name}` : "All of Arizona (no city or ZIP)"];
   items.push(criteria.maxWeeklyCents !== null ? `Up to ${money(criteria.maxWeeklyCents)} a week` : "Any weekly cost");
   if (criteria.includeUnknownCost) items.push("Unconfirmed weekly costs included");
+  const waits = appliedWaitActivities(criteria);
+  for (const { activity, label } of waits) items.push(waitCriterion(label, criteria.maxWaitDays[activity]));
+  if (waits.length > 0 && criteria.includeUnknownWaits) items.push("Unconfirmed waiting periods included");
+  if (criteria.acceptingOnly) items.push("Accepting applications only");
   return items;
 }
 

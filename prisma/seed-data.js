@@ -32,6 +32,7 @@ const T = {
   listingVersion: 13,
   evidence: 14,
   fact: 15,
+  wait: 16,
 };
 
 const REVIEWED = new Date("2026-11-19T17:00:00.000Z");
@@ -290,6 +291,35 @@ export const listingFacts = [
 
   fact("mesa", "REENTRY_ACCEPTANCE", "CONFIRMED", REENTRY),
   fact("mesa", "SERVICES", "CONFIRMED", "Employment referrals"),
+];
+
+// Typed waiting periods behind the "maximum acceptable wait" filters, one per
+// version and activity, consistent with each listing's reviewed statements
+// above. Filters match these values only, never the statements. A missing
+// row is unknown: no listing has a typed phone-use wait, and Mesa Grove has
+// one explicit UNKNOWN row to exercise that form. Desert Crossing's work may
+// begin immediately; its overnight-shift approval is a note on that confirmed
+// wait, not a delay.
+let waitNumber = 0;
+const wait = (version, activity, state, days = null, note = null) => {
+  waitNumber += 1;
+  return { id: seedId(T.wait, waitNumber), listingVersionId: listingVersionIds[version], activity, state, days, note };
+};
+
+export const listingWaitPeriods = [
+  wait("canyon", "WORK_START", "CONFIRMED", 0),
+  wait("canyon", "PERSONAL_OUTINGS", "CONFIRMED", 7),
+  wait("canyon", "VISITORS", "CONFIRMED", 7),
+
+  wait("riverbend", "WORK_START", "CONFIRMED", 14),
+  wait("riverbend", "PERSONAL_OUTINGS", "CONFIRMED", 14),
+  wait("riverbend", "VISITORS", "CONFIRMED", 14),
+
+  wait("desert", "WORK_START", "CONFIRMED", 0, "Overnight shifts require staff approval."),
+  wait("desert", "PERSONAL_OUTINGS", "CONDITIONAL", null, "By arrangement with staff."),
+  wait("desert", "VISITORS", "CONDITIONAL", null, "By arrangement with staff."),
+
+  wait("mesa", "WORK_START", "UNKNOWN"),
 ];
 
 // Every grant is attributed and follows a plausible authority chain:

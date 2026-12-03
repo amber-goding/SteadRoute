@@ -198,6 +198,27 @@ enum ListingFactKey {
   ACCESSIBILITY
 }
 
+/// Activities with a waiting period after arrival (PRD section 10,
+/// restrictions). WORK_START is when work may begin; shift limits are not a
+/// start delay and stay in the row's note.
+enum WaitActivity {
+  WORK_START
+  PERSONAL_OUTINGS
+  VISITORS
+  PHONE_USE
+}
+
+/// State of a typed waiting period. Only CONFIRMED carries a number of days
+/// (0 = confirmed immediate access) and only CONFIRMED can satisfy a strict
+/// maximum. CONDITIONAL depends on stated conditions; INDEFINITE has no set
+/// end; UNKNOWN is not confirmed (a missing row means the same).
+enum WaitPeriodState {
+  UNKNOWN
+  CONFIRMED
+  CONDITIONAL
+  INDEFINITE
+}
+
 // ---------------------------------------------------------------------------
 // People and scoped access
 // ---------------------------------------------------------------------------
@@ -599,6 +620,7 @@ model ListingVersion {
   publishedBy     Account?         @relation("ListingPublishedBy", fields: [publishedById], references: [id], onDelete: Restrict)
   sourceEvidence  SourceEvidence[]
   facts           ListingFact[]
+  waitPeriods     ListingWaitPeriod[]
 
   @@unique([programLocationId, versionNumber])
   @@unique([programLocationId], map: "listing_versions_one_published_per_program_location", where: raw("status = 'PUBLISHED'"))
@@ -664,4 +686,33 @@ model ListingFact {
 
   @@unique([listingVersionId, factKey])
   @@map("listing_facts")
+}
+
+/// Typed waiting periods (milestone 2, policy filters): one row per listing
+/// version and activity, the queryable value behind the "maximum acceptable
+/// wait" filters. Like listing_facts, rows belong to the version, so a
+/// superseded version's waits never apply to the current one, and a missing
+/// row means unknown. Matching uses state and days only, never the profile's
+/// display statements or this row's note.
+///
+/// CHECK: CONFIRMED stores 0 or more days (the INTEGER column's own limit is
+///        the only upper bound); every other state stores none.
+/// CHECK: UNKNOWN stores no note; CONDITIONAL and INDEFINITE need a note that
+///        explains the condition; a CONFIRMED note (a limitation that does not
+///        delay the start, such as shift approval) is optional. A note always
+///        has a visible character, by the same rule as listing_facts.
+model ListingWaitPeriod {
+  id               String          @id @default(uuid(7)) @db.Uuid
+  listingVersionId String          @map("listing_version_id") @db.Uuid
+  activity         WaitActivity
+  state            WaitPeriodState @default(UNKNOWN)
+  days             Int?
+  note             String?         @db.VarChar(300)
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  listingVersion ListingVersion @relation(fields: [listingVersionId], references: [id], onDelete: Restrict)
+
+  @@unique([listingVersionId, activity])
+  @@map("listing_wait_periods")
 }

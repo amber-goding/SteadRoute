@@ -17,9 +17,16 @@
 //   destination is added or removed; nearest first is offered only with a
 //   destination. Unknown costs or review dates sort after known ones. Equal
 //   values break by program name, then program-location ID;
+// - each chosen waiting period (work, personal outings, visitors, phone use)
+//   is an inclusive maximum in days, matched only against a confirmed typed
+//   wait; unknown, conditional or indefinite waits are left out unless the
+//   person explicitly includes them, and then they are marked;
+// - "accepting applications only" matches that intake status alone, and
+//   says nothing about vacancies;
 // - nothing is relaxed silently: broadening is offered as explicit choices.
 
 import { canonicalPlaceInput } from "./reference-points.js";
+import { WAIT_ACTIVITIES, MAX_WAIT_DAYS, UNKNOWN_WAIT, parseWaitDays, waitOutcome, noWaitLimits, appliedWaitActivities } from "./waits.js";
 import { distanceMiles, hasCoordinates } from "./geo.js";
 import { recurringCostSummary, upfrontCostSummary, budgetOutcome, comparableWeeklyCents } from "./costs.js";
 import { isFresh, reviewDate } from "./freshness.js";
@@ -118,6 +125,9 @@ export function readSearchForm(query, placeIndex) {
     radius: text(query.radius).trim(),
     maxWeekly: text(query.maxWeekly).trim(),
     unknownCost: isChecked(query.unknownCost),
+    waits: Object.fromEntries(WAIT_ACTIVITIES.map(({ field }) => [field, text(query[field]).trim()])),
+    waitUnknown: isChecked(query.waitUnknown),
+    accepting: isChecked(query.accepting),
     sort: text(query.sort).trim(),
   };
   const errors = [];
@@ -146,6 +156,17 @@ export function readSearchForm(query, placeIndex) {
     else maxWeeklyCents = cents;
   }
 
+  // Each wait is the person's own maximum in whole days (0 = immediately),
+  // or blank for any wait.
+  const maxWaitDays = noWaitLimits();
+  for (const { activity, field, noun } of WAIT_ACTIVITIES) {
+    const parsed = parseWaitDays(raw.waits[field]);
+    if (parsed.problem === "too-large") errors.push({ field, message: `Enter ${MAX_WAIT_DAYS.toLocaleString("en-US")} days or fewer for ${noun}, or leave it blank for any wait.` });
+    else if (parsed.problem) errors.push({ field, message: `Enter the most days you would wait for ${noun} as a whole number, such as 0, 10 or 30, or leave it blank for any wait.` });
+    else maxWaitDays[activity] = parsed.days;
+  }
+  const anyWait = Object.values(maxWaitDays).some((days) => days !== null);
+
   let sortChoice = null;
   if (raw.sort !== "") {
     if (SORT_CHOICES.includes(raw.sort)) sortChoice = raw.sort;
@@ -157,6 +178,10 @@ export function readSearchForm(query, placeIndex) {
     radius: String(errors.some((e) => e.field === "radius") ? DEFAULT_RADIUS : radius),
     maxWeekly: raw.maxWeekly,
     unknownCost: raw.unknownCost,
+    // Waits keep exactly what was typed (surrounding spaces aside), valid or not.
+    ...Object.fromEntries(WAIT_ACTIVITIES.map(({ field }) => [field, raw.waits[field]])),
+    waitUnknown: raw.waitUnknown,
+    accepting: raw.accepting,
     sort: errors.some((e) => e.field === "sort") ? "" : raw.sort,
   };
 
@@ -168,6 +193,9 @@ export function readSearchForm(query, placeIndex) {
     radiusMiles: place ? radius : null,
     maxWeeklyCents,
     includeUnknownCost: maxWeeklyCents !== null && raw.unknownCost,
+    maxWaitDays: Object.freeze(maxWaitDays),
+    includeUnknownWaits: anyWait && raw.waitUnknown,
+    acceptingOnly: raw.accepting,
     sortChoice,
   });
   // After a successful search the form shows the applied criteria.
@@ -180,6 +208,9 @@ export function formValuesFor(criteria) {
     radius: String(criteria?.radiusMiles ?? DEFAULT_RADIUS),
     maxWeekly: criteria?.maxWeeklyCents != null ? centsToDollarsInput(criteria.maxWeeklyCents) : "",
     unknownCost: criteria?.includeUnknownCost === true,
+    ...Object.fromEntries(WAIT_ACTIVITIES.map(({ activity, field }) => [field, Number.isSafeInteger(criteria?.maxWaitDays?.[activity]) ? String(criteria.maxWaitDays[activity]) : ""])),
+    waitUnknown: criteria?.includeUnknownWaits === true,
+    accepting: criteria?.acceptingOnly === true,
     sort: criteria?.sortChoice ?? "",
   };
 }
@@ -196,6 +227,10 @@ export function formFields(criteria) {
     fields.push(["maxWeekly", centsToDollarsInput(criteria.maxWeeklyCents)]);
     if (criteria.includeUnknownCost) fields.push(["unknownCost", "1"]);
   }
+  const waits = appliedWaitActivities(criteria);
+  for (const { activity, field } of waits) fields.push([field, String(criteria.maxWaitDays[activity])]);
+  if (waits.length > 0 && criteria.includeUnknownWaits) fields.push(["waitUnknown", "1"]);
+  if (criteria.acceptingOnly) fields.push(["accepting", "1"]);
   if (criteria.sortChoice) fields.push(["sort", criteria.sortChoice]);
   return fields;
 }
@@ -222,6 +257,9 @@ export function parseAppliedCriteria(value, placeIndex) {
       radius: params.get("radius") ?? "",
       maxWeekly: params.get("maxWeekly") ?? "",
       unknownCost: params.get("unknownCost") ?? "",
+      ...Object.fromEntries(WAIT_ACTIVITIES.map(({ field }) => [field, params.get(field) ?? ""])),
+      waitUnknown: params.get("waitUnknown") ?? "",
+      accepting: params.get("accepting") ?? "",
       sort: params.get("sort") ?? "",
     },
     placeIndex,
@@ -247,6 +285,19 @@ function evaluate(listing, criteria) {
     if (budget === "over") return null;
     if (budget === "unknown" && !criteria.includeUnknownCost) return null;
   }
+  // Waits: only a confirmed number of days can satisfy a maximum.
+  const unconfirmedWaits = [];
+  for (const { activity } of appliedWaitActivities(criteria)) {
+    const outcome = waitOutcome(listing.waits?.[activity] ?? UNKNOWN_WAIT, criteria.maxWaitDays[activity]);
+    if (outcome === "over") return null;
+    if (outcome === "unconfirmed") {
+      if (!criteria.includeUnknownWaits) return null;
+      unconfirmedWaits.push(activity);
+    }
+  }
+  // Accepting applications excludes waitlist only, not accepting and
+  // unknown. It is never relaxed by an "include unconfirmed" choice.
+  if (criteria.acceptingOnly && listing.intakeStatus !== "ACCEPTING_APPLICATIONS") return null;
   return {
     listing,
     distanceMiles: miles,
@@ -254,6 +305,7 @@ function evaluate(listing, criteria) {
     upfront: upfrontCostSummary(listing.upfrontCost),
     budget,
     costUnconfirmedIncluded: budget === "unknown",
+    unconfirmedWaits: Object.freeze(unconfirmedWaits),
   };
 }
 
@@ -300,6 +352,7 @@ export function searchListings(listings, criteria, { now } = {}) {
     counts: {
       total: results.length,
       unconfirmedCost: results.filter((r) => r.costUnconfirmedIncluded).length,
+      unconfirmedWait: results.filter((r) => r.unconfirmedWaits.length > 0).length,
       fictional: results.filter((r) => r.listing.isFictional).length,
     },
   };
@@ -319,6 +372,22 @@ export function broadeningOptions(listings, criteria, { now } = {}) {
       options.push({ kind: "unknown-cost", label: "Also show programs whose weekly cost is not confirmed yet", criteria: { ...criteria, includeUnknownCost: true } });
     }
     options.push({ kind: "any-cost", label: "Remove the maximum weekly cost", criteria: { ...criteria, maxWeeklyCents: null, includeUnknownCost: false } });
+  }
+  const waits = appliedWaitActivities(criteria);
+  if (waits.length > 0 && !criteria.includeUnknownWaits) {
+    options.push({ kind: "unknown-waits", label: "Also show programs whose waiting periods are not confirmed", criteria: { ...criteria, includeUnknownWaits: true } });
+  }
+  for (const { activity, noun } of waits) {
+    const maxWaitDays = Object.freeze({ ...criteria.maxWaitDays, [activity]: null });
+    const stillWaits = Object.values(maxWaitDays).some((days) => days !== null);
+    options.push({
+      kind: `any-wait-${activity}`,
+      label: `Remove the ${noun} waiting-period limit`,
+      criteria: { ...criteria, maxWaitDays, includeUnknownWaits: stillWaits && criteria.includeUnknownWaits === true },
+    });
+  }
+  if (criteria.acceptingOnly) {
+    options.push({ kind: "any-intake", label: "Include programs with any intake status", criteria: { ...criteria, acceptingOnly: false } });
   }
   if (criteria.place) {
     options.push({
