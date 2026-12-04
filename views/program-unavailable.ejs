@@ -2,9 +2,12 @@
     <div class="measure">
       <h1>Program not available</h1>
       <p>This program profile isn't available. Programs appear only while their reviewed information is published and current.</p>
-<% if (appliedQuery !== null) { %>
+<% if (fromComparison) { %>
+<%- include("partials/back-to-comparison") %>
+<% } else if (appliedQuery !== null) { %>
       <form action="/search" method="post">
         <input type="hidden" name="applied" value="<%= appliedQuery %>">
+<%- include("partials/comparison-state") %>
         <button class="button button--secondary" type="submit" name="intent" value="back">Back to results</button>
       </form>
 <% } else { %>

@@ -19,6 +19,7 @@ import { ACCESS_GROUPS, ACCESS_LABELS, accessTopicsIn } from "../catalog/accessi
 import { TRANSPORT_LABELS, TRANSPORT_TOPICS } from "../catalog/transportation.js";
 import { EMPLOYMENT_LABELS, ENTRY_DEF, SHIFT_DEFS, SUPPORT_DEFS } from "../catalog/employment.js";
 import { FAMILY_LABELS, HOUSEHOLD_TOPICS, SUPPORT_TOPICS } from "../catalog/family.js";
+import { readComparisonIds } from "../catalog/comparison.js";
 
 export function programRouter({ catalog, placeIndex }) {
   const router = Router();
@@ -30,7 +31,16 @@ export function programRouter({ catalog, placeIndex }) {
     // viewed can be sensitive on a shared device.
     res.set("Cache-Control", "no-store");
     const appliedQuery = applied ? toQueryString(applied) : null;
-    const shared = { currentSection: "program", catalogIsDemo: catalog.isDemo, simulatedDate: catalog.simulatedDate ?? null, appliedQuery };
+    const selected = readComparisonIds(req.body?.comparison);
+    const fromComparison = req.body?.from === "compare" && selected.includes(req.params.id);
+    const shared = {
+      currentSection: "program",
+      catalogIsDemo: catalog.isDemo,
+      simulatedDate: catalog.simulatedDate ?? null,
+      appliedQuery,
+      comparisonValue: selected.join(","),
+      fromComparison,
+    };
 
     if (!profile) {
       res.status(404).render("program-unavailable", { ...shared, pageTitle: "Program not available" });

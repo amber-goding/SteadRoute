@@ -1,0 +1,63 @@
+<%- include("partials/top") %>
+    <div class="comparison-heading">
+      <h1>Compare your options</h1>
+<% if (appliedQuery !== null) { %>
+      <form action="/search#comparison-selection" method="post">
+        <input type="hidden" name="applied" value="<%= appliedQuery %>">
+<%- include("partials/comparison-state") %>
+        <button class="button button--secondary" name="intent" value="back">Back to results</button>
+      </form>
+<% } else { %>
+      <a class="button button--secondary" href="/search">Browse all programs</a>
+<% } %>
+    </div>
+<%- include("partials/demo-notice") %>
+<% if (unavailable) { %>
+    <p class="comparison-panel" role="status">One or more selected programs are no longer available. Only published, current listings can be compared.</p>
+<% } %>
+<% if (topics.length === 0) { %>
+    <p>Choose at least two available programs from the search results to compare.</p>
+<% if (profiles.length === 1) { %>
+    <p>Still selected: <strong><%= profiles[0].listing.programName %></strong>.</p>
+<% } %>
+<% } else { %>
+    <p><%= fmt.plural(profiles.length, "program selected", "programs selected") %>.</p>
+    <section class="comparison-topic" aria-labelledby="compare-programs">
+      <h2 id="compare-programs" tabindex="-1">Programs</h2>
+      <div class="comparison-columns comparison-columns--<%= profiles.length %>">
+<% for (const { listing } of profiles) { %>
+        <div class="comparison-column">
+          <h3><%= listing.programName %></h3>
+          <p><%= listing.city %>, <%= listing.state %> · <%= fmt.category(listing.category) %><% if (listing.isFictional) { %> · Fictional demonstration<% } %></p>
+          <form action="/programs/<%= listing.programLocationId %>" method="post">
+<% if (appliedQuery !== null) { %>
+            <input type="hidden" name="applied" value="<%= appliedQuery %>">
+<% } %>
+            <input type="hidden" name="from" value="compare">
+<%- include("partials/comparison-state") %>
+            <button class="button button--secondary" aria-label="View program: <%= listing.programName %>">View program</button>
+          </form>
+        </div>
+<% } %>
+      </div>
+    </section>
+<% for (const { id, heading, columns } of topics) { %>
+    <section class="comparison-topic" aria-labelledby="compare-<%= id %>">
+      <h2 id="compare-<%= id %>"><%= heading %></h2>
+      <div class="comparison-columns comparison-columns--<%= columns.length %>">
+<% for (const { name, rows } of columns) { %>
+        <div class="comparison-column">
+          <h3><%= name %></h3>
+          <ul class="comparison-facts">
+<% for (const { label, text, detail } of rows) { %>
+            <li><% if (label) { %><strong><%= label %></strong><% } %><span><%= text %></span><% if (detail) { %><span class="facts__detail"><%= detail %></span><% } %></li>
+<% } %>
+          </ul>
+        </div>
+<% } %>
+      </div>
+    </section>
+<% } %>
+    <p class="measure">View a program for the reviewed evidence and any additional conditions. Accepting applications does not mean a bed is available.</p>
+<% } %>
+<%- include("partials/bottom") %>

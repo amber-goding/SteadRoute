@@ -1,0 +1,20 @@
+<% if (comparisonPending) { %>
+    <section class="comparison-panel comparison-panel--replace" aria-labelledby="comparison-replace">
+      <h2 id="comparison-replace" tabindex="-1" autofocus>Replace a program?</h2>
+      <p>Choose one program to replace with <strong><%= comparisonPending.programName %></strong>, or keep your current selections.</p>
+      <form action="/search#comparison-selection" method="post" class="comparison-actions">
+        <input type="hidden" name="applied" value="<%= appliedQuery %>">
+        <input type="hidden" name="intent" value="comparison">
+        <input type="hidden" name="toggle" value="<%= comparisonPending.programLocationId %>">
+<%- include("comparison-state") %>
+<% for (const { listing } of comparisonListings) { %>
+        <button class="button button--secondary" name="replacement" value="<%= listing.programLocationId %>">Replace <%= listing.programName %></button>
+<% } %>
+      </form>
+      <form action="/search#result-<%= comparisonPending.programLocationId %>" method="post" class="comparison-cancel">
+        <input type="hidden" name="applied" value="<%= appliedQuery %>">
+<%- include("comparison-state") %>
+        <button class="button button--secondary" name="intent" value="back">Keep current selections</button>
+      </form>
+    </section>
+<% } %>

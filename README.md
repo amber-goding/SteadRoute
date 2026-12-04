@@ -2,7 +2,9 @@
 
 Owner: Amber Goding. Planning baseline prepared November 24, 2026.
 
-SteadRoute helps people preparing for release compare Arizona reentry transitional housing and sober living programs. This repository holds the shared instructions, the complete approved PRD and screen figures, the implementation sequence and the application. Milestone 1 (foundation) and the first two slices of milestone 2 (public search and results; program profiles and sort choices) are committed. The waiting-period and intake filters are committed; the household and family support filters are committed; the employment filters are committed; the transportation filters are committed; the accessibility filters are committed; the financial assistance filters are implemented and awaiting review. The other policy filter groups, saves, comparison, sign-in, reporting and every role workspace are not built yet. See `docs/BUILD_STATUS.md` for verified results and open gaps.
+SteadRoute helps people preparing for release compare Arizona reentry transitional housing and sober living programs. This repository holds the approved PRD, wireframes, build sequence, and application. Public search includes policy filters, sorting, program profiles, and comparison for two or three programs. See `docs/BUILD_STATUS.md` for verification and remaining work.
+
+To try comparison, search **86442** within **25 miles**. Select **Compare** on two or three result cards, then select **Compare selected**. Choosing a fourth opens a replacement prompt. **Back to results** restores your applied filters, sort, and selected programs.
 
 ## Application
 
@@ -120,4 +122,4 @@ Stakeholder nonresponse is not a development dependency. Continue the approved b
 
 ## Build sequence
 
-Milestone 1 (foundation) is committed. The tested core research journey with provisional accessible UI is in progress: its first two slices (search and results; program profiles and sort choices) are committed, the first detailed policy filters (waiting periods and accepting applications) await review, and the remaining policy filter groups, comparison and saves follow. Then the owner reviews the three existing concepts and records a selection before styling expands across the remaining workspaces. Codex normally plans and reviews in Build & Prompts while Amber runs implementation prompts in Claude Code; either tool may switch roles through the shared handoff, with one implementation writer at a time. No service credentials are included. Configure secrets outside chat when required. Hosting provisioning, paid calls, commits and deployment require separate authorization. Do not create prompt history; keep concise current status and decisions instead.
+See `docs/BUILD_PLAN.md` for the full sequence. The owner selects one of the three existing visual concepts after reviewing the tested research journey. Personal saves depend on the sign-in milestone. Keep the active implementation writer and verified results in `docs/BUILD_STATUS.md`.

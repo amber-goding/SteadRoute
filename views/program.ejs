@@ -7,10 +7,13 @@
   const evidence = profile.evidence;
 %>
     <div class="profile-back">
-<% if (appliedQuery !== null) { %>
+<% if (fromComparison) { %>
+<%- include("partials/back-to-comparison") %>
+<% } else if (appliedQuery !== null) { %>
 <%# Back to results posts the applied search; the fragment returns to this program's card. %>
       <form action="/search#result-<%= listing.programLocationId %>" method="post">
         <input type="hidden" name="applied" value="<%= appliedQuery %>">
+<%- include("partials/comparison-state") %>
         <button class="button button--secondary" type="submit" name="intent" value="back">Back to results</button>
       </form>
 <% } else { %>

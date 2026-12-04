@@ -1,0 +1,31 @@
+    <section class="comparison-panel" aria-labelledby="comparison-selection">
+      <h2 id="comparison-selection" tabindex="-1">Compare programs</h2>
+      <p role="status"><%= comparisonListings.length %> of <%= comparisonLimit %> programs selected.</p>
+<% if (comparisonUnavailable) { %>
+      <p>One or more programs are no longer available to select. Your other choices are kept.</p>
+<% } %>
+<% if (comparisonListings.length > 0) { %>
+      <ul class="comparison-selected">
+<% for (const { listing, matches } of comparisonListings) { %>
+        <li>
+          <span><%= listing.programName %><% if (!matches) { %> <span class="comparison-outside">Outside current filters</span><% } %></span>
+          <form action="/search#comparison-selection" method="post">
+            <input type="hidden" name="applied" value="<%= appliedQuery %>">
+            <input type="hidden" name="intent" value="comparison">
+<%- include("comparison-state") %>
+            <button class="link-button" name="remove" value="<%= listing.programLocationId %>">Remove<span class="visually-hidden"> <%= listing.programName %> from comparison</span></button>
+          </form>
+        </li>
+<% } %>
+      </ul>
+<% } %>
+<% if (comparisonListings.length >= 2) { %>
+      <form action="/compare" method="post">
+        <input type="hidden" name="applied" value="<%= appliedQuery %>">
+<%- include("comparison-state") %>
+        <button class="button button--primary" type="submit">Compare selected</button>
+      </form>
+<% } else { %>
+      <p>Select at least two programs to compare.</p>
+<% } %>
+    </section>

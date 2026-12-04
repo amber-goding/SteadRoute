@@ -4,9 +4,21 @@ Updated December 3, 2026.
 
 ## Current handoff
 
-Milestone 2, slice 8 (financial assistance filters) is ready for the owner checkpoint on `codex/policy-filters-financial-assistance`, based on `6b7f386`. Claude Code implemented the slice. At Amber's request, Codex is the active implementation writer for the next slice while Claude is unavailable. Amber runs Git checkpoints. The unrelated `outputs/` folder is outside this checkpoint.
+Milestone 2, slice 9 (compare two or three programs) is implemented on `codex/program-comparison`, based on financial assistance commit `b007b85`. Codex is the active implementation writer. Changes are unstaged for Amber's review. Amber runs Git checkpoints.
 
-**Independent Codex verification.** `npm run check` passed 571/571 (70 syntax checks and valid schema) and `npm run test:browser` passed 95/95. All eight migrations applied to fresh PGlite, 35/35 targeted Prisma tests passed, and verification passed after two seed runs. Checked that grants, payment arrangements, and insurance for each service match independently, and that documented aid leaves strict weekly budget matching intact. Real PostgreSQL remains unverified.
+## Program comparison
+
+- Results cards toggle comparison selections. Selecting a fourth opens a form with three explicit replacement choices and a cancel action. Selections keep their order, survive filter changes and remain removable when outside current filters.
+- The comparison shows costs, eligibility, rules, services, accessibility, financial assistance, intake and review provenance. It uses side-by-side columns on wide screens and stacks by topic on narrow screens. Program profiles are available from the comparison and return to it.
+- The server validates the current visibility of each listing, including the day-60 cutoff. An unavailable selection is dropped with a notice. Search criteria and selected IDs travel in form bodies. Navigation uses the applied search and selections remain temporary.
+
+**Verification.** `npm run check` passed 574/574 (75 syntax checks and a valid Prisma schema). `npm run test:browser` passed 99/99, including four comparison journeys at 320, 390 and 1280 px with JavaScript on and off. Checked keyboard focus on the replacement prompt and return to results, two and three columns, phone stacking, cancel and replace, and the profile round trip. Inspected the rendered desktop and phone comparison and the replacement prompt. A disposable database smoke test applied all eight migrations and seeded PGlite, matched comparison output to the demo, restored the selected programs and sort after replacement, and hid expired listings on day 60. Real PostgreSQL remains unverified.
+
+**Try it.** Run `npm run dev` and search **86442** within **25 miles**. Choose **Compare** on Canyon Path, Riverbend and Desert Crossing, then on Mesa Grove. Choose **Keep current selections** or replace one program. Select **Compare selected**, then **Back to results** to see the same filters, sort and selections.
+
+## Financial assistance checkpoint
+
+Committed as `b007b85`. Codex independently verified `npm run check` (571/571), `npm run test:browser` (95/95), and 35/35 targeted Prisma tests on fresh PGlite, with two seed runs and verification.
 
 Existing milestone 0 previews are preserved for the later visual selection. Open [the local review page](design-concepts/index.html).
 
@@ -98,8 +110,8 @@ Database checks on a freshly started stand-in, stopped afterwards (PGlite 0.4.3 
 
 ## Next task
 
-1. Owner checkpoints the reviewed financial assistance slice on `codex/policy-filters-financial-assistance`. Suggested commit message: `Add financial assistance filters`.
-2. After the checkpoint, Codex implements comparison of up to three programs on its own branch. The owner selects the visual direction after the tested comparison journey. Saves depend on sign-in (milestone 3).
+1. Amber reviews program comparison on `codex/program-comparison`. Suggested commit message: `Add program comparison`.
+2. Review the three existing visual concepts with Amber and record her selection before extending the visual system. Saves depend on sign-in (milestone 3).
 3. Real database evidence: configure an authorized development database and a disposable test database, then run `db:migrate`, `db:seed` twice, `db:verify`, `npm run test:db` (57 tests) and the app with `CATALOG_SOURCE=database`.
 
 Not authorized by this slice: staging, commits, pushes, deployment, service provisioning, paid calls, approving npm install scripts, and contact with real providers.

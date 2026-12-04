@@ -677,8 +677,96 @@ main {
   font-size: 0.875rem;
 }
 
-.result-card__actions {
+.result-card__controls {
   margin-top: var(--space-3);
+}
+
+.comparison-heading,
+.comparison-actions,
+.comparison-selected li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.comparison-heading,
+.comparison-selected li {
+  justify-content: space-between;
+}
+
+.comparison-panel {
+  margin-block: 0 1rem;
+  padding: 1rem;
+  border: 1px solid currentColor;
+  border-radius: 0.5rem;
+}
+
+.comparison-panel h2,
+.comparison-topic h2 {
+  margin-block: 0 0.5rem;
+}
+
+.comparison-panel > :last-child {
+  margin-bottom: 0;
+}
+
+.comparison-selected,
+.comparison-facts {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.comparison-outside {
+  display: block;
+}
+
+.comparison-cancel {
+  margin-top: 0.5rem;
+}
+
+.comparison-toggle[aria-pressed="true"] {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.comparison-topic {
+  padding-block: 1rem;
+  border-top: 1px solid currentColor;
+}
+
+.comparison-columns {
+  display: grid;
+  gap: 1rem;
+}
+
+.comparison-column {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.comparison-column h3 {
+  margin-block: 0 0.375rem;
+  font-size: 1rem;
+}
+
+.comparison-facts li + li {
+  margin-top: 0.5rem;
+}
+
+.comparison-facts li > * {
+  display: block;
+}
+
+@media (min-width: 48rem) {
+  .comparison-columns--2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .comparison-columns--3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 /* The card heading receives focus on returning from a program profile. */

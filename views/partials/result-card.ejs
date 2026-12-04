@@ -2,6 +2,9 @@
   const listing = result.listing;
   const headingId = `result-${listing.programLocationId}`;
   const cost = fmt.weeklyCost(result.cost);
+  const selected = comparisonListings.some((entry) => entry.listing.programLocationId === listing.programLocationId);
+  const compareButtonId = `compare-${listing.programLocationId}`;
+  const compareTarget = !selected && comparisonListings.length === comparisonLimit ? "comparison-replace" : compareButtonId;
   // Work start always (as in wireframe 02), plus any other activity with an
   // applied waiting-period limit. Values come from typed waits only.
   const shownWaits = waitActivities.filter((w) => w.activity === "WORK_START" || appliedWaits.some((a) => a.activity === w.activity));
@@ -91,9 +94,18 @@
               </dl>
               <p class="result-card__source"><%= fmt.reviewLabel(listing) %><% if (listing.isFictional) { %> · Fictional demonstration<% } %></p>
 <%# A POST form, so the applied search travels in the body for Back to results. %>
-              <form class="result-card__actions" action="/programs/<%= listing.programLocationId %>" method="post">
-                <input type="hidden" name="applied" value="<%= appliedQuery %>">
-                <button class="button button--secondary" type="submit">View program<span class="visually-hidden">: <%= listing.programName %></span></button>
-              </form>
+              <div class="result-card__controls comparison-actions">
+                <form class="result-card__actions" action="/programs/<%= listing.programLocationId %>" method="post">
+                  <input type="hidden" name="applied" value="<%= appliedQuery %>">
+<%- include("comparison-state") %>
+                  <button class="button button--secondary" type="submit">View program<span class="visually-hidden">: <%= listing.programName %></span></button>
+                </form>
+                <form action="/search#<%= compareTarget %>" method="post">
+                  <input type="hidden" name="applied" value="<%= appliedQuery %>">
+                  <input type="hidden" name="intent" value="comparison">
+<%- include("comparison-state") %>
+                  <button id="<%= compareButtonId %>" class="button button--secondary comparison-toggle" type="submit" name="toggle" value="<%= listing.programLocationId %>" aria-label="Compare: <%= listing.programName %>" aria-pressed="<%= selected %>">Compare</button>
+                </form>
+              </div>
             </article>
           </li>

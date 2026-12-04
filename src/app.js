@@ -3,6 +3,7 @@ import express from "express";
 import helmet from "helmet";
 import { searchRouter } from "./routes/search.js";
 import { programRouter } from "./routes/programs.js";
+import { compareRouter } from "./routes/compare.js";
 import { healthRouter } from "./routes/health.js";
 import { closedAreasRouter } from "./routes/closed-areas.js";
 import { notFoundHandler, errorHandler } from "./middleware/errors.js";
@@ -42,6 +43,7 @@ export function createApp({ config, logger, checkDatabase, catalog, placeIndex =
 
   app.use(searchRouter({ catalog, placeIndex }));
   app.use(programRouter({ catalog, placeIndex }));
+  app.use(compareRouter({ catalog, placeIndex }));
   app.use(healthRouter({ checkDatabase }));
   app.use(closedAreasRouter());
   if (extraRoutes) extraRoutes(app);

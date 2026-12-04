@@ -14,6 +14,7 @@
     <p class="results-jump"><a class="action-link" href="#results-heading">Go to results</a></p>
 <% } %>
 <%- include("partials/demo-notice") %>
+<%- include("partials/comparison-picker") %>
     <div class="results-layout">
       <form class="search-form search-form--panel" action="/search" method="post" aria-labelledby="filters-heading" data-search-form>
         <h2 class="search-form__heading" id="filters-heading">Search filters</h2>
@@ -35,6 +36,7 @@
 <% if (appliedQuery !== null) { %>
         <input type="hidden" name="applied" value="<%= appliedQuery %>">
 <% } %>
+<%- include("partials/comparison-state") %>
         <p class="pending-status" role="status" data-pending-status><%= errors.length > 0 ? "Your changes were not applied. Fix the problem above, then select Apply filters." : "Showing your applied filters." %></p>
         <div class="form-actions">
           <button class="button button--primary" type="submit" name="intent" value="apply">Apply filters</button>
@@ -46,6 +48,9 @@
       </form>
 
       <section class="results" aria-labelledby="results-heading">
+<% if (applied && (search.counts.total > 0 || comparisonListings.length > 0 || comparisonUnavailable)) { %>
+<%- include("partials/comparison-selection") %>
+<% } %>
 <% if (!applied) { %>
         <h2 id="results-heading" tabindex="-1">No search applied yet</h2>
         <p>Fix the highlighted field, then select Apply filters to see programs.</p>
@@ -59,6 +64,7 @@
 <% for (const option of broadening) { %>
           <li>
             <form class="broaden__form" action="/search" method="post">
+<%- include("partials/comparison-state") %>
 <% for (const [name, value] of option.fields) { %>
               <input type="hidden" name="<%= name %>" value="<%= value %>">
 <% } %>

@@ -9,6 +9,7 @@ import { ACCESS_TOPIC_DEFS, ACCESS_GROUPS, ACCESS_LABELS, requestedAccessTopics 
 import { TRANSPORT_TOPIC_DEFS, TRANSPORT_LABELS, requestedTransportTopics } from "../catalog/transportation.js";
 import { ENTRY_DEF, SHIFT_DEFS, SUPPORT_DEFS, EMPLOYMENT_LABELS, requestedEmploymentTopics } from "../catalog/employment.js";
 import { CHILD_BANDS, SUPPORT_CHOICES, FAMILY_LABELS, MAX_HOUSEHOLD_COUNT, requestedTopics } from "../catalog/family.js";
+import { MAX_COMPARISON, readComparisonIds, updateComparison } from "../catalog/comparison.js";
 
 // Search criteria travel only in POST bodies, never in URLs, so a
 // destination or budget is not left in a shared device's browser history.
@@ -46,13 +47,17 @@ export function searchRouter({ catalog, placeIndex }) {
     referenceNotice: placeIndex.isDemo ? DEMO_REFERENCE_POINTS_NOTICE : null,
   };
 
-  async function renderResults(res, { values, errors, applied, showingPrevious }) {
+  async function renderResults(res, { values, errors, applied, showingPrevious, comparison = [], change = {} }) {
     // One clock reading per request: freshness for results and every count.
     const now = catalog.now();
     const listings = await catalog.listPublished({ now });
     const search = applied ? searchListings(listings, applied, { now }) : null;
     const broadening = search && search.counts.total === 0 ? broadeningOptions(listings, applied, { now }) : [];
     const unmappedCount = listings.filter((l) => isSearchable(l, now) && !hasCoordinates(l)).length;
+    const visible = new Map(listings.filter((listing) => isSearchable(listing, now)).map((listing) => [listing.programLocationId, listing]));
+    const matching = new Set(search?.results.map(({ listing }) => listing.programLocationId));
+    const selected = comparison.filter((id) => visible.has(id));
+    const updated = updateComparison({ selected, matching, ...change });
 
     // A destination search can be sensitive on a shared device.
     res.set("Cache-Control", "no-store");
@@ -93,6 +98,11 @@ export function searchRouter({ catalog, placeIndex }) {
       search,
       broadening,
       unmappedCount,
+      comparisonValue: updated.selected.join(","),
+      comparisonListings: updated.selected.map((id) => ({ listing: visible.get(id), matches: matching.has(id) })),
+      comparisonLimit: MAX_COMPARISON,
+      comparisonPending: updated.pending ? visible.get(updated.pending) : null,
+      comparisonUnavailable: selected.length < comparison.length || updated.unavailable,
       scripts: ["/assets/js/search-form.js"],
     });
   }
@@ -111,26 +121,31 @@ export function searchRouter({ catalog, placeIndex }) {
   router.post("/search", readForm, async (req, res) => {
     const body = req.body ?? {};
     const previous = parseAppliedCriteria(body.applied, placeIndex);
+    const comparison = readComparisonIds(body.comparison);
+    const intent = firstText(body.intent);
 
-    if (RETURN_INTENTS.has(firstText(body.intent))) {
+    if (RETURN_INTENTS.has(intent) || intent === "comparison") {
       // Discard unapplied edits and show the applied search again, with its
       // filters and sort.
       if (!previous) {
         res.redirect(303, "/");
         return;
       }
-      await renderResults(res, { values: formValuesFor(previous), errors: [], applied: previous, showingPrevious: false });
+      const change = intent === "comparison"
+        ? { toggle: body.toggle, replacement: body.replacement, remove: body.remove }
+        : {};
+      await renderResults(res, { values: formValuesFor(previous), errors: [], applied: previous, showingPrevious: false, comparison, change });
       return;
     }
 
     const submitted = readSearchForm(body, placeIndex);
     if (submitted.criteria) {
-      await renderResults(res, { values: submitted.values, errors: [], applied: submitted.criteria, showingPrevious: false });
+      await renderResults(res, { values: submitted.values, errors: [], applied: submitted.criteria, showingPrevious: false, comparison });
       return;
     }
     // Invalid: keep what was typed, apply nothing new, and keep showing the
     // last applied search if there was one.
-    await renderResults(res, { values: submitted.values, errors: submitted.errors, applied: previous, showingPrevious: previous !== null });
+    await renderResults(res, { values: submitted.values, errors: submitted.errors, applied: previous, showingPrevious: previous !== null, comparison });
   });
 
   return router;
