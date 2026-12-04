@@ -191,6 +191,18 @@ export function loadConfig(env = process.env) {
   if (demoPasswords[0] !== null && demoPasswords[0] === demoPasswords[1]) {
     problems.push("The two demo participant passwords must be different.");
   }
+  const demoEnrollmentStaffPassword = present(env.DEMO_ENROLLMENT_STAFF_PASSWORD) ? env.DEMO_ENROLLMENT_STAFF_PASSWORD : null;
+  if (demoEnrollmentStaffPassword !== null) {
+    if (isProduction || catalogSource !== "demo" || !["127.0.0.1", "::1", "localhost"].includes(host)) {
+      problems.push("DEMO_ENROLLMENT_STAFF_PASSWORD requires the demo catalog on a local loopback address.");
+    }
+    if (!validParticipantPassword(demoEnrollmentStaffPassword) || [...demoEnrollmentStaffPassword].length < 12) {
+      problems.push("DEMO_ENROLLMENT_STAFF_PASSWORD must contain 12 to 64 characters.");
+    }
+    if (demoPasswords.includes(demoEnrollmentStaffPassword)) {
+      problems.push("DEMO_ENROLLMENT_STAFF_PASSWORD must differ from the participant passphrases.");
+    }
+  }
 
   const requestedStorageDir = path.resolve(PROJECT_ROOT, present(env.PRIVATE_STORAGE_DIR) ? env.PRIVATE_STORAGE_DIR : "private-storage");
   const storageProblem = privateStorageProblem(requestedStorageDir);
@@ -217,5 +229,6 @@ export function loadConfig(env = process.env) {
   // Non-enumerable so that logging or serializing the config never prints it.
   Object.defineProperty(config, "databaseUrl", { value: databaseUrl, enumerable: false });
   Object.defineProperty(config, "demoPasswords", { value: Object.freeze(demoPasswords), enumerable: false });
+  Object.defineProperty(config, "demoEnrollmentStaffPassword", { value: demoEnrollmentStaffPassword, enumerable: false });
   return Object.freeze(config);
 }

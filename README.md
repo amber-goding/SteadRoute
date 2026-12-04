@@ -35,7 +35,18 @@ Run `npm run dev`, open `http://127.0.0.1:3000`, enter `86442`, keep **Within 10
 2. Restart `npm run dev` and open **Participant access** at `http://127.0.0.1:3000/participant`. Choose **Saguaro Demo Facility sign-in**. Enter DOC number **0007A** and your Saguaro passphrase.
 3. Select **Sign out**, then try that same DOC number and Saguaro passphrase through **Juniper Demo Facility sign-in**. It should fail. The DOC number is the same in both agencies and each accepts only its own demo passphrase.
 
-The demo store keeps its password hashes and sessions in memory. In database mode, credentials and sessions use the participant access migration. The normal database seed does not grant sign-in access. Staff-assisted activation and password reset are future steps.
+The demo store keeps its password hashes and sessions in memory. In database mode, credentials and sessions use the participant access migrations. The normal database seed does not grant sign-in access.
+
+### Try fictional staff-assisted activation and reset
+
+1. Set `DEMO_ENROLLMENT_STAFF_PASSWORD` in your local `.env` to a separate demo-only passphrase of 12 to 64 characters. Keep the demo catalog and the default local host, then restart `npm run dev`.
+2. Open the [fictional staff console](http://127.0.0.1:3000/demo-staff) and use that passphrase. Enter Saguaro participant DOC number **0010B**, choose **Activate account**, confirm fictional identity verification, and select **Issue code**.
+3. Open [Participant access](http://127.0.0.1:3000/participant) in a separate browser window, choose **Saguaro Demo Facility sign-in**, then **Activate with a staff code**. Enter **0010B**, the code, and a passphrase of your own choosing. Sign in with it.
+4. In the staff console, issue a **Reset password** code for **0010B** after confirming identity again. In the participant window use **Reset with a staff code** and choose a new password. The previous session and password stop working. Sign in with the new password.
+
+Activation codes last 24 hours and reset codes last 15 minutes. A replacement cancels the previous code, and five incorrect attempts close that code. The fictional staff console runs on loopback only. Real staff sign-in and MFA are a separate milestone slice. Restarting the demo resets the fictional account and code state.
+
+Password selection uses an offline list of common and breached passwords. The bundled file stores sorted 16-byte SHA-256 prefixes of 9,916 unique entries from [SecLists at `081acf4`](https://github.com/danielmiessler/SecLists/blob/081acf4308a0822a92d90fbb044f8393985f00ee/Passwords/Common-Credentials/xato-net-10-million-passwords-10000.txt), normalized with NFKC, trimming and lowercasing. The scope is this snapshot, with no lookup against an external service. The license is in `src/auth/common-passwords.LICENSE.txt`.
 
 ### Requirements
 

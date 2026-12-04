@@ -8,6 +8,7 @@ import { createDatabase } from "./db.js";
 import { createApp } from "./app.js";
 import { createParticipantAuth } from "./auth/participant-auth.js";
 import { createDatabaseParticipantStore } from "./auth/database-store.js";
+import { createParticipantEnrollment } from "./auth/participant-enrollment.js";
 
 let config;
 try {
@@ -41,7 +42,11 @@ const participantStore = config.catalogSource === "demo"
   ? await (await import("./auth/demo-store.js")).createDemoParticipantStore(config.demoPasswords)
   : createDatabaseParticipantStore(database.getClient);
 const participantAuth = createParticipantAuth(participantStore, { isDemo: config.catalogSource === "demo" });
-const app = createApp({ config, logger, checkDatabase: database.check, catalog, participantAuth });
+const participantEnrollment = createParticipantEnrollment(participantStore);
+const demoEnrollmentStaff = config.demoEnrollmentStaffPassword
+  ? await (await import("./auth/demo-enrollment-staff.js")).createDemoEnrollmentStaff(participantStore, config.demoEnrollmentStaffPassword)
+  : null;
+const app = createApp({ config, logger, checkDatabase: database.check, catalog, participantAuth, participantEnrollment, demoEnrollmentStaff });
 const server = createServer(app);
 
 server.on("error", (error) => {

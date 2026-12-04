@@ -21,13 +21,15 @@ export function captureLogger() {
   return { logger: createLogger({ stdout: sink, stderr: sink }), lines, entries: () => lines.map((line) => JSON.parse(line)) };
 }
 
-export async function startTestServer({ checkDatabase = async () => SKIPPED_DATABASE, extraRoutes, logger, config, catalog, participantAuth } = {}) {
+export async function startTestServer({ checkDatabase = async () => SKIPPED_DATABASE, extraRoutes, logger, config, catalog, participantAuth, participantEnrollment, demoEnrollmentStaff } = {}) {
   const app = createApp({
     config: config ?? testConfig(),
     logger: logger ?? createLogger({ silent: true }),
     checkDatabase,
     catalog: catalog ?? createDemoCatalog(),
     participantAuth,
+    participantEnrollment,
+    demoEnrollmentStaff,
     extraRoutes,
   });
   const server = createServer(app);
@@ -46,9 +48,9 @@ export async function startTestServer({ checkDatabase = async () => SKIPPED_DATA
 
 // Sends a path exactly as written. fetch() normalizes "../" and "%2e%2e",
 // which would hide traversal attempts from the server under test.
-export function rawGet(port, rawPath) {
+export function rawGet(port, rawPath, headers) {
   return new Promise((resolve, reject) => {
-    const req = request({ host: "127.0.0.1", port, path: rawPath, method: "GET" }, (res) => {
+    const req = request({ host: "127.0.0.1", port, path: rawPath, method: "GET", headers }, (res) => {
       let body = "";
       res.setEncoding("utf8");
       res.on("data", (chunk) => (body += chunk));

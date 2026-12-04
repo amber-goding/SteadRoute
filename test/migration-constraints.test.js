@@ -65,6 +65,12 @@ const credential = (account = P1, category = "PARTICIPANT", hash = validPassword
   `INSERT INTO participant_credentials (account_id, account_category, password_hash) VALUES ('${account}','${category}','${hash}')`;
 const storedSession = (hash = "c".repeat(64), lastActivity = "now()") =>
   `INSERT INTO participant_sessions (token_hash, account_id, facility_id, created_at, last_activity_at) VALUES ('${hash}','${P1}','${F1}',now(),${lastActivity})`;
+const issuer = id("a51");
+const createIssuer = `INSERT INTO access_assignments (id, account_id, permission_group, scope_type, facility_id, status, granted_at, grant_source, granted_by_id, updated_at)
+  VALUES ('${issuer}','${S1}','COIII','FACILITY','${F1}','ACTIVE',now(),'ACCOUNT','${S2}',now())`;
+const accessCode = (purpose, lifetime, digest = "d".repeat(64), attempts = 0) =>
+  `INSERT INTO participant_access_codes (id, account_id, facility_id, assignment_id, purpose, digest, issued_at, expires_at, attempts)
+    VALUES (gen_random_uuid(),'${P1}','${F1}','${issuer}','${purpose}','${digest}',now(),now() + interval '${lifetime}',${attempts})`;
 
 // PostgreSQL evaluates CHECK constraints in alphabetical order by name, so
 // each rejected case breaks exactly one rule.
@@ -90,6 +96,15 @@ const GROUPS = {
     ["a session without a credential", storedSession(), "participant_sessions_account_id_fkey"],
     ["a session bearer token instead of its digest", `${credential()}; ${storedSession("c".repeat(43))}`, "participant_sessions_token_hash_check"],
     ["a session whose activity precedes creation", `${credential()}; ${storedSession(undefined, "now() - interval '1 millisecond'")}`, "participant_sessions_activity_check"],
+  ],
+  "staff-issued codes": [
+    ["a fresh activation code for 24 elapsed hours", `${createIssuer}; ${accessCode("ACTIVATION", "24 hours")}`, null],
+    ["a reset code for more than 15 minutes", `${createIssuer}; ${accessCode("RESET", "16 minutes")}`, "participant_access_codes_lifetime_check"],
+    ["a readable code stored instead of its digest", `${createIssuer}; ${accessCode("RESET", "15 minutes", "ABCD-EFGH-JKLM-NPQR-STUV")}`, "participant_access_codes_digest_check"],
+    ["a fifth failed attempt leaving the code usable", `${createIssuer}; ${accessCode("RESET", "15 minutes", undefined, 5)}`, "participant_access_codes_attempts_check"],
+    ["two open codes for one account", `${createIssuer}; ${accessCode("ACTIVATION", "24 hours")}; ${accessCode("ACTIVATION", "24 hours", "e".repeat(64))}`, "participant_access_codes_one_open"],
+    ["replacing a closed code", `${createIssuer}; ${accessCode("ACTIVATION", "24 hours")}; UPDATE participant_access_codes
+      SET ended_at = now(), end_reason = 'REPLACED'; ${accessCode("ACTIVATION", "24 hours", "e".repeat(64))}`, null],
   ],
   "role and scope": [
     ["role for a participant account", assign("account_id, permission_group, scope_type, facility_id", `'${P1}','COIII','FACILITY','${F1}'`), "access_assignments_account_id_account_category_fkey"],
@@ -355,7 +370,7 @@ describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
     const tables = (await db.query("select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")).rows[0].n;
     const checks = (await db.query("select count(*)::int as n from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace")).rows[0].n;
     t.diagnostic(`engine: PGlite 0.4.3 (${version}, WebAssembly, in-process); ${tables} tables; ${checks} CHECK constraints`);
-    assert.equal(tables, 24);
+    assert.equal(tables, 25);
     assert.ok(checks >= 30);
   });
 

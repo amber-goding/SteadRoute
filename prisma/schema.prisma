@@ -46,6 +46,17 @@ enum AccountStatus {
   CLOSED
 }
 
+enum ParticipantCodePurpose {
+  ACTIVATION
+  RESET
+}
+
+enum ParticipantCodeEnd {
+  USED
+  REPLACED
+  ATTEMPTS
+}
+
 enum RecordStatus {
   ACTIVE
   INACTIVE
@@ -408,6 +419,7 @@ model Facility {
   accessAssignments       AccessAssignment[]
   participantCapabilities ParticipantCapability[]
   participantSessions     ParticipantSession[]
+  participantCodes        ParticipantAccessCode[]
 
   @@unique([agencyId, code])
   @@map("facilities")
@@ -438,6 +450,7 @@ model Account {
 
   participantProfile     ParticipantProfile?           @relation("ParticipantAccount")
   participantCredential  ParticipantCredential?
+  participantCodes       ParticipantAccessCode[]
   primaryCoiiiFor        ParticipantProfile[]          @relation("PrimaryCoiii")
   profileUpdates         ParticipantProfile[]          @relation("ProfileLastUpdatedBy")
   accessAssignments      AccessAssignment[]            @relation("AssignmentAccount")
@@ -501,6 +514,29 @@ model ParticipantSignInAttempt {
   @@map("participant_sign_in_attempts")
 }
 
+/// One open staff-issued code per participant. Closed rows retain attribution.
+model ParticipantAccessCode {
+  id           String                 @id @default(uuid(7)) @db.Uuid
+  accountId    String                 @map("account_id") @db.Uuid
+  facilityId   String                 @map("facility_id") @db.Uuid
+  assignmentId String                 @map("assignment_id") @db.Uuid
+  purpose      ParticipantCodePurpose
+  digest       String                 @unique @db.Char(64)
+  issuedAt     DateTime               @map("issued_at") @db.Timestamptz(3)
+  expiresAt    DateTime               @map("expires_at") @db.Timestamptz(3)
+  attempts     Int                    @default(0)
+  endedAt      DateTime?              @map("ended_at") @db.Timestamptz(3)
+  endReason    ParticipantCodeEnd?    @map("end_reason")
+
+  account    Account          @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  facility   Facility         @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  assignment AccessAssignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+
+  @@unique([accountId], map: "participant_access_codes_one_open", where: raw("ended_at IS NULL"))
+  @@index([accountId, issuedAt])
+  @@map("participant_access_codes")
+}
+
 /// PRD table 4. Every role-based action is controlled by an assignment with
 /// a real scope relationship.
 ///
@@ -558,6 +594,7 @@ model AccessAssignment {
   grantedBy    Account?      @relation("AssignmentGrantedBy", fields: [grantedById], references: [id], onDelete: Restrict)
   suspendedBy  Account?      @relation("AssignmentSuspendedBy", fields: [suspendedById], references: [id], onDelete: Restrict)
   revokedBy    Account?      @relation("AssignmentRevokedBy", fields: [revokedById], references: [id], onDelete: Restrict)
+  participantCodes ParticipantAccessCode[]
 
   @@unique([grantSource], map: "access_assignments_one_setup_command_grant", where: raw("grant_source = 'SETUP_COMMAND'"))
   @@index([accountId, status])

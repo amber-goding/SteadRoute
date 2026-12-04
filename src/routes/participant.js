@@ -1,20 +1,13 @@
 import express, { Router } from "express";
-import { isToken, newToken, sameSecret, tokenDigest } from "../auth/secrets.js";
+import { newToken, sameSecret } from "../auth/secrets.js";
+import { actionToken, readCookie } from "../auth/browser-tokens.js";
 import { WARNING_MS } from "../auth/participant-auth.js";
 
 const readForm = express.urlencoded({ extended: false, limit: "2kb", parameterLimit: 4 });
+const readAccessForm = express.urlencoded({ extended: false, limit: "4kb", parameterLimit: 5 });
 const signInUrl = (id) => `/participant/sign-in/${id}`;
 
-function readCookie(req, name) {
-  const values = (req.headers.cookie ?? "").split(";").map((value) => value.trim())
-    .filter((value) => value.startsWith(`${name}=`));
-  const token = values.length === 1 ? values[0].slice(name.length + 1) : null;
-  return isToken(token) ? token : null;
-}
-
-const actionToken = (action, token) => tokenDigest(`${action}:${token}`);
-
-export function participantRouter(auth, config) {
+export function participantRouter(auth, config, enrollment) {
   const router = Router();
   const prefix = config.isProduction ? "__Host-" : "";
   const sessionCookie = `${prefix}steadroute-participant`;
@@ -41,16 +34,20 @@ export function participantRouter(auth, config) {
     next();
   }
 
-  function renderSignIn(req, res, status = 200, error = null) {
+  function browserToken(req, res) {
     let csrf = readCookie(req, loginCookie);
     if (!csrf) {
       csrf = newToken();
       res.cookie(loginCookie, csrf, { ...cookieOptions, maxAge: 10 * 60_000 });
     }
+    return csrf;
+  }
+
+  function renderSignIn(req, res, status = 200, error = null) {
     res.status(status).render("participant/sign-in", {
       pageTitle: error ? "Sign-in issue" : "Participant sign-in",
-      csrf: actionToken(`sign-in:${res.locals.facility.id}`, csrf),
-      action: signInUrl(res.locals.facility.id), isDemo: auth.isDemo, error,
+      csrf: actionToken(`sign-in:${res.locals.facility.id}`, browserToken(req, res)),
+      action: signInUrl(res.locals.facility.id), isDemo: auth.isDemo, error, canUseCode: !!enrollment,
     });
   }
 
@@ -74,6 +71,44 @@ export function participantRouter(auth, config) {
     res.cookie(sessionCookie, result.token, cookieOptions);
     res.redirect(303, "/participant");
   });
+
+  if (enrollment) {
+    for (const [segment, purpose, title] of [
+      ["activate", "ACTIVATION", "Activate your participant account"],
+      ["reset", "RESET", "Reset your participant password"],
+    ]) {
+      const endpoint = `/${segment}/:facilityId`;
+      function renderAccess(req, res, status = 200, error = null) {
+        const facilityId = res.locals.facility.id;
+        res.status(status).render("participant/access-code", {
+          pageTitle: title, action: `/participant/${segment}/${facilityId}`,
+          signIn: signInUrl(facilityId), csrf: actionToken(`${purpose}:${facilityId}`, browserToken(req, res)),
+          isDemo: auth.isDemo, error, isReset: purpose === "RESET",
+        });
+      }
+      router.get(endpoint, facilityRequired, (req, res) => renderAccess(req, res));
+      router.post(endpoint, readAccessForm, facilityRequired, async (req, res) => {
+        const browser = readCookie(req, loginCookie);
+        const facility = res.locals.facility;
+        if (!browser || !sameSecret(req.body?.csrf, actionToken(`${purpose}:${facility.id}`, browser))) {
+          return renderAccess(req, res, 403, "The form has expired. Enter your details and try again.");
+        }
+        const { docNumber, code, password, confirmation } = req.body;
+        const result = await enrollment.redeem({ facility, purpose, docNumber, code, password, confirmation, ip: req.ip });
+        if (result.status === "password") return renderAccess(req, res, 400, result.problem);
+        if (result.status === "limited") return renderAccess(req, res, 429, "Too many attempts. Wait 15 minutes and try again.");
+        if (result.status === "busy") return renderAccess(req, res, 503, "The service is busy. Try again shortly.");
+        if (result.status !== "ok") {
+          return renderAccess(req, res, 400, "We couldn't use that code. Check the facility link, DOC number and code, or ask staff for a new code.");
+        }
+        res.clearCookie(loginCookie, cookieOptions);
+        return res.render("participant/access-complete", {
+          pageTitle: purpose === "RESET" ? "Password reset" : "Participant account activated",
+          isReset: purpose === "RESET", signIn: signInUrl(facility.id),
+        });
+      });
+    }
+  }
 
   router.get("/", async (req, res) => {
     const token = sessionToken(req);

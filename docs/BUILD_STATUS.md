@@ -4,7 +4,17 @@ Updated December 3, 2026.
 
 ## Current handoff
 
-Milestone 3 participant sign-in and sessions are implemented and unstaged on `codex/participant-access`, based on the comparison checkpoint `3459bff`. Amber selected Wayfinder and deferred design implementation. Codex continues as the implementation writer, and Amber runs Git checkpoints.
+Milestone 3 staff-assisted participant activation and password reset are implemented and unstaged on `codex/participant-activation-reset`, based on participant sign-in checkpoint `e6e84ca`. Amber selected Wayfinder and deferred design implementation. Codex remains the implementation writer, and Amber runs Git checkpoints.
+
+## Staff-assisted participant activation and reset
+
+- The local fictional Saguaro COIII console requires its own passphrase. The issuer checks the staffer's active facility assignment and recorded identity confirmation before issuing a code for a participant at that facility. `0010B` starts pending in the demo and chooses a password through the participant form.
+- Activation expires at 24 hours and reset at 15 minutes. Replacement cancels the previous code. Five wrong attempts close the code and preserve account access. Successful redemption consumes the code. Reset changes the password and ends existing sessions atomically. An in-progress sign-in with a retired password hash cannot create a new session.
+- The additive migration stores code digests, expiry, attempts, outcome and staff assignment attribution. Codes and passwords stay out of URLs and logs. The local blocklist covers a pinned snapshot of 9,916 public common and breached entries. No network lookup runs during password selection.
+
+**Verification.** Ran `npm run prisma:generate`, `npm run check` (92 syntax checks, valid Prisma schema, 604/604 tests), and `npm run test:browser` (106/106). Chrome covered activation and reset at 320 px with JavaScript off and 1280 px with JavaScript on. A separate smoke check started the normal development entry point and authenticated the fictional staff console. Both targeted Prisma authentication suites passed on fresh disposable PGlite after applying all ten migrations. Real PostgreSQL and Neon verification remain pending.
+
+**Try it.** Follow [the fictional activation and reset walkthrough](../README.md#try-fictional-staff-assisted-activation-and-reset). The staff console only accepts local demo traffic. Professional sign-in and MFA are pending. Demo state resets when the server restarts.
 
 ## Participant sign-in and sessions
 
@@ -120,8 +130,8 @@ Database checks on a freshly started stand-in, stopped afterwards (PGlite 0.4.3 
 
 ## Next task
 
-1. Review and checkpoint participant access on `codex/participant-access`.
-2. Build staff-assisted participant activation and password reset, scoped authorization, and personal saves in subsequent bounded slices. Password selection, including common or compromised password checks, belongs to activation and reset.
+1. Review and checkpoint activation and reset on `codex/participant-activation-reset`.
+2. Continue milestone 3 in bounded slices. Professional authentication, scoped staff workspaces, and personal saved programs are next in the approved plan.
 3. Verify the migration and database-backed flows on an authorized PostgreSQL test database when available.
 
 Not authorized by this slice: staging, commits, pushes, deployment, service provisioning, paid calls, approving npm install scripts, and contact with real providers.

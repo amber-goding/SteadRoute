@@ -6,6 +6,11 @@ export const WARNING_MS = 60_000;
 const ATTEMPT_WINDOW = 15 * 60_000;
 const FACILITY_ID = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
 
+export function cleanDocNumber(docNumber) {
+  return typeof docNumber === "string" && docNumber.length <= 32 && !/[\x00-\x1f\x7f]/.test(docNumber)
+    ? docNumber.trim() : "";
+}
+
 function eligible(account, facility) {
   return account?.status === "ACTIVE" && account.category === "PARTICIPANT" && !!account.activatedAt &&
     !!facility && facility.status === "ACTIVE" && facility.agency.status === "ACTIVE" &&
@@ -27,8 +32,7 @@ export function createParticipantAuth(store, { clock = () => new Date(), isDemo 
 
   async function signIn({ facility, docNumber, password, ip }) {
     const now = clock();
-    const doc = typeof docNumber === "string" && docNumber.length <= 32 && !/[\x00-\x1f\x7f]/.test(docNumber)
-      ? docNumber.trim() : "";
+    const doc = cleanDocNumber(docNumber);
     const windowStart = new Date(Math.floor(+now / ATTEMPT_WINDOW) * ATTEMPT_WINDOW);
     if (!await store.consumeAttempt(tokenDigest(`network:${ip}`), windowStart, 60)) {
       return { status: "limited" };
@@ -41,17 +45,20 @@ export function createParticipantAuth(store, { clock = () => new Date(), isDemo 
     if (verifications >= 4) return { status: "limited" };
     verifications += 1;
     let account;
+    let passwordHash;
     let verified;
     try {
       account = await store.findAccount(facility.agency.id, doc);
-      verified = await verifyParticipantPassword(password, eligible(account, facility) ? account.passwordHash : null);
+      passwordHash = eligible(account, facility) ? account.passwordHash : null;
+      verified = await verifyParticipantPassword(password, passwordHash);
     } finally {
       verifications -= 1;
     }
     if (!verified) return { status: "invalid" };
     const token = newToken();
     const createdAt = clock();
-    await store.createSession({ tokenHash: tokenDigest(token), accountId: account.id, facilityId: facility.id, createdAt, lastActivityAt: createdAt });
+    const session = { tokenHash: tokenDigest(token), accountId: account.id, facilityId: facility.id, createdAt, lastActivityAt: createdAt };
+    if (!await store.createSession(session, passwordHash)) return { status: "invalid" };
     return { status: "ok", token };
   }
 
