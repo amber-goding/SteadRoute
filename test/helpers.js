@@ -21,7 +21,7 @@ export function captureLogger() {
   return { logger: createLogger({ stdout: sink, stderr: sink }), lines, entries: () => lines.map((line) => JSON.parse(line)) };
 }
 
-export async function startTestServer({ checkDatabase = async () => SKIPPED_DATABASE, extraRoutes, logger, config, catalog, participantAuth, participantEnrollment, professionalAuth, professionalEnrollment, approvedDemoWorkstation = false } = {}) {
+export async function startTestServer({ checkDatabase = async () => SKIPPED_DATABASE, extraRoutes, logger, config, catalog, participantAuth, participantEnrollment, professionalAuth, professionalEnrollment, staffWorkspaces, approvedDemoWorkstation = false } = {}) {
   const app = createApp({
     config: config ?? testConfig(),
     logger: logger ?? createLogger({ silent: true }),
@@ -31,6 +31,7 @@ export async function startTestServer({ checkDatabase = async () => SKIPPED_DATA
     participantEnrollment,
     professionalAuth,
     professionalEnrollment,
+    staffWorkspaces,
     approvedDemoWorkstation,
     extraRoutes,
   });

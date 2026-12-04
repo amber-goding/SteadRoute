@@ -1,0 +1,12 @@
+<h2>Recent access changes</h2>
+<% if (!changes.length) { %><p>No suspensions or restorations have been recorded yet.</p><% } else { %>
+<ul class="staff-list">
+<% for (const change of changes) { %>
+  <li class="staff-row">
+    <strong><%= change.assignment.account.displayName %></strong> · <%= change.action === "SUSPENDED" ? "Suspended" : "Restored" %>
+    by <%= change.actor.displayName %> · <%= formatTime(change.occurredAt) %>
+    <p class="reference">Reason: <%= change.reason %></p>
+  </li>
+<% } %>
+</ul>
+<% } %>

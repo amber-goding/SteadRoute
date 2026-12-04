@@ -1,0 +1,15 @@
+<% if (locals.notice) { %><p class="notice" role="status" tabindex="-1" autofocus><%= notice %></p><% } %>
+<% if (locals.problem) { %>
+<div class="error-summary" role="alert" tabindex="-1" autofocus aria-labelledby="staff-error-title">
+  <h2 class="error-summary__title" id="staff-error-title"><%= problem.kind === "changed" ? "This change was not made" : "There is a problem with this change" %></h2>
+  <% if (problem.kind === "changed") { %>
+    <p><%= problem.message %> The list below shows the current status.</p>
+  <% } else { %>
+    <p>Nothing was changed.</p>
+    <ul class="error-summary__list">
+      <% if (problem.fields.reason) { %><li><a href="#reason-<%= typed.assignmentId %>"><%= problem.fields.reason %></a></li><% } %>
+      <% if (problem.fields.authority) { %><li><a href="#authority-<%= typed.assignmentId %>"><%= problem.fields.authority %></a></li><% } %>
+    </ul>
+  <% } %>
+</div>
+<% } %>

@@ -24,7 +24,7 @@ const demo = await createEnrollmentDemo({
   },
 });
 const app = createApp({ config, logger: createLogger(), checkDatabase: async () => ({ status: "pass" }), catalog: createDemoCatalog(),
-  professionalAuth: demo.professionalAuth, professionalEnrollment: demo.professionalEnrollment, approvedDemoWorkstation: true });
+  professionalAuth: demo.professionalAuth, professionalEnrollment: demo.professionalEnrollment, staffWorkspaces: demo.staffWorkspaces, approvedDemoWorkstation: true });
 const server = createServer(app);
 server.on("error", async (error) => {
   console.error("Could not start the fictional workstation.", error.code);

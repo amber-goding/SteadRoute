@@ -212,6 +212,8 @@ Authorized administrators can configure timeouts for testing and future facility
 
 A facility supervisor can suspend a COIII assignment immediately and explicitly restore it after checking current authority and recording a reason. A designated administrator suspends or restores supervisor assignments and can suspend an entire account for suspected compromise. Assignment suspension preserves unrelated roles; account suspension blocks all access and invalidates sessions.
 
+Record each suspension and restoration in append-only history that survives the restoration: affected assignment, acting account and the role used, reason, time and, for restoration, the explicit authority confirmation. No one may suspend or restore their own assignment, and a change applies only through the facility whose assignment it is. A session that no longer verifies ends and requires a fresh sign-in.
+
 Affected outstanding responsibilities enter shared coverage with supervisor notification. Restoration does not automatically reclaim handed-off tasks. Leave can trigger task handoff without suspension. Reassignment ends the old facility assignment and requires separate authorization for the new one. Preserve historical attribution.
 
 ### Facility transfer

@@ -1,0 +1,12 @@
+<%- include("../partials/top") %>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1><%= heading %></h1>
+  <p>Only facilities where you currently hold this role are listed.</p>
+  <ul class="staff-list">
+    <% for (const facility of facilities) { %>
+    <li class="staff-row"><a class="action-link" href="<%= base %>/<%= facility.id %>"><%= facility.name %></a></li>
+    <% } %>
+  </ul>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

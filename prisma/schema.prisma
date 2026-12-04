@@ -461,6 +461,7 @@ model Account {
   accessAssignments      AccessAssignment[]            @relation("AssignmentAccount")
   grantedAssignments     AccessAssignment[]            @relation("AssignmentGrantedBy")
   suspendedAssignments   AccessAssignment[]            @relation("AssignmentSuspendedBy")
+  assignmentChanges      AccessAssignmentChange[]      @relation("AssignmentChangeActor")
   revokedAssignments     AccessAssignment[]            @relation("AssignmentRevokedBy")
   capabilityUpdates      ParticipantCapability[]       @relation("CapabilityLastChangedBy")
   capabilityChanges      ParticipantCapabilityChange[]
@@ -695,6 +696,7 @@ model AccessAssignment {
   suspendedBy  Account?      @relation("AssignmentSuspendedBy", fields: [suspendedById], references: [id], onDelete: Restrict)
   revokedBy    Account?      @relation("AssignmentRevokedBy", fields: [revokedById], references: [id], onDelete: Restrict)
   participantCodes ParticipantAccessCode[]
+  changes          AccessAssignmentChange[]
 
   @@unique([grantSource], map: "access_assignments_one_setup_command_grant", where: raw("grant_source = 'SETUP_COMMAND'"))
   @@index([accountId, status])
@@ -702,6 +704,35 @@ model AccessAssignment {
   @@index([organizationId, permissionGroup])
   @@index([programId, permissionGroup])
   @@map("access_assignments")
+}
+
+enum AssignmentChangeAction {
+  SUSPENDED
+  RESTORED
+}
+
+/// Append-only history of in-scope assignment suspension and restoration
+/// (PRD section 6). The assignment row holds only the current state; this
+/// keeps who changed it, under which authority, why and when, after a
+/// restoration clears the current suspension fields. No applicant content.
+/// CHECK: the reason is not blank; a restoration records the explicit
+/// authority confirmation. A trigger rejects UPDATE and DELETE.
+model AccessAssignmentChange {
+  id                   String                 @id @default(uuid(7)) @db.Uuid
+  assignmentId         String                 @map("assignment_id") @db.Uuid
+  action               AssignmentChangeAction
+  actorId              String                 @map("actor_id") @db.Uuid
+  /// The role the actor used: SUPERVISOR for a COIII change, ADMINISTRATOR for a supervisor change.
+  actorPermissionGroup PermissionGroup        @map("actor_permission_group")
+  reason               String                 @db.VarChar(500)
+  authorityConfirmed   Boolean                @default(false) @map("authority_confirmed")
+  occurredAt           DateTime               @map("occurred_at") @db.Timestamptz(3)
+
+  assignment AccessAssignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  actor      Account          @relation("AssignmentChangeActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([assignmentId, occurredAt])
+  @@map("access_assignment_changes")
 }
 
 /// PRD table 5. Not provider-visible. Reusable planning fields arrive with

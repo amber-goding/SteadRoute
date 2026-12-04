@@ -1,0 +1,14 @@
+<%- include("../partials/top") %>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1>Facility supervisor access</h1>
+  <p class="lede">Administrator workspace · Signed in as <%= name %></p>
+  <%- include("problem") %>
+  <h2>Supervisors</h2>
+  <% if (!supervisors.length) { %><p>No facility supervisor is assigned yet.</p><% } else { %>
+    <%- include("assignment-rows", { rows: supervisors, showFacility: true }) %>
+  <% } %>
+  <%- include("changes") %>
+  <p class="reference">This workspace shows staff identity and assignment status only. The administrator role does not grant access to applications, drafts, messages, attachments or access logs.</p>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

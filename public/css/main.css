@@ -996,3 +996,53 @@ main {
 .site-footer p:last-child {
   margin-bottom: 0;
 }
+
+/* ---------- Staff workspaces (provisional) ---------- */
+.staff-list {
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.staff-row {
+  margin-bottom: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.staff-row__name {
+  margin-bottom: var(--space-1);
+}
+
+.staff-row__meta {
+  margin-bottom: var(--space-1);
+}
+
+.staff-row .disclosure {
+  margin-top: var(--space-3);
+}
+
+.staff-form {
+  padding: 0 var(--space-3) var(--space-1);
+}
+
+.status {
+  font-weight: 600;
+}
+
+.status--suspended,
+.status--expired {
+  color: var(--color-error);
+}
+
+.field--check .field__error {
+  grid-column: 2;
+}
+
+[role="status"].notice:focus,
+.error-summary:focus {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}

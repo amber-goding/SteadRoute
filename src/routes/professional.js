@@ -30,7 +30,7 @@ export function professionalSessionView(session, token) {
   };
 }
 
-export function professionalRouter(auth, config) {
+export function professionalRouter(auth, config, { workspaces = null } = {}) {
   const router = Router();
   const cookies = professionalCookies(config, auth.workstationOnly, auth.mixedWorkstation);
   const sessionToken = (req) => readCookie(req, cookies.session);
@@ -133,8 +133,14 @@ export function professionalRouter(auth, config) {
       });
     }
     if (auth.workstationOnly) return res.redirect(303, "/staff/queue");
+    // Offer only the workspaces the current assignments authorize. A COIII with a single facility and
+    // nothing else goes straight to that facility's queue.
+    const destinations = workspaces ? await workspaces.destinations(token).catch(() => null) : null;
+    if (destinations && destinations.queues.length === 1 && !destinations.coverage.length && !destinations.supervisorAccess && !destinations.enrollment) {
+      return res.redirect(303, `/staff/queue/${destinations.queues[0].id}`);
+    }
     res.render("professional/workspace", {
-      pageTitle: "Professional workspace", ...professionalSessionView(session, token), isDemo: auth.isDemo,
+      pageTitle: "Professional workspace", ...professionalSessionView(session, token), isDemo: auth.isDemo, destinations,
       roleLabels: [...new Set(session.assignments.map(({ permissionGroup }) => roles[permissionGroup] ?? permissionGroup))],
     });
   });

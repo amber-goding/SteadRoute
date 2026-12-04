@@ -10,6 +10,7 @@ import { createProfessionalDatabaseStore } from "../../src/auth/professional-dat
 import { createDatabaseParticipantStore } from "../../src/auth/database-store.js";
 import { createProfessionalAuth } from "../../src/auth/professional-auth.js";
 import { createProfessionalEnrollment, passwordOnlyDemoAccounts } from "../../src/auth/professional-enrollment.js";
+import { createStaffWorkspaces } from "../../src/staff/workspaces.js";
 import { hashParticipantPassword, validProfessionalPassword } from "../../src/auth/secrets.js";
 import { isCommonPassword } from "../../src/auth/password-policy.js";
 
@@ -64,6 +65,7 @@ export async function createEnrollmentDemo({ adminPassword, operatorPassword, de
     const professionalAuth = createProfessionalAuth(createProfessionalDatabaseStore(async () => db, consumeAttempt),
       { key: randomBytes(32), isDemo: true, passwordOnlyAccount, clock });
     const professionalEnrollment = createProfessionalEnrollment({ db, deliver, choices: grants(), operatorId, consumeAttempt, passwordOnlyAccount, clock });
-    return { db, professionalAuth, professionalEnrollment, close };
+    const staffWorkspaces = createStaffWorkspaces({ db, passwordOnlyAccount, clock });
+    return { db, professionalAuth, professionalEnrollment, staffWorkspaces, close };
   } catch (error) { await close(); throw error; }
 }

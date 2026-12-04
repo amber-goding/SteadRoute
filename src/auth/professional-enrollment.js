@@ -1,5 +1,6 @@
 import { isCommonPassword } from "./password-policy.js";
-import { accountIsActive, PROFESSIONAL_ABSOLUTE_MS, PROFESSIONAL_IDLE_MS } from "./professional-auth.js";
+import { accountIsActive } from "./professional-auth.js";
+import { verifiedActor } from "./professional-actor.js";
 import { createProfessionalDatabaseStore } from "./professional-database.js";
 import { hashParticipantPassword, isToken, newToken, tokenDigest, validProfessionalPassword } from "./secrets.js";
 
@@ -62,12 +63,9 @@ export function createProfessionalEnrollment({ db, choices, deliver, consumeAtte
       !existing._count.accessAssignments && !existing._count.enrollmentSubject;
   }
   async function actorFor(tx, token, now) {
-    requireAccess(isToken(token));
-    const row = await createProfessionalDatabaseStore(async () => tx).findSession(tokenDigest(token), now);
-    requireAccess(row && accountIsActive(row.account, now) && row.account.isFictional &&
-      row.revision === row.account.credential.revision && (row.workstationOnly ? passwordOnlyAccount(row.account) : row.account.credential.confirmedAt) &&
-      +row.lastActivityAt + PROFESSIONAL_IDLE_MS > +now && +row.createdAt + PROFESSIONAL_ABSOLUTE_MS > +now);
-    return row.account;
+    const actor = await verifiedActor(tx, token, now, passwordOnlyAccount);
+    requireAccess(actor);
+    return actor;
   }
   function canRecover(actor, subject) {
     if (!subject?.assignments.length || actor.id === subject.id) return false;

@@ -1,0 +1,19 @@
+<%- include("../partials/top") %>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1>Facility coverage and authorizations</h1>
+  <p class="lede"><strong><%= facility.name %></strong> · Supervisor workspace · Signed in as <%= name %></p>
+  <%- include("problem") %>
+  <h2>COIII access</h2>
+  <% if (!coiiis.length) { %><p>No COIII is assigned to this facility yet.</p><% } else { %>
+    <%- include("assignment-rows", { rows: coiiis }) %>
+  <% } %>
+  <% if (locals.professionalEnrollment) { %><p><a class="action-link" href="/professional/access/manage">Invite a COIII and review enrollment</a></p><% } %>
+  <h2>Facility supervisors</h2>
+  <p>A designated administrator manages supervisor access.</p>
+  <%- include("assignment-rows", { rows: supervisors }) %>
+  <%- include("changes") %>
+  <h2>Escalations and oversight</h2>
+  <p>Facility transfers, task coverage and handoff are not built yet. Supervisor status does not grant access to applications, drafts, messages or attachments, and access-log inspection needs a separate oversight permission.</p>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

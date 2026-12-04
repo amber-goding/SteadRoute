@@ -9,6 +9,7 @@ import { participantRouter } from "./routes/participant.js";
 import { demoStaffRouter } from "./routes/demo-staff.js";
 import { professionalRouter } from "./routes/professional.js";
 import { professionalEnrollmentRouter } from "./routes/professional-enrollment.js";
+import { staffRouter } from "./routes/staff.js";
 import { isLocalBrowser } from "./auth/browser-tokens.js";
 import { closedAreasRouter } from "./routes/closed-areas.js";
 import { notFoundHandler, errorHandler } from "./middleware/errors.js";
@@ -19,7 +20,7 @@ import * as fmt from "./catalog/format.js";
 // in-process. `catalog` supplies published listings (demo fixtures or the
 // database). `extraRoutes` exists for tests that need a controlled failure
 // route mounted before the 404 and error handlers; production never passes it.
-export function createApp({ config, logger, checkDatabase, catalog, placeIndex = createPlaceIndex(), participantAuth, participantEnrollment, professionalAuth, professionalEnrollment, approvedDemoWorkstation = false, extraRoutes } = {}) {
+export function createApp({ config, logger, checkDatabase, catalog, placeIndex = createPlaceIndex(), participantAuth, participantEnrollment, professionalAuth, professionalEnrollment, staffWorkspaces, approvedDemoWorkstation = false, extraRoutes } = {}) {
   if (!config || !logger || !checkDatabase || !catalog || typeof catalog.now !== "function" || typeof catalog.getProfile !== "function") {
     throw new Error("createApp requires config, logger, checkDatabase and a catalog with a clock (catalog.now) and profile lookup (catalog.getProfile).");
   }
@@ -53,8 +54,11 @@ export function createApp({ config, logger, checkDatabase, catalog, placeIndex =
   app.use(healthRouter({ checkDatabase }));
   if (participantAuth) app.use("/participant", participantRouter(participantAuth, config, participantEnrollment));
   if (professionalAuth && (!professionalAuth.isDemo || (!config.isProduction && config.catalogSource === "demo"))) {
+    // Fictional enrollment demo: enrollment, recovery and the facility workspaces share one workstation
+    // gate and one session. Production and database mode never reach this branch.
+    const demoWorkspaces = !!staffWorkspaces && professionalAuth.isDemo && !config.isProduction && config.catalogSource === "demo";
     if (professionalAuth.mixedWorkstation) {
-      app.use("/professional", (req, res, next) => {
+      app.use(["/professional", "/staff"], (req, res, next) => {
         res.set("Cache-Control", "no-store");
         if (approvedDemoWorkstation && isLocalBrowser(req)) return next();
         return res.status(403).render("errors/doc-workstation", { pageTitle: "DOC workstation required" });
@@ -63,6 +67,7 @@ export function createApp({ config, logger, checkDatabase, catalog, placeIndex =
         app.locals.professionalEnrollment = true;
         app.use("/professional/access", professionalEnrollmentRouter(professionalEnrollment, professionalAuth, config));
       }
+      if (demoWorkspaces) app.use("/staff", staffRouter(professionalAuth, staffWorkspaces, config));
     }
     if (professionalAuth.workstationOnly) {
       app.use(["/staff", "/demo-staff", "/professional"], (req, res, next) => {
@@ -74,7 +79,7 @@ export function createApp({ config, logger, checkDatabase, catalog, placeIndex =
         app.use(demoStaffRouter(professionalAuth, config, participantAuth, participantEnrollment));
       }
     }
-    app.use("/professional", professionalRouter(professionalAuth, config));
+    app.use("/professional", professionalRouter(professionalAuth, config, { workspaces: professionalAuth.mixedWorkstation && demoWorkspaces ? staffWorkspaces : null }));
   }
   app.use(closedAreasRouter());
   if (extraRoutes) extraRoutes(app);

@@ -2,13 +2,14 @@ import express, { Router } from "express";
 import { actionToken, readCookie } from "../auth/browser-tokens.js";
 import { DEMO_ENROLLMENT_STAFF_ID, DEMO_FACILITIES } from "../auth/demo-store.js";
 import { sameSecret } from "../auth/secrets.js";
+import { queueExamples as examples } from "../staff/queue-examples.js";
 import { professionalCookies, professionalSessionView } from "./professional.js";
 
 const form = express.urlencoded({ extended: false, limit: "2kb", parameterLimit: 4 });
 // Read-only examples for the capstone. No application or review is created.
 const queueExamples = [
-  { facilityId: DEMO_FACILITIES[0].id, title: "Application review", reference: "Saguaro example 01" },
-  { facilityId: DEMO_FACILITIES[1].id, title: "Transportation follow-up", reference: "Juniper example 01" },
+  { facilityId: DEMO_FACILITIES[0].id, ...examples.saguaro },
+  { facilityId: DEMO_FACILITIES[1].id, ...examples.juniper },
 ];
 
 export function demoStaffRouter(auth, config, participantAuth, enrollment) {

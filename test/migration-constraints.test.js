@@ -60,6 +60,10 @@ const wait = (vals, waitId = id("da1")) =>
   `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_wait_periods (id, listing_version_id, activity, state, days, note, updated_at) VALUES ('${waitId}', '${factVersion}', ${vals}, now())`;
 const profile = `INSERT INTO participant_profiles (id, account_id, current_facility_id, updated_at) VALUES ('${id("d1")}', '${P1}', '${F1}', now())`;
 const capability = (cols, vals) => `${profile}; INSERT INTO participant_capabilities (id, participant_profile_id, facility_id, updated_at, ${cols}) VALUES ('${id("d2")}', '${id("d1")}', '${F1}', now(), ${vals})`;
+// A recorded suspension or restoration of the issuer's facility COIII assignment.
+const change = (action, actorGroup, reason, confirmed) =>
+  `${createIssuer}; INSERT INTO access_assignment_changes (id, assignment_id, action, actor_id, actor_permission_group, reason, authority_confirmed, occurred_at)
+    VALUES ('${id("ac1")}','${issuer}','${action}','${S2}','${actorGroup}','${reason}',${confirmed},now())`;
 const validPasswordHash = `scrypt-v1$${"a".repeat(32)}$${"b".repeat(64)}`;
 const credential = (account = P1, category = "PARTICIPANT", hash = validPasswordHash) =>
   `INSERT INTO participant_credentials (account_id, account_category, password_hash) VALUES ('${account}','${category}','${hash}')`;
@@ -347,6 +351,17 @@ const GROUPS = {
     ["the same option twice for one version", `${aid("'PAYMENT_ARRANGEMENT','NOT_AVAILABLE',NULL,NULL")}; ${aid("'PAYMENT_ARRANGEMENT','UNKNOWN',NULL,NULL", id("d12"))}`, "listing_aid_facts_listing_version_id_topic_key"],
     ["a financial assistance fact for a missing listing version", `INSERT INTO listing_aid_facts (id, listing_version_id, topic, state, updated_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'HOUSING_COST_GRANT', 'UNKNOWN', now())`, "listing_aid_facts_listing_version_id_fkey"],
   ],
+  access_assignment_changes: [
+    ["a recorded suspension", change("SUSPENDED", "SUPERVISOR", "Fictional: leave pending review.", false), null],
+    ["a restoration that records the authority confirmation", change("RESTORED", "SUPERVISOR", "Fictional: authority checked.", true), null],
+    ["an administrator change", change("SUSPENDED", "ADMINISTRATOR", "Fictional: supervisor on leave.", false), null],
+    ["a blank reason", change("SUSPENDED", "SUPERVISOR", "   ", false), "access_assignment_changes_reason_check"],
+    ["a restoration without the authority confirmation", change("RESTORED", "SUPERVISOR", "Fictional: authority checked.", false), "access_assignment_changes_restore_confirmation_check"],
+    ["an actor role that cannot change assignments", change("SUSPENDED", "COIII", "Fictional: not allowed.", false), "access_assignment_changes_actor_role_check"],
+    ["editing a recorded change", `${change("SUSPENDED", "SUPERVISOR", "Fictional: leave pending review.", false)}; UPDATE access_assignment_changes SET reason = 'edited'`, "error without constraint: access_assignment_changes is append-only"],
+    ["deleting a recorded change", `${change("SUSPENDED", "SUPERVISOR", "Fictional: leave pending review.", false)}; DELETE FROM access_assignment_changes`, "error without constraint: access_assignment_changes is append-only"],
+    ["a change for a missing assignment", `INSERT INTO access_assignment_changes (id, assignment_id, action, actor_id, actor_permission_group, reason, occurred_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'SUSPENDED', '${S2}', 'SUPERVISOR', 'Fictional.', now())`, "access_assignment_changes_assignment_id_fkey"],
+  ],
 };
 
 describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
@@ -382,7 +397,7 @@ describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
     const tables = (await db.query("select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")).rows[0].n;
     const checks = (await db.query("select count(*)::int as n from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace")).rows[0].n;
     t.diagnostic(`engine: PGlite 0.4.3 (${version}, WebAssembly, in-process); ${tables} tables; ${checks} CHECK constraints`);
-    assert.equal(tables, 30);
+    assert.equal(tables, 31);
     assert.ok(checks >= 30);
   });
 

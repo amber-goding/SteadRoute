@@ -3,7 +3,16 @@
   <h1>Professional workspace</h1>
   <p>Signed in as <strong><%= displayName %></strong>.</p>
   <p>Current roles: <%= roleLabels.join(", ") %></p>
-  <% if (locals.professionalEnrollment) { %><p><a href="/professional/access/manage">Manage enrollment and recovery</a></p><% } %>
+  <% if (locals.destinations) { %>
+    <h2>Your workspaces</h2>
+    <ul class="staff-list">
+      <% for (const facility of destinations.queues) { %><li class="staff-row"><a class="action-link" href="/staff/queue/<%= facility.id %>">Facility work queue · <%= facility.name %></a></li><% } %>
+      <% for (const facility of destinations.coverage) { %><li class="staff-row"><a class="action-link" href="/staff/coverage/<%= facility.id %>">Facility coverage and authorizations · <%= facility.name %></a></li><% } %>
+      <% if (destinations.supervisorAccess) { %><li class="staff-row"><a class="action-link" href="/staff/supervisors">Facility supervisor access</a></li><% } %>
+      <% if (destinations.enrollment && locals.professionalEnrollment) { %><li class="staff-row"><a class="action-link" href="/professional/access/manage">Manage enrollment and recovery</a></li><% } %>
+    </ul>
+    <% if (!destinations.queues.length && !destinations.coverage.length && !destinations.supervisorAccess && !destinations.enrollment) { %><p>Your current roles have no workspace in this build yet.</p><% } %>
+  <% } else if (locals.professionalEnrollment) { %><p><a href="/professional/access/manage">Manage enrollment and recovery</a></p><% } %>
   <p>Your session ends after 15 minutes of inactivity or eight hours total.</p>
   <%- include("session-controls") %>
 </section>
