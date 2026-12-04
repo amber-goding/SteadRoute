@@ -1,5 +1,5 @@
 <%- include("../partials/top") %>
-<section class="measure">
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
   <h1>Fictional participant access console</h1>
   <p><strong><%= facility.name %></strong> · Fictional COIII</p>
   <% if (error) { %><p class="error-summary" role="alert" tabindex="-1" autofocus><%= error %></p><% } %>
@@ -30,9 +30,6 @@
     <p>Issuing a new code cancels the previous one. The participant chooses their password privately.</p>
     <button class="button button--primary" type="submit">Issue code</button>
   </form>
-  <form method="post" action="/demo-staff/sign-out">
-    <input type="hidden" name="csrf" value="<%= signOutToken %>">
-    <button class="button button--secondary" type="submit">Sign out of demo staff</button>
-  </form>
+  <%- include("../professional/session-controls") %>
 </section>
 <%- include("../partials/bottom") %>

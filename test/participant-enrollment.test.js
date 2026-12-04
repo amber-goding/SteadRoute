@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { it } from "node:test";
-import { createDemoEnrollmentStaff } from "../src/auth/demo-enrollment-staff.js";
 import { createDemoParticipantStore, DEMO_ACTIVATION_DOC_NUMBER, DEMO_DOC_NUMBER, DEMO_ENROLLMENT_STAFF_ID, DEMO_FACILITIES } from "../src/auth/demo-store.js";
 import { createParticipantAuth } from "../src/auth/participant-auth.js";
 import { CODE_LIFETIMES, createParticipantEnrollment } from "../src/auth/participant-enrollment.js";
 import { participantPasswordProblem } from "../src/auth/password-policy.js";
 import { captureLogger, rawGet, startTestServer, testConfig } from "./helpers.js";
+import { demoProfessionalFixture, DEMO_PROFESSIONAL_EMAIL } from "./professional-fixtures.js";
 
 const passphrase = () => `fictional river ${randomBytes(14).toString("hex")}`;
 const readCsrf = (html) => html.match(/name="csrf" value="([a-f0-9]{64})"/)?.[1];
@@ -105,9 +105,9 @@ it("blocks common and compromised passwords locally without consuming the code",
 it("runs the normal HTTP staff and participant flows without exposing credentials in URLs or logs", async () => {
   const f = await demo();
   const staffPassword = passphrase();
-  const staff = await createDemoEnrollmentStaff(f.store, staffPassword, { clock: () => +f.clock() });
+  const { auth: professionalAuth } = await demoProfessionalFixture(f.store.consumeAttempt, staffPassword, f.clock, { workstationOnly: true });
   const logs = captureLogger();
-  const server = await startTestServer({ participantAuth: f.auth, participantEnrollment: f.enrollment, demoEnrollmentStaff: staff, logger: logs.logger });
+  const server = await startTestServer({ participantAuth: f.auth, participantEnrollment: f.enrollment, professionalAuth, logger: logs.logger, approvedDemoWorkstation: true });
   const get = (path, headers) => fetch(server.baseUrl + path, { headers });
   const post = (path, fields, cookie, headers) => fetch(server.baseUrl + path, {
     method: "POST", headers: { ...headers, ...(cookie && { Cookie: cookie }) }, body: new URLSearchParams(fields), redirect: "manual",
@@ -126,11 +126,13 @@ it("runs the normal HTTP staff and participant flows without exposing credential
   try {
     assert.equal((await post("/demo-staff/access-codes", { purpose: "ACTIVATION" }, null, { "x-role": "COIII" })).status, 403);
     assert.equal((await rawGet(server.port, "/demo-staff", { Host: "nonlocal.example" })).status, 403);
-    const staffForm = await readForm("/demo-staff", "steadroute-demo-staff-form");
-    assert.equal((await post("/demo-staff/sign-in", { csrf: staffForm.csrf, password: f.newPassword }, staffForm.cookie)).status, 401);
-    const staffLogin = await post("/demo-staff/sign-in", { csrf: staffForm.csrf, password: staffPassword }, staffForm.cookie);
+    const staffForm = await readForm("/professional/sign-in", "demo-doc-steadroute-professional-login");
+    const fields = { csrf: staffForm.csrf, email: DEMO_PROFESSIONAL_EMAIL, password: staffPassword };
+    assert.equal((await post("/professional/sign-in", { ...fields, password: f.newPassword }, staffForm.cookie)).status, 401);
+    const staffLogin = await post("/professional/sign-in", fields, staffForm.cookie);
     assert.equal(staffLogin.status, 303);
-    const staffCookie = readCookie(staffLogin, "steadroute-demo-staff");
+    assert.equal(staffLogin.headers.get("location"), "/staff/queue");
+    const staffCookie = readCookie(staffLogin, "demo-doc-steadroute-professional");
     assert.ok(staffCookie);
     const console = await get("/demo-staff", { Cookie: staffCookie });
     const csrf = readCsrf(await console.text());
@@ -149,12 +151,12 @@ it("runs the normal HTTP staff and participant flows without exposing credential
     const activation = await getCode("ACTIVATION");
     const path = publicPath("activate");
     const form = await readForm(path, "steadroute-participant-login");
-    const fields = { csrf: form.csrf, docNumber: DEMO_ACTIVATION_DOC_NUMBER, code: activation, password: f.newPassword, confirmation: f.newPassword };
-    assert.equal((await post(path, fields)).status, 403);
-    const accepted = await post(path, fields, form.cookie);
+    const enrollmentFields = { csrf: form.csrf, docNumber: DEMO_ACTIVATION_DOC_NUMBER, code: activation, password: f.newPassword, confirmation: f.newPassword };
+    assert.equal((await post(path, enrollmentFields)).status, 403);
+    const accepted = await post(path, enrollmentFields, form.cookie);
     assert.equal(accepted.status, 200);
     assert.match(await accepted.text(), /Participant account activated/);
-    assert.equal((await post(path, fields, form.cookie)).status, 400);
+    assert.equal((await post(path, enrollmentFields, form.cookie)).status, 400);
     const sessions = await Promise.all([logIn(f.newPassword), logIn(f.newPassword)]);
     for (const session of sessions) assert.equal(session.status, 303);
     const cookies = sessions.map((response) => readCookie(response, "steadroute-participant"));
@@ -162,7 +164,7 @@ it("runs the normal HTTP staff and participant flows without exposing credential
     const reset = await getCode("RESET");
     const resetPath = publicPath("reset");
     const resetForm = await readForm(resetPath, "steadroute-participant-login");
-    const resetFields = { ...fields, csrf: resetForm.csrf, code: reset, password: replacementPassword, confirmation: replacementPassword };
+    const resetFields = { ...enrollmentFields, csrf: resetForm.csrf, code: reset, password: replacementPassword, confirmation: replacementPassword };
     assert.equal((await post(path, resetFields, resetForm.cookie)).status, 403);
     for (const cookie of cookies) assert.equal((await get("/participant", { Cookie: cookie })).status, 200);
     const resetResult = await post(resetPath, resetFields, resetForm.cookie);

@@ -190,6 +190,8 @@ Account creation, email verification, and accepting an invitation do not themsel
 
 Every professional account requires a 12-to-64-character password plus an authenticator-app code. Allow spaces and passphrases, block common passwords, and avoid mandatory character combinations or routine rotation. Confirm authenticator setup before operational access. Protect secrets server-side and limit invalid attempts. Participant passwords remain 8 to 64 characters.
 
+Approved capstone exception (December 4, 2026): the fictional DOC COIII uses an individual password at the simulated approved facility workstation, including after session expiry. Every protected request requires that workstation entry and current facility authority. The exception is confined to the local fictional demo. All other professional accounts and all database-backed sign-ins follow the professional MFA rules.
+
 Provide single-use recovery codes during setup. A code replaces the authenticator factor for one sign-in, not the password. Store protected representations, and invalidate old codes when replacements are generated. Do not log readable codes, passwords, or authenticator secrets.
 
 Email password-reset links expire after 15 minutes, are single-use, and are replaced by newer links. A successful password reset ends existing sessions. Requests return the same response for existing and nonexistent addresses, with attempt limits. A password reset cannot remove the authenticator requirement.
@@ -577,6 +579,8 @@ Acceptance: Only one concurrent claim succeeds. Takeover records a reason and no
 As an authorized professional, I want protected access and recoverable credentials.
 
 Acceptance: Require password and authenticator before operational use. Recovery codes are single-use; password resets do not remove the second factor. Expiration, suspension, and revocation are enforced during active sessions.
+
+For the fictional DOC exception in §5, demonstrate password sign-in and a facility-scoped queue. Deny the outside connection even with the same active session. Deny another facility’s queue and enforce the professional session limits.
 
 ### AC10 Provider verification
 

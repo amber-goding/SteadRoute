@@ -28,11 +28,16 @@ function blocked(value) {
   return false;
 }
 
+export function isCommonPassword(password) {
+  const candidate = normalize(password);
+  return !candidate || /^(?:password|steadroute)\d{0,4}$/.test(candidate) || blocked(candidate);
+}
+
 export function participantPasswordProblem(password, confirmation, docNumber) {
   if (!validParticipantPassword(password)) return "Use a password with 8 to 64 characters. Spaces are allowed.";
   if (password !== confirmation) return "Enter the same password in both fields.";
   const candidate = normalize(password);
-  if (!candidate || candidate === "steadroute" || candidate === normalize(docNumber) || blocked(candidate)) {
+  if (candidate === normalize(docNumber) || isCommonPassword(password)) {
     return "Choose a less common password. A passphrase of several words is one option.";
   }
   return null;

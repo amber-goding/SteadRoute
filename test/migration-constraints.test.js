@@ -63,6 +63,11 @@ const capability = (cols, vals) => `${profile}; INSERT INTO participant_capabili
 const validPasswordHash = `scrypt-v1$${"a".repeat(32)}$${"b".repeat(64)}`;
 const credential = (account = P1, category = "PARTICIPANT", hash = validPasswordHash) =>
   `INSERT INTO participant_credentials (account_id, account_category, password_hash) VALUES ('${account}','${category}','${hash}')`;
+const professionalCredential = (account = S1, category = "PROFESSIONAL") =>
+  `INSERT INTO professional_credentials (account_id, account_category, password_hash) VALUES ('${account}','${category}','${validPasswordHash}')`;
+const professionalChallenge = (attempts, duration = "5 minutes") =>
+  `INSERT INTO professional_challenges (token_hash, account_id, revision, created_at, expires_at, attempts)
+    VALUES ('${"f".repeat(64)}','${S1}',1,now(),now() + interval '${duration}',${attempts})`;
 const storedSession = (hash = "c".repeat(64), lastActivity = "now()") =>
   `INSERT INTO participant_sessions (token_hash, account_id, facility_id, created_at, last_activity_at) VALUES ('${hash}','${P1}','${F1}',now(),${lastActivity})`;
 const issuer = id("a51");
@@ -105,6 +110,13 @@ const GROUPS = {
     ["two open codes for one account", `${createIssuer}; ${accessCode("ACTIVATION", "24 hours")}; ${accessCode("ACTIVATION", "24 hours", "e".repeat(64))}`, "participant_access_codes_one_open"],
     ["replacing a closed code", `${createIssuer}; ${accessCode("ACTIVATION", "24 hours")}; UPDATE participant_access_codes
       SET ended_at = now(), end_reason = 'REPLACED'; ${accessCode("ACTIVATION", "24 hours", "e".repeat(64))}`, null],
+  ],
+  "professional MFA storage": [
+    ["a professional password before authenticator confirmation", professionalCredential(), null],
+    ["a professional credential for a participant account", professionalCredential(P1), "professional_credentials_account_id_account_category_fkey"],
+    ["confirmation time without an encrypted key and accepted step", `${professionalCredential()}; UPDATE professional_credentials SET confirmed_at = now()`, "professional_credentials_authenticator_check"],
+    ["a professional login challenge with more than five attempts", `${professionalCredential()}; ${professionalChallenge(6)}`, "professional_challenges_attempts_check"],
+    ["a professional login challenge lasting longer than five minutes", `${professionalCredential()}; ${professionalChallenge(0, "6 minutes")}`, "professional_challenges_lifetime_check"],
   ],
   "role and scope": [
     ["role for a participant account", assign("account_id, permission_group, scope_type, facility_id", `'${P1}','COIII','FACILITY','${F1}'`), "access_assignments_account_id_account_category_fkey"],
@@ -370,7 +382,7 @@ describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
     const tables = (await db.query("select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")).rows[0].n;
     const checks = (await db.query("select count(*)::int as n from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace")).rows[0].n;
     t.diagnostic(`engine: PGlite 0.4.3 (${version}, WebAssembly, in-process); ${tables} tables; ${checks} CHECK constraints`);
-    assert.equal(tables, 25);
+    assert.equal(tables, 29);
     assert.ok(checks >= 30);
   });
 

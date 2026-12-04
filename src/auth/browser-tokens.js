@@ -8,3 +8,8 @@ export function readCookie(req, name) {
 }
 
 export const actionToken = (action, token) => tokenDigest(`${action}:${token}`);
+
+export function isLocalBrowser(req) {
+  return ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress) &&
+    ["127.0.0.1", "localhost", "::1", "[::1]"].includes(req.hostname);
+}

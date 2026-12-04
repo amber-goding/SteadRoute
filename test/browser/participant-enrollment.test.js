@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { it } from "node:test";
 import { chromium } from "playwright-core";
-import { createDemoEnrollmentStaff } from "../../src/auth/demo-enrollment-staff.js";
 import { createDemoParticipantStore, DEMO_ACTIVATION_DOC_NUMBER, DEMO_FACILITIES } from "../../src/auth/demo-store.js";
 import { createParticipantAuth } from "../../src/auth/participant-auth.js";
 import { createParticipantEnrollment } from "../../src/auth/participant-enrollment.js";
 import { startTestServer } from "../helpers.js";
+import { demoProfessionalFixture, DEMO_PROFESSIONAL_EMAIL } from "../professional-fixtures.js";
 
 const phrase = () => `demo river ${randomBytes(14).toString("hex")}`;
 
@@ -14,11 +14,14 @@ for (const [width, javaScriptEnabled] of [[320, false], [1280, true]]) {
   it(`browser: fictional activation and reset at ${width}px with JavaScript ${javaScriptEnabled ? "on" : "off"}`, async () => {
     const store = await createDemoParticipantStore();
     const staffPassword = phrase();
-    const server = await startTestServer({
+    const { auth: professionalAuth } = await demoProfessionalFixture(store.consumeAttempt, staffPassword, undefined, { workstationOnly: true });
+    const services = {
       participantAuth: createParticipantAuth(store, { isDemo: true }),
       participantEnrollment: createParticipantEnrollment(store),
-      demoEnrollmentStaff: await createDemoEnrollmentStaff(store, staffPassword),
-    });
+      professionalAuth,
+    };
+    const server = await startTestServer({ ...services, approvedDemoWorkstation: true });
+    const outside = await startTestServer(services);
     let browser;
     try {
       browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" });
@@ -27,12 +30,22 @@ for (const [width, javaScriptEnabled] of [[320, false], [1280, true]]) {
       const participant = await (await browser.newContext(options)).newPage();
       await staff.goto(server.baseUrl + "/demo-staff");
       const active = (page) => page.evaluate(() => document.activeElement.id);
-      for (let index = 0; index < 7 && (await active(staff)) !== "staff-passphrase"; index += 1) {
+      for (let index = 0; index < 7 && (await active(staff)) !== "professional-email"; index += 1) {
         await staff.keyboard.press("Tab");
       }
-      assert.equal(await active(staff), "staff-passphrase");
+      assert.equal(await active(staff), "professional-email");
+      await staff.keyboard.insertText(DEMO_PROFESSIONAL_EMAIL);
+      await staff.keyboard.press("Tab");
       await staff.keyboard.insertText(staffPassword);
       await staff.keyboard.press("Enter");
+      await staff.getByRole("heading", { name: "COIII queue" }).waitFor();
+      assert.match(await staff.locator("main").innerText(), /Saguaro Demo Facility/);
+      const blocked = await staff.goto(outside.baseUrl + "/staff/queue");
+      assert.equal(blocked.status(), 403);
+      await staff.getByRole("heading", { name: "DOC workstation required" }).waitFor();
+      assert.doesNotMatch(await staff.locator("main").innerText(), /Saguaro|work items/i);
+      await staff.goto(server.baseUrl + "/staff/queue");
+      await staff.getByRole("link", { name: "Open fictional participant access console" }).click();
       await staff.getByRole("heading", { name: "Fictional participant access console" }).waitFor();
       const assertFits = async (page) => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
 
@@ -91,6 +104,7 @@ for (const [width, javaScriptEnabled] of [[320, false], [1280, true]]) {
     } finally {
       await browser?.close();
       await server.close();
+      await outside.close();
     }
   });
 }

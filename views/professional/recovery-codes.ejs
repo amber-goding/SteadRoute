@@ -1,0 +1,11 @@
+<%- include("../partials/top") %>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1>Save your recovery codes</h1>
+  <p>Keep these codes somewhere private. They are shown once. Each code can replace the authenticator code for one sign-in after you enter your password.</p>
+  <ul id="professional-recovery-codes">
+    <% for (const code of codes) { %><li><code><%= code %></code></li><% } %>
+  </ul>
+  <p role="status" data-session-warning data-warning-message="Your session is about to end. Save your recovery codes now."></p>
+  <a class="button button--primary" href="/professional">Open professional workspace</a>
+</section>
+<%- include("../partials/bottom") %>

@@ -21,7 +21,9 @@ One Node.js/Express application with EJS pages, plain CSS, a little progressive-
 - **Financial assistance filters**: a housing-cost grant or assistance, a payment arrangement, and insurance for named services (counseling, substance use treatment, medical care), each a yes/no choice that must match a confirmed typed fact (`listing_aid_facts`). The options are independent: a payment arrangement is not a grant, and insurance for counseling is not help with housing costs. Each confirmed option shows what the reviewed listing documents, and its conditions, beside it; an option documented in the reviewed listing never guarantees that a person would receive funding or coverage, and it never changes the listed housing cost or whether a weekly budget matches (a program over budget stays out of strict results however much aid is documented). A confirmed "no" always excludes; unknown or conditional facts appear only if the person ticks **Also show programs whose financial assistance details are not confirmed**, and are marked with the options that are unconfirmed. Choices stay in the POST body for one search and are never stored, logged or sent to a program.
 - **No criteria in URLs.** Search, Apply filters, Cancel changes, the broadening choices, View program and Back to results all submit POST forms, so a destination, budget or sort never appears in the address bar or browser history. Everything works with the keyboard and without JavaScript. `GET /search` browses all of Arizona and ignores query parameters. The trade-off: results and profiles opened from results cannot be bookmarked, and reloading them asks to resend the form.
 - **Participant access** (`/participant`): facility-specific links determine the issuing agency. Sign-in uses the DOC number and password. Sessions end after 5 minutes of inactivity or 2 hours total. The workspace warns one minute before expiry with JavaScript enabled. **Continue session** extends idle time within the two-hour limit. **Sign out** ends the session on the server.
-- `/health`, deliberate 404/403/500 pages, validated configuration, Prisma migrations and a repeatable fictional seed. Staff, provider, reviewer and administrator workspaces remain closed.
+- **Professional access** (`/professional/sign-in`): uses a verified organizational email, password, and an authenticator code or an unused recovery code. Sessions end after 15 minutes of inactivity or 8 hours total. Current role assignments are checked on each protected request.
+- The fictional DOC workstation has a read-only facility queue and participant activation/reset console. Operational staff task processing, provider, reviewer and administrator workspaces remain closed.
+- `/health`, deliberate 404/403/500 pages, validated configuration, Prisma migrations and a repeatable fictional seed.
 
 Search reads from a catalog source chosen by `CATALOG_SOURCE`: `demo` (the fictional seed fixtures served from memory, so `npm run dev` works without a database; the default outside production and refused in production) or `database` (published listings through Prisma; required in production). The demo source checks freshness as of a fixed, labeled simulated date (Nov 24, 2026), so the fictional demonstration shows the same results whenever it runs; the database source uses the real clock. City and ZIP locations come from a small, labeled set of approximate **demonstration** reference points (`src/catalog/reference-points.js`), not an official dataset.
 
@@ -37,14 +39,27 @@ Run `npm run dev`, open `http://127.0.0.1:3000`, enter `86442`, keep **Within 10
 
 The demo store keeps its password hashes and sessions in memory. In database mode, credentials and sessions use the participant access migrations. The normal database seed does not grant sign-in access.
 
+### Try fictional DOC workstation sign-in
+
+1. Use the local demo catalog. Set `DEMO_ENROLLMENT_STAFF_PASSWORD` in your untracked `.env` to a separate demo passphrase of 12 to 64 characters, or reuse your existing local staff passphrase. Restart `npm run dev`.
+2. Open [the fictional DOC workstation](http://127.0.0.1:3001/professional/sign-in). Enter **coiii@saguaro.example** and your local staff passphrase. The **COIII queue** shows the Saguaro facility and one labeled read-only example.
+3. While still signed in, open [the outside connection](http://127.0.0.1:3000/staff/queue) in the **same browser**, keeping the host exactly `127.0.0.1`. Expect **DOC workstation required**. Both ports receive the same session cookie. Only the workstation connection can open the queue.
+4. Return to [the workstation queue](http://127.0.0.1:3001/staff/queue) and select **Sign out**. Reopening the workstation queue now requires sign-in.
+
+These two local listeners simulate the approved workstation and an outside connection on one computer. The server selects the context independently of browser input. Any local user of the presentation computer can reach the simulated workstation entry. Real device and onsite-network verification require agency-controlled infrastructure and DOC approval. The workstation URL is printed at startup. `DEMO_WORKSTATION_PORT` defaults to 3001 and can be set to a different available port. The regular app uses `PORT`, normally 3000.
+
+Demo professional credentials and sessions live in memory. Restarting clears the sessions. All database-backed professional accounts require MFA.
+
+Database mode uses a stable `PROFESSIONAL_MFA_KEY` kept outside the database and source control. The seed grants no professional sign-in credentials. Professional invitations, email resets, independently verified account recovery, and configurable timeouts are later work.
+
 ### Try fictional staff-assisted activation and reset
 
-1. Set `DEMO_ENROLLMENT_STAFF_PASSWORD` in your local `.env` to a separate demo-only passphrase of 12 to 64 characters. Keep the demo catalog and the default local host, then restart `npm run dev`.
-2. Open the [fictional staff console](http://127.0.0.1:3000/demo-staff) and use that passphrase. Enter Saguaro participant DOC number **0010B**, choose **Activate account**, confirm fictional identity verification, and select **Issue code**.
+1. Sign in at the fictional DOC workstation as described above.
+2. From the COIII queue, choose **Open fictional participant access console**. Enter Saguaro participant DOC number **0010B**, choose **Activate account**, confirm fictional identity verification, and select **Issue code**.
 3. Open [Participant access](http://127.0.0.1:3000/participant) in a separate browser window, choose **Saguaro Demo Facility sign-in**, then **Activate with a staff code**. Enter **0010B**, the code, and a passphrase of your own choosing. Sign in with it.
 4. In the staff console, issue a **Reset password** code for **0010B** after confirming identity again. In the participant window use **Reset with a staff code** and choose a new password. The previous session and password stop working. Sign in with the new password.
 
-Activation codes last 24 hours and reset codes last 15 minutes. A replacement cancels the previous code, and five incorrect attempts close that code. The fictional staff console runs on loopback only. Real staff sign-in and MFA are a separate milestone slice. Restarting the demo resets the fictional account and code state.
+Activation codes last 24 hours and reset codes last 15 minutes. A replacement cancels the previous code, and five incorrect attempts close that code. The fictional staff console requires the signed-in COIII’s current facility assignment and the approved demo workstation connection. Restarting the demo resets the fictional account and code state.
 
 Password selection uses an offline list of common and breached passwords. The bundled file stores sorted 16-byte SHA-256 prefixes of 9,916 unique entries from [SecLists at `081acf4`](https://github.com/danielmiessler/SecLists/blob/081acf4308a0822a92d90fbb044f8393985f00ee/Passwords/Common-Credentials/xato-net-10-million-passwords-10000.txt), normalized with NFKC, trimming and lowercasing. The scope is this snapshot, with no lookup against an external service. The license is in `src/auth/common-passwords.LICENSE.txt`.
 
@@ -102,6 +117,7 @@ Search criteria travel only in POST bodies, which are never logged; server logs 
 | express | 5.3.0 | Approved web framework; current 5.x release with October 2026 security fixes. |
 | ejs | 7.0.2 | Approved templating; same long-time maintainer; includes the v6 prototype-pollution mitigation. |
 | helmet | 8.3.0 | Maintained security headers. The Content Security Policy is configured explicitly rather than relying on defaults. |
+| otpauth | 9.6.0 | Generates and verifies standard time-based authenticator codes. The lockfile pins its only dependency, `@noble/hashes` 2.4.0. [OTPAuth documentation](https://hectorm.github.io/otpauth/classes/TOTP.html) |
 | @prisma/client, @prisma/adapter-pg | 7.10.1 | Approved ORM. Prisma 7 requires a driver adapter; `adapter-pg` uses `pg`. |
 | prisma (dev) | 7.10.1 | Schema, migrations, client generation. The CLI's `latest` npm tag points to an 8.0 release candidate; the stable 7.x release is pinned deliberately. |
 | playwright-core (dev) | 1.64.1 | Drives the installed Chrome for keyboard/layout checks without downloading browsers. |

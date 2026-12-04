@@ -3,7 +3,8 @@
 import { lstatSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { validParticipantPassword } from "./auth/secrets.js";
+import { validParticipantPassword, validProfessionalPassword } from "./auth/secrets.js";
+import { isCommonPassword } from "./auth/password-policy.js";
 
 export const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const PUBLIC_DIR = path.join(PROJECT_ROOT, "public");
@@ -192,15 +193,29 @@ export function loadConfig(env = process.env) {
     problems.push("The two demo participant passwords must be different.");
   }
   const demoEnrollmentStaffPassword = present(env.DEMO_ENROLLMENT_STAFF_PASSWORD) ? env.DEMO_ENROLLMENT_STAFF_PASSWORD : null;
+  const demoWorkstationPort = Number(env.DEMO_WORKSTATION_PORT || 3001);
+  if (present(env.DEMO_WORKSTATION_PORT) && (!/^\d{1,5}$/.test(env.DEMO_WORKSTATION_PORT) || demoWorkstationPort > 65535)) {
+    problems.push("DEMO_WORKSTATION_PORT must be a whole number from 0 to 65535.");
+  }
   if (demoEnrollmentStaffPassword !== null) {
+    if (port !== 0 && port === demoWorkstationPort) problems.push("DEMO_WORKSTATION_PORT must differ from PORT.");
     if (isProduction || catalogSource !== "demo" || !["127.0.0.1", "::1", "localhost"].includes(host)) {
       problems.push("DEMO_ENROLLMENT_STAFF_PASSWORD requires the demo catalog on a local loopback address.");
     }
-    if (!validParticipantPassword(demoEnrollmentStaffPassword) || [...demoEnrollmentStaffPassword].length < 12) {
+    if (!validProfessionalPassword(demoEnrollmentStaffPassword)) {
       problems.push("DEMO_ENROLLMENT_STAFF_PASSWORD must contain 12 to 64 characters.");
+    } else if (isCommonPassword(demoEnrollmentStaffPassword)) {
+      problems.push("DEMO_ENROLLMENT_STAFF_PASSWORD must be a less common passphrase.");
     }
     if (demoPasswords.includes(demoEnrollmentStaffPassword)) {
       problems.push("DEMO_ENROLLMENT_STAFF_PASSWORD must differ from the participant passphrases.");
+    }
+  }
+  const professionalMfaKey = present(env.PROFESSIONAL_MFA_KEY) ? env.PROFESSIONAL_MFA_KEY : null;
+  if (professionalMfaKey !== null) {
+    const key = Buffer.from(professionalMfaKey, "base64url");
+    if (catalogSource !== "database" || key.length !== 32 || key.toString("base64url") !== professionalMfaKey || key.every((byte) => byte === 0)) {
+      problems.push("PROFESSIONAL_MFA_KEY requires database mode and a random 32-byte key encoded in base64url.");
     }
   }
 
@@ -219,6 +234,7 @@ export function loadConfig(env = process.env) {
     isProduction,
     isTest: nodeEnv === "test",
     port,
+    demoWorkstationPort,
     host,
     hasDatabase: databaseUrl !== null,
     catalogSource,
@@ -230,5 +246,6 @@ export function loadConfig(env = process.env) {
   Object.defineProperty(config, "databaseUrl", { value: databaseUrl, enumerable: false });
   Object.defineProperty(config, "demoPasswords", { value: Object.freeze(demoPasswords), enumerable: false });
   Object.defineProperty(config, "demoEnrollmentStaffPassword", { value: demoEnrollmentStaffPassword, enumerable: false });
+  Object.defineProperty(config, "professionalMfaKey", { value: professionalMfaKey, enumerable: false });
   return Object.freeze(config);
 }

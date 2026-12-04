@@ -1,0 +1,12 @@
+  <p role="status" data-session-warning data-warning-message="<%= warningMessage %>"><% if (expiresIn <= warningMs) { %><%= warningMessage %><% } %></p>
+  <% if (!absoluteFirst) { %>
+    <form method="post" action="/professional/continue">
+      <input type="hidden" name="csrf" value="<%= continueToken %>">
+      <button class="button button--secondary" type="submit">Continue session</button>
+    </form>
+  <% } %>
+  <form method="post" action="/professional/sign-out">
+    <input type="hidden" name="csrf" value="<%= signOutToken %>">
+    <button class="button button--primary" type="submit">Sign out</button>
+  </form>
+  <noscript><p>Automatic expiry warnings need JavaScript. The server still enforces the time limits.</p></noscript>

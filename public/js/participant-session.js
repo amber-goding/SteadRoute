@@ -1,4 +1,4 @@
-const workspace = document.querySelector("[data-participant-session]");
+const workspace = document.querySelector("[data-participant-session], [data-professional-session]");
 if (workspace) {
   const warning = workspace.querySelector("[data-session-warning]");
   const expiry = performance.now() + Number(workspace.dataset.expiresIn);
@@ -8,7 +8,8 @@ if (workspace) {
     const remaining = expiry - performance.now();
     if (remaining <= 0) {
       workspace.hidden = true;
-      window.location.reload();
+      if (workspace.dataset.sessionExpiryUrl) window.location.replace(workspace.dataset.sessionExpiryUrl);
+      else window.location.reload();
     } else if (remaining <= warnAfter && !warning.textContent) {
       warning.textContent = warning.dataset.warningMessage;
     }
@@ -19,6 +20,9 @@ if (workspace) {
   document.addEventListener("visibilitychange", checkSessionClock);
   window.addEventListener("pagehide", () => { workspace.hidden = true; });
   window.addEventListener("pageshow", (event) => {
-    if (event.persisted) window.location.reload();
+    if (event.persisted) {
+      if (workspace.dataset.sessionExpiryUrl) window.location.replace(workspace.dataset.sessionExpiryUrl);
+      else window.location.reload();
+    }
   });
 }

@@ -450,6 +450,7 @@ model Account {
 
   participantProfile     ParticipantProfile?           @relation("ParticipantAccount")
   participantCredential  ParticipantCredential?
+  professionalCredential ProfessionalCredential?
   participantCodes       ParticipantAccessCode[]
   primaryCoiiiFor        ParticipantProfile[]          @relation("PrimaryCoiii")
   profileUpdates         ParticipantProfile[]          @relation("ProfileLastUpdatedBy")
@@ -512,6 +513,68 @@ model ParticipantSignInAttempt {
   @@id([key, windowStart])
   @@index([windowStart])
   @@map("participant_sign_in_attempts")
+}
+
+model ProfessionalCredential {
+  accountId               String          @id @map("account_id") @db.Uuid
+  accountCategory         AccountCategory @default(PROFESSIONAL) @map("account_category")
+  passwordHash            String          @map("password_hash") @db.VarChar(107)
+  authenticatorCiphertext String?         @map("authenticator_ciphertext") @db.Char(64)
+  confirmedAt             DateTime?       @map("confirmed_at") @db.Timestamptz(3)
+  lastTotpStep            Int?            @map("last_totp_step")
+  /// Bump when replacing the password or authenticator so older proofs end.
+  revision                Int             @default(1)
+
+  account        Account                    @relation(fields: [accountId, accountCategory], references: [id, category], onDelete: Cascade, onUpdate: Restrict)
+  challenges     ProfessionalChallenge[]
+  sessions       ProfessionalSession[]
+  recoveryCodes  ProfessionalRecoveryCode[]
+
+  @@unique([accountId, accountCategory])
+  @@map("professional_credentials")
+}
+
+model ProfessionalChallenge {
+  tokenHash       String   @id @map("token_hash") @db.Char(64)
+  accountId       String   @map("account_id") @db.Uuid
+  revision        Int
+  createdAt       DateTime @map("created_at") @db.Timestamptz(3)
+  expiresAt       DateTime @map("expires_at") @db.Timestamptz(3)
+  attempts        Int      @default(0)
+  setupCiphertext String?  @map("setup_ciphertext") @db.Char(64)
+
+  credential ProfessionalCredential @relation(fields: [accountId], references: [accountId], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([expiresAt])
+  @@map("professional_challenges")
+}
+
+model ProfessionalSession {
+  tokenHash      String   @id @map("token_hash") @db.Char(64)
+  accountId      String   @map("account_id") @db.Uuid
+  revision       Int
+  createdAt      DateTime @map("created_at") @db.Timestamptz(3)
+  lastActivityAt DateTime @map("last_activity_at") @db.Timestamptz(3)
+
+  credential ProfessionalCredential @relation(fields: [accountId], references: [accountId], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([createdAt])
+  @@index([lastActivityAt])
+  @@map("professional_sessions")
+}
+
+model ProfessionalRecoveryCode {
+  accountId String    @map("account_id") @db.Uuid
+  digest    String    @db.Char(64)
+  createdAt DateTime  @map("created_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+
+  credential ProfessionalCredential @relation(fields: [accountId], references: [accountId], onDelete: Cascade)
+
+  @@id([accountId, digest])
+  @@map("professional_recovery_codes")
 }
 
 /// One open staff-issued code per participant. Closed rows retain attribution.

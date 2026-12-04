@@ -38,6 +38,37 @@ async function waitFor(predicate, { timeoutMs = 15000, intervalMs = 50 } = {}) {
 }
 
 describe("entry point", () => {
+  it("binds the fictional DOC workstation and outside entry separately in the normal app", async () => {
+    const storage = mkdtempSync(path.join(os.tmpdir(), "steadroute-entry-"));
+    const password = randomBytes(20).toString("hex");
+    const { child, output, exited } = startEntry({
+      PORT: "0", DEMO_WORKSTATION_PORT: "0", DEMO_ENROLLMENT_STAFF_PASSWORD: password, PRIVATE_STORAGE_DIR: storage,
+    });
+    try {
+      const urlFrom = (message) => waitFor(() => output.stdout.split("\n").filter(Boolean)
+        .map((line) => JSON.parse(line)).find((entry) => entry.message === message)?.url);
+      const outside = await urlFrom("SteadRoute listening");
+      const signIn = await urlFrom("Fictional DOC workstation listening");
+      assert.notEqual(new URL(signIn).origin, outside);
+      const page = await fetch(signIn);
+      const csrf = (await page.text()).match(/name="csrf" value="([a-f0-9]+)"/)[1];
+      const signedIn = await fetch(signIn, {
+        method: "POST", redirect: "manual", headers: { Cookie: page.headers.getSetCookie()[0].split(";")[0] },
+        body: new URLSearchParams({ email: "coiii@saguaro.example", password, csrf }),
+      });
+      assert.equal(signedIn.headers.get("location"), "/staff/queue");
+      const cookie = signedIn.headers.getSetCookie().find((value) => value.startsWith("demo-doc-steadroute-professional=")).split(";")[0];
+      const queue = (origin) => fetch(new URL("/staff/queue", origin), { headers: { Cookie: cookie } });
+      assert.match(await (await queue(signIn)).text(), /Saguaro example 01/);
+      assert.equal((await queue(outside)).status, 403);
+      assert.ok(!output.stdout.includes(password));
+    } finally {
+      child.kill();
+      await exited;
+      rmSync(storage, { recursive: true, force: true });
+    }
+  });
+
   it("starts, serves the homepage and health, and creates private storage", async () => {
     const storage = path.join(mkdtempSync(path.join(os.tmpdir(), "steadroute-entry-")), "private");
     const { child, output } = startEntry({ NODE_ENV: "development", PORT: "0", HOST: "127.0.0.1", PRIVATE_STORAGE_DIR: storage });

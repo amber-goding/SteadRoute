@@ -1,10 +1,29 @@
 # Build status
 
-Updated December 3, 2026.
+Updated December 4, 2026.
 
 ## Current handoff
 
-Milestone 3 staff-assisted participant activation and password reset are implemented and unstaged on `codex/participant-activation-reset`, based on participant sign-in checkpoint `e6e84ca`. Amber selected Wayfinder and deferred design implementation. Codex remains the implementation writer, and Amber runs Git checkpoints.
+Milestone 3 professional sign-in and authenticator MFA are implemented and unstaged on `codex/professional-sign-in-mfa`, based on activation and reset checkpoint `42e30d6`. Amber selected Wayfinder and deferred design implementation. Codex remains the implementation writer, and Amber runs Git checkpoints.
+
+Amber approved a password-only exception for fictional DOC staff at the simulated facility workstation. Real DOC access policy, managed devices and network controls require agency approval. See [the access decision](DECISIONS.md#doc-facing-capstone-access---december-4-2026).
+
+## Fictional DOC workstation
+
+- With a local demo staff passphrase configured, the workstation listener (default port 3001) accepts the individual fictional Saguaro COIII password. The ordinary listener (default port 3000) refuses DOC sign-in, queue, console and session requests, including with the same valid session. Both listeners share the in-memory account and sessions. This models the agency access signal on one computer.
+- The read-only queue displays only the assigned facility’s example work. Activation/reset remains available in the authorized console. Other professional accounts and database-backed sign-in retain MFA. See [the browser walkthrough](../README.md#try-fictional-doc-workstation-sign-in).
+- `npm run check` passed 101 syntax checks, Prisma validation and 621/621 tests. The normal-startup test signed in on one listener and replayed that session on the outside listener. Tests covered direct cross-facility requests, assignment changes, protected actions, session expiry and provider MFA. No real DOC integration or database change in this slice.
+- `npm run test:browser` passed 108/108 on the full rerun. The workstation journey included same-browser outside denial at 320 px without JavaScript and 1280 px with JavaScript. The first run passed 107/108 with a timeout in the participant inactivity-message check.
+
+## Professional sign-in and MFA
+
+- A verified professional with an active assignment enters the organizational email and password. Confirming the manually entered authenticator setup key opens the workspace and shows eight single-use recovery codes once. Later sign-ins require the password plus an authenticator or unused recovery code. Challenges expire after five minutes or five failures. A successful authenticator step is accepted once per account.
+- Sessions expire after 15 idle minutes or eight elapsed hours, with a one-minute warning in browsers with JavaScript. The server rechecks current assignments, account status and credential revision. The fictional enrollment console uses the workstation session described above.
+- The additive migration stores encrypted authenticator secrets and digests for challenges, sessions and recovery codes. OTPAuth 9.6.0 is pinned. The local demo uses an in-memory credential and key. Database mode uses a separate stable encryption key. The seed still grants no professional sign-in credentials.
+
+**Verification.** Ran `npm run prisma:generate`, `npm run check` (100 syntax checks, valid schema, 616/616 tests) and `npm run test:browser` (108/108). Chrome exercised keyboard setup and sign-in, sign-out and back navigation at 320 and 1280 px, and the warning and expiry with JavaScript. The normal development entry point passed the fictional sign-in and gated console smoke check. All three targeted Prisma authentication tests passed after applying all eleven migrations to fresh disposable PGlite. Real PostgreSQL, physical authenticator-app testing, professional invitations, email resets, independently verified recovery and configurable timeouts remain pending.
+
+**Try DOC sign-in.** See [the fictional workstation walkthrough](../README.md#try-fictional-doc-workstation-sign-in).
 
 ## Staff-assisted participant activation and reset
 
@@ -14,7 +33,7 @@ Milestone 3 staff-assisted participant activation and password reset are impleme
 
 **Verification.** Ran `npm run prisma:generate`, `npm run check` (92 syntax checks, valid Prisma schema, 604/604 tests), and `npm run test:browser` (106/106). Chrome covered activation and reset at 320 px with JavaScript off and 1280 px with JavaScript on. A separate smoke check started the normal development entry point and authenticated the fictional staff console. Both targeted Prisma authentication suites passed on fresh disposable PGlite after applying all ten migrations. Real PostgreSQL and Neon verification remain pending.
 
-**Try it.** Follow [the fictional activation and reset walkthrough](../README.md#try-fictional-staff-assisted-activation-and-reset). The staff console only accepts local demo traffic. Professional sign-in and MFA are pending. Demo state resets when the server restarts.
+**Try it.** Follow [the fictional activation and reset walkthrough](../README.md#try-fictional-staff-assisted-activation-and-reset). The staff console requires a signed-in fictional COIII at the approved demo workstation. Demo state resets when the server restarts.
 
 ## Participant sign-in and sessions
 
@@ -130,8 +149,8 @@ Database checks on a freshly started stand-in, stopped afterwards (PGlite 0.4.3 
 
 ## Next task
 
-1. Review and checkpoint activation and reset on `codex/participant-activation-reset`.
-2. Continue milestone 3 in bounded slices. Professional authentication, scoped staff workspaces, and personal saved programs are next in the approved plan.
+1. Amber reviews the phone-free sign-in and same-session outside denial before the professional access checkpoint.
+2. Continue milestone 3 in bounded slices with professional enrollment and recovery, scoped staff workspaces, and personal saved programs.
 3. Verify the migration and database-backed flows on an authorized PostgreSQL test database when available.
 
 Not authorized by this slice: staging, commits, pushes, deployment, service provisioning, paid calls, approving npm install scripts, and contact with real providers.

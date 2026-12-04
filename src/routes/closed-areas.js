@@ -3,7 +3,7 @@ import { Router } from "express";
 // Role workspaces stay closed until real sign-in and server-side
 // authorization exist (milestone 3). Nothing in the request (headers,
 // cookies, query strings or method) can open them; there is no role switch.
-export const CLOSED_AREA_PREFIXES = Object.freeze(["/participant", "/staff", "/provider", "/review", "/admin", "/workspace"]);
+export const CLOSED_AREA_PREFIXES = Object.freeze(["/participant", "/professional", "/staff", "/demo-staff", "/provider", "/review", "/admin", "/workspace"]);
 
 export function closedAreasRouter() {
   const router = Router();

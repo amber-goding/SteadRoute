@@ -14,6 +14,10 @@ export function validParticipantPassword(password) {
   return length >= 8 && length <= 64;
 }
 
+export function validProfessionalPassword(password) {
+  return validParticipantPassword(password) && [...password].length >= 12;
+}
+
 export async function hashParticipantPassword(password) {
   if (!validParticipantPassword(password)) throw new Error("Invalid participant password length.");
   const salt = randomBytes(16);

@@ -9,6 +9,8 @@ import { createApp } from "./app.js";
 import { createParticipantAuth } from "./auth/participant-auth.js";
 import { createDatabaseParticipantStore } from "./auth/database-store.js";
 import { createParticipantEnrollment } from "./auth/participant-enrollment.js";
+import { createProfessionalAuth } from "./auth/professional-auth.js";
+import { createProfessionalDatabaseStore } from "./auth/professional-database.js";
 
 let config;
 try {
@@ -43,11 +45,20 @@ const participantStore = config.catalogSource === "demo"
   : createDatabaseParticipantStore(database.getClient);
 const participantAuth = createParticipantAuth(participantStore, { isDemo: config.catalogSource === "demo" });
 const participantEnrollment = createParticipantEnrollment(participantStore);
-const demoEnrollmentStaff = config.demoEnrollmentStaffPassword
-  ? await (await import("./auth/demo-enrollment-staff.js")).createDemoEnrollmentStaff(participantStore, config.demoEnrollmentStaffPassword)
+let professionalAuth = null;
+if (config.demoEnrollmentStaffPassword) {
+  const { createDemoProfessionalStore } = await import("./auth/professional-demo.js");
+  const store = await createDemoProfessionalStore(config.demoEnrollmentStaffPassword, participantStore.consumeAttempt);
+  professionalAuth = createProfessionalAuth(store, { isDemo: true, workstationOnly: true });
+} else if (config.professionalMfaKey) {
+  const store = createProfessionalDatabaseStore(database.getClient, participantStore.consumeAttempt);
+  professionalAuth = createProfessionalAuth(store, { key: Buffer.from(config.professionalMfaKey, "base64url") });
+}
+const services = { config, logger, checkDatabase: database.check, catalog, participantAuth, participantEnrollment, professionalAuth };
+const server = createServer(createApp(services));
+const workstation = professionalAuth?.workstationOnly
+  ? createServer(createApp({ ...services, approvedDemoWorkstation: true }))
   : null;
-const app = createApp({ config, logger, checkDatabase: database.check, catalog, participantAuth, participantEnrollment, demoEnrollmentStaff });
-const server = createServer(app);
 
 server.on("error", (error) => {
   logger.error("Server could not start", { errorName: error.name, errorCode: error.code });
@@ -63,6 +74,15 @@ server.listen(config.port, config.host, () => {
     catalog: config.catalogSource === "demo" ? "fictional demo fixtures" : "database",
   });
 });
+if (workstation) {
+  workstation.on("error", (error) => {
+    logger.error("Demo workstation could not start. Check DEMO_WORKSTATION_PORT.", { errorCode: error.code });
+    process.exit(1);
+  });
+  workstation.listen(config.demoWorkstationPort, "127.0.0.1", () => {
+    logger.info("Fictional DOC workstation listening", { url: `http://127.0.0.1:${workstation.address().port}/professional/sign-in` });
+  });
+}
 
 let shuttingDown = false;
 function shutdown(signal) {
@@ -71,7 +91,8 @@ function shutdown(signal) {
   logger.info("Shutting down", { signal });
   const forceExit = setTimeout(() => process.exit(1), 10000);
   forceExit.unref();
-  server.close(async () => {
+  const listeners = workstation ? [server, workstation] : [server];
+  Promise.all(listeners.map((listener) => new Promise((resolve) => listener.close(resolve)))).then(async () => {
     await database.disconnect();
     process.exit(0);
   });
