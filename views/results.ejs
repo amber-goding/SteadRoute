@@ -42,7 +42,7 @@
           <button class="button button--secondary" type="submit" name="intent" value="cancel">Cancel changes</button>
 <% } %>
         </div>
-        <p class="field__hint search-form__later">Filters for eligibility, family, employment details, services, transportation, accessibility and financial assistance are planned for a later version.</p>
+        <p class="field__hint search-form__later">Filters for eligibility, employment details, transportation, accessibility and financial assistance are planned for a later version.</p>
       </form>
 
       <section class="results" aria-labelledby="results-heading">
@@ -84,6 +84,12 @@
 <% } %>
 <% if (search.counts.unconfirmedWait > 0) { %>
         <p class="results__note"><%= fmt.plural(search.counts.unconfirmedWait, "program has", "programs have") %> a waiting period that is not confirmed and <%= search.counts.unconfirmedWait === 1 ? "is" : "are" %> marked below.</p>
+<% } %>
+<% if (search.counts.unconfirmedFamily > 0) { %>
+        <p class="results__note"><%= fmt.plural(search.counts.unconfirmedFamily, "program has", "programs have") %> family details that are not confirmed and <%= search.counts.unconfirmedFamily === 1 ? "is" : "are" %> marked below.</p>
+<% } %>
+<% if (appliedFamilyTopics.length > 0) { %>
+        <p class="results__note">A household match needs confirmed support for everyone you listed, within the program's stated number and age limits. Visits are a separate rule. Your household details stay in this search and are not sent to any program.</p>
 <% } %>
 <% if (appliedWaits.length > 0) { %>
         <p class="results__note">Waiting periods count from arrival. Only a confirmed number of days matches a limit; waits that depend on conditions or have no set end do not.</p>

@@ -140,3 +140,36 @@ describe("seeded waiting periods", () => {
     }
   });
 });
+
+describe("seeded family facts", () => {
+  // Typed family facts drive filters, cards and profile rows; reviewed
+  // statements drive the profile wording. A stated fact must have a
+  // non-unknown reviewed statement behind it for the same version.
+  const statementFor = { PARTICIPANT_ALONE: "REENTRY_ACCEPTANCE", CHILDREN: "FAMILY_HOUSING", PARTNER: "FAMILY_HOUSING", OTHER_MEMBERS: "FAMILY_HOUSING", COMBINED_HOUSEHOLD: "FAMILY_HOUSING", CHILDCARE: "SERVICES", PARENTING_SUPPORT: "SERVICES", REUNIFICATION_SUPPORT: "SERVICES" };
+  const versionIds = new Set(data.listingVersions.map((v) => v.id));
+
+  it("records at most one fact per version and topic, on existing versions", () => {
+    const keys = data.listingFamilyFacts.map((f) => `${f.listingVersionId}:${f.topic}`);
+    assert.equal(new Set(keys).size, keys.length);
+    for (const f of data.listingFamilyFacts) assert.ok(versionIds.has(f.listingVersionId), f.id);
+  });
+
+  it("backs every stated family fact with the same version's reviewed wording", () => {
+    for (const f of data.listingFamilyFacts.filter((x) => x.state !== "UNKNOWN")) {
+      const statement = data.listingFacts.find((s) => s.listingVersionId === f.listingVersionId && s.factKey === statementFor[f.topic]);
+      assert.ok(statement && statement.state !== "UNKNOWN", `${f.id} (${f.topic}) has a reviewed ${statementFor[f.topic]} statement`);
+    }
+  });
+
+  it("follows the database rules for limits and notes", () => {
+    for (const f of data.listingFamilyFacts) {
+      const limits = [f.maxCount, f.minAgeYears, f.maxAgeYears];
+      if (f.state === "AVAILABLE" && f.topic === "CHILDREN") assert.ok(f.maxCount >= 1 && f.minAgeYears >= 0 && f.maxAgeYears <= 17 && f.minAgeYears <= f.maxAgeYears, f.id);
+      else if (f.state === "AVAILABLE" && f.topic === "OTHER_MEMBERS") assert.ok(f.maxCount >= 1 && f.minAgeYears === null && f.maxAgeYears === null, f.id);
+      else if (f.state === "AVAILABLE" && f.topic === "COMBINED_HOUSEHOLD") assert.ok(f.maxCount >= 2 && f.minAgeYears === null && f.maxAgeYears === null, f.id);
+      else assert.deepEqual(limits, [null, null, null], f.id);
+      if (f.state === "UNKNOWN") assert.equal(f.note, null, f.id);
+      if (f.state === "CONDITIONAL") assert.ok(typeof f.note === "string" && f.note.trim() !== "", f.id);
+    }
+  });
+});

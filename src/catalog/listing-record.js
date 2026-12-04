@@ -2,6 +2,7 @@
 // service consumes. It carries public or generalized location fields only:
 // confidential addresses and coordinates are never loaded into it.
 import { waitsFrom } from "./waits.js";
+import { familyFrom } from "./family.js";
 
 const toNumber = (value) => {
   if (value === null || value === undefined) return null;
@@ -11,9 +12,9 @@ const toNumber = (value) => {
 const toDate = (value) => (value ? new Date(value) : null);
 const orNull = (value) => (value === undefined ? null : value);
 
-// `waits` are this version's typed waiting-period rows (any order); every
-// activity without a usable row is unknown.
-export function toListingRecord({ version, programLocationId, program, organization, location, waits = [] }) {
+// `waits` and `family` are this version's typed waiting-period and family
+// rows (any order); every activity or topic without a usable row is unknown.
+export function toListingRecord({ version, programLocationId, program, organization, location, waits = [], family = [] }) {
   return Object.freeze({
     listingVersionId: version.id,
     programLocationId,
@@ -44,6 +45,7 @@ export function toListingRecord({ version, programLocationId, program, organizat
       note: orNull(version.upfrontCostNote),
     }),
     waits: waitsFrom(waits),
+    family: familyFrom(family),
     lastValidConfirmationAt: toDate(version.lastValidConfirmationAt),
     reviewedAt: toDate(version.reviewedAt),
     publishedAt: toDate(version.publishedAt),

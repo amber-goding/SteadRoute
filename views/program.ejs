@@ -83,6 +83,13 @@
 <%- include("partials/profile-fact", row) %>
 <% } %>
         </dl>
+        <h3 class="profile-section__subheading" id="household-heading">Who can live with you</h3>
+        <dl class="profile-facts" aria-labelledby="household-heading" data-family-group="household">
+<% for (const topic of householdTopics) { const value = fmt.familyFactValue(topic, listing.family[topic]); %>
+          <div class="profile-facts__row"><dt><%= familyLabels[topic] %></dt><dd<% if (listing.family[topic].state === "UNKNOWN") { %> class="profile-facts__unknown"<% } %>><%= value.text %><% if (value.detail) { %> <span class="profile-facts__detail"><%= value.detail %></span><% } %></dd></div>
+<% } %>
+        </dl>
+        <p class="profile-section__note measure">This is about who may live here overnight with you. Visits are covered above.</p>
       </section>
 
       <section class="profile-section" aria-labelledby="services">
@@ -90,6 +97,12 @@
         <dl class="profile-facts">
 <% for (const row of factRows("services")) { %>
 <%- include("partials/profile-fact", row) %>
+<% } %>
+        </dl>
+        <h3 class="profile-section__subheading" id="family-support-heading">Family support</h3>
+        <dl class="profile-facts" aria-labelledby="family-support-heading" data-family-group="support">
+<% for (const topic of supportTopics) { const value = fmt.familyFactValue(topic, listing.family[topic]); %>
+          <div class="profile-facts__row"><dt><%= familyLabels[topic] %></dt><dd<% if (listing.family[topic].state === "UNKNOWN") { %> class="profile-facts__unknown"<% } %>><%= value.text %><% if (value.detail) { %> <span class="profile-facts__detail"><%= value.detail %></span><% } %></dd></div>
 <% } %>
         </dl>
         <p class="profile-section__note measure">Accessibility details describe individual features only, not whether the whole program is accessible. Transportation details do not promise that a route suits your plans.</p>

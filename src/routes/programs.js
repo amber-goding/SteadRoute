@@ -14,6 +14,7 @@ import { findVisibleProfile, interactionAvailability, PROFILE_SECTIONS, FACT_TOP
 import { parseAppliedCriteria, toQueryString } from "../catalog/search.js";
 import { recurringCostSummary, upfrontCostSummary } from "../catalog/costs.js";
 import { readForm } from "./search.js";
+import { FAMILY_LABELS, HOUSEHOLD_TOPICS, SUPPORT_TOPICS } from "../catalog/family.js";
 
 export function programRouter({ catalog, placeIndex }) {
   const router = Router();
@@ -42,6 +43,9 @@ export function programRouter({ catalog, placeIndex }) {
       sections: PROFILE_SECTIONS,
       factTopics: FACT_TOPICS,
       factKeysFor,
+      familyLabels: FAMILY_LABELS,
+      householdTopics: HOUSEHOLD_TOPICS,
+      supportTopics: SUPPORT_TOPICS,
     });
   }
 

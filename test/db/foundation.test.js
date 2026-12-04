@@ -504,6 +504,131 @@ describe("database integrity", () => {
     });
   });
 
+  describe("typed family facts", () => {
+    const NOW = DEMO_AS_OF;
+    const pls = seedData.ids.programLocations;
+    const fixtureVersionIds = new Set(seedData.listingVersions.map((v) => v.id));
+    const versionOf = (id) => seedData.listingVersions.find((v) => v.programLocationId === id && v.status === "PUBLISHED").id;
+    const noFamily = { alone: false, under5: 0, age5to12: 0, age13to17: 0, partner: false, otherMembers: 0, CHILDCARE: false, PARENTING_SUPPORT: false, REUNIFICATION_SUPPORT: false };
+    const base = { place: null, placeInput: null, radiusMiles: null, maxWeeklyCents: null, includeUnknownCost: false, maxWaitDays: { WORK_START: null, PERSONAL_OUTINGS: null, VISITORS: null, PHONE_USE: null }, includeUnknownWaits: false, acceptingOnly: false, family: noFamily, includeUnknownFamily: false, sortChoice: null };
+    const withFamily = (family, extra = {}) => ({ ...base, family: { ...noFamily, ...family }, ...extra });
+    const results = (listings, criteria) => searchListings(listings, criteria, { now: NOW }).results.map((r) => [r.listing.programName, r.unconfirmedFamily]);
+    const fixtures = async (tx) => (await createDatabaseCatalog(async () => tx).listPublished({ now: NOW })).filter((l) => fixtureVersionIds.has(l.listingVersionId));
+
+    it("loads the same family facts and gives the same filter results as the demo catalog", async () => {
+      const demo = await createDemoCatalog().listPublished();
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const fromDatabase = await fixtures(tx);
+        const family = (listings) => Object.fromEntries(listings.map((l) => [l.programName, l.family]));
+        assert.deepEqual(family(fromDatabase), family(demo));
+        for (const [label, criteria] of [
+          ["just me", withFamily({ alone: true })],
+          ["a child under 5", withFamily({ under5: 1 })],
+          ["a child under 5, unconfirmed included", withFamily({ under5: 1 }, { includeUnknownFamily: true })],
+          ["a partner and childcare, unconfirmed included", withFamily({ partner: true, CHILDCARE: true }, { includeUnknownFamily: true })],
+        ]) {
+          assert.deepEqual(results(fromDatabase, criteria), results(demo, criteria), label);
+        }
+        assert.ok(!results(fromDatabase, withFamily({ under5: 1 }, { includeUnknownFamily: true })).some(([name]) => name === "Canyon Path Residence"), "Canyon Path's confirmed no is never included");
+      });
+    });
+
+    it("stores and matches a confirmed whole-household fact within its number and age limits (fictional test rows)", async () => {
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const riverbend = versionOf(pls.riverbend);
+        await tx.listingFamilyFact.createMany({
+          data: [
+            { listingVersionId: riverbend, topic: "CHILDREN", state: "AVAILABLE", maxCount: 3, minAgeYears: 0, maxAgeYears: 12 },
+            { listingVersionId: riverbend, topic: "PARTNER", state: "AVAILABLE" },
+            { listingVersionId: riverbend, topic: "OTHER_MEMBERS", state: "AVAILABLE", maxCount: 1 },
+            { listingVersionId: riverbend, topic: "CHILDCARE", state: "AVAILABLE", note: "Fictional test row." },
+            { listingVersionId: riverbend, topic: "PARENTING_SUPPORT", state: "AVAILABLE" },
+            { listingVersionId: riverbend, topic: "REUNIFICATION_SUPPORT", state: "AVAILABLE" },
+          ],
+        });
+        const listings = await fixtures(tx);
+        assert.deepEqual(listings.find((l) => l.programLocationId === pls.riverbend).family.CHILDREN, { state: "AVAILABLE", maxCount: 3, minAgeYears: 0, maxAgeYears: 12, note: null });
+        const whole = { under5: 1, age5to12: 2, partner: true, otherMembers: 1, CHILDCARE: true, PARENTING_SUPPORT: true, REUNIFICATION_SUPPORT: true };
+        assert.deepEqual(results(listings, withFamily(whole)), [], "separate permissions alone do not confirm one household");
+        assert.deepEqual(results(listings, withFamily(whole, { includeUnknownFamily: true })).find(([name]) => name === "Riverbend Transition House"), ["Riverbend Transition House", ["COMBINED_HOUSEHOLD"]]);
+        await tx.listingFamilyFact.create({ data: { listingVersionId: riverbend, topic: "COMBINED_HOUSEHOLD", state: "AVAILABLE", maxCount: 5 } });
+        const combined = await fixtures(tx);
+        assert.deepEqual(combined.find((l) => l.programLocationId === pls.riverbend).family.COMBINED_HOUSEHOLD, { state: "AVAILABLE", maxCount: 5, minAgeYears: null, maxAgeYears: null, note: null });
+        assert.deepEqual(results(combined, withFamily(whole)), [["Riverbend Transition House", []]], "5 people within the shared limit of 5");
+        assert.deepEqual(results(combined, withFamily({ ...whole, age5to12: 3 })), [], "4 children over the limit of 3");
+        assert.deepEqual(results(combined, withFamily({ age13to17: 1 })), [], "a teenager outside the 0-to-12 range");
+        assert.deepEqual(results(combined, withFamily({ otherMembers: 2 })), [], "2 others over the limit of 1");
+      });
+    });
+
+    it("treats a partly covered age band as unconfirmed and stores the largest database count (fictional test rows)", async () => {
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        await tx.listingFamilyFact.createMany({
+          data: [
+            { listingVersionId: versionOf(pls.desert), topic: "CHILDREN", state: "AVAILABLE", maxCount: 2, minAgeYears: 1, maxAgeYears: 12 },
+            { listingVersionId: versionOf(pls.desert), topic: "OTHER_MEMBERS", state: "AVAILABLE", maxCount: 2_147_483_647 },
+            { listingVersionId: versionOf(pls.riverbend), topic: "COMBINED_HOUSEHOLD", state: "NOT_AVAILABLE", note: "Fictional test row." },
+            { listingVersionId: versionOf(pls.riverbend), topic: "CHILDREN", state: "AVAILABLE", maxCount: 2, minAgeYears: 0, maxAgeYears: 17 },
+            { listingVersionId: versionOf(pls.riverbend), topic: "PARTNER", state: "AVAILABLE" },
+          ],
+        });
+        const listings = await fixtures(tx);
+        const named = (criteria) => results(listings, criteria).filter(([name]) => name !== "Mesa Grove House");
+        assert.deepEqual(named(withFamily({ under5: 1 })), [["Riverbend Transition House", []]], "under 5 against ages 1 to 12, box off");
+        assert.deepEqual(named(withFamily({ under5: 1 }, { includeUnknownFamily: true })), [["Desert Crossing Living", ["CHILDREN"]], ["Riverbend Transition House", []]], "box on: flagged, not confirmed (no place given, so A to Z)");
+        assert.deepEqual(named(withFamily({ age5to12: 1 })), [["Desert Crossing Living", []], ["Riverbend Transition House", []]], "5 to 12 is fully inside 1 to 12");
+        assert.deepEqual(named(withFamily({ age13to17: 1 }, { includeUnknownFamily: true })), [["Riverbend Transition House", []]], "13 to 17 is outside 1 to 12");
+        assert.deepEqual(named(withFamily({ age5to12: 1 })).map(([name]) => name), ["Desert Crossing Living", "Riverbend Transition House"], "a child alone fits Riverbend");
+        assert.deepEqual(named(withFamily({ age5to12: 1, partner: true }, { includeUnknownFamily: true })), [["Desert Crossing Living", ["PARTNER", "COMBINED_HOUSEHOLD"]]], "Riverbend's mutually exclusive arrangements always exclude a child plus a partner; Desert's are unconfirmed");
+        assert.equal(listings.find((l) => l.programLocationId === pls.desert).family.OTHER_MEMBERS.maxCount, 2_147_483_647);
+        assert.deepEqual(named(withFamily({ otherMembers: 2_147_483_647 })), [["Desert Crossing Living", []]]);
+      });
+    });
+
+    it("uses only the displayed version's family facts", async () => {
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const superseded = seedData.listingVersions.find((v) => v.programLocationId === pls.canyon && v.status === "SUPERSEDED");
+        await tx.listingFamilyFact.create({ data: { listingVersionId: superseded.id, topic: "CHILDCARE", state: "AVAILABLE" } });
+        const canyon = (await fixtures(tx)).find((l) => l.programLocationId === pls.canyon);
+        assert.equal(canyon.family.CHILDCARE.state, "UNKNOWN");
+        assert.equal(canyon.family.CHILDREN.state, "NOT_AVAILABLE");
+        const profile = await createDatabaseCatalog(async () => tx).getProfile(pls.canyon, { now: NOW });
+        assert.deepEqual(profile.listing.family, canyon.family, "the profile carries the same typed family facts");
+      });
+    });
+
+    it("enforces stated limits for confirmed household facts and explanations for conditional ones", async () => {
+      const version = versionOf(pls.mesa);
+      const rejected = [
+        ["listing_family_facts_limits_check", { topic: "PARTNER", state: "AVAILABLE", maxCount: 1 }],
+        ["listing_family_facts_limits_check", { topic: "OTHER_MEMBERS", state: "AVAILABLE" }],
+        ["listing_family_facts_limits_check", { topic: "COMBINED_HOUSEHOLD", state: "AVAILABLE", maxCount: 1 }],
+        ["listing_family_facts_limits_check", { topic: "COMBINED_HOUSEHOLD", state: "NOT_AVAILABLE", maxCount: 3 }],
+        ["listing_family_facts_limits_check", { topic: "CHILDCARE", state: "AVAILABLE", minAgeYears: 0, maxAgeYears: 5 }],
+        ["listing_family_facts_note_check", { topic: "PARTNER", state: "CONDITIONAL" }],
+        ["listing_family_facts_note_check", { topic: "CHILDCARE", state: "CONDITIONAL", note: "\t\n" }],
+        ["listing_family_facts_note_check", { topic: "PARENTING_SUPPORT", state: "UNKNOWN", note: "Source is silent" }],
+      ];
+      for (const [constraint, row] of rejected) {
+        await expectRejectedFresh(constraint, async (tx) => {
+          await applyFixtures(tx, seedData);
+          await tx.listingFamilyFact.create({ data: { listingVersionId: version, ...row } });
+        });
+      }
+      // Mesa Grove already holds an UNKNOWN children row, so the children checks use Riverbend.
+      for (const row of [{ maxCount: 3 }, { maxCount: 3, minAgeYears: 0, maxAgeYears: 18 }, { maxCount: 0, minAgeYears: 0, maxAgeYears: 12 }]) {
+        await expectRejectedFresh("listing_family_facts_limits_check", async (tx) => {
+          await applyFixtures(tx, seedData);
+          await tx.listingFamilyFact.create({ data: { listingVersionId: versionOf(pls.riverbend), topic: "CHILDREN", state: "AVAILABLE", ...row } });
+        });
+      }
+    });
+  });
+
   describe("seed verification report", () => {
     it("never prints a non-fictional person, only counts", async () => {
       await inRollback(async (tx, f) => {

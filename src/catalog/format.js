@@ -4,6 +4,7 @@ import { reviewDate, confirmationDate } from "./freshness.js";
 import { SORT_LABELS, AUTOMATIC_SORT_LABELS } from "./search.js";
 import { EVIDENCE_FIELDS, FACT_TOPICS } from "./profile.js";
 import { WAIT_ACTIVITIES, appliedWaitActivities } from "./waits.js";
+import { CHILD_BANDS, SUPPORT_TOPICS, FAMILY_NOUNS, childCount, hasHousehold, hasFamilyRequest, requestedSupports } from "./family.js";
 
 const DATE_FORMAT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/Phoenix" });
 
@@ -167,6 +168,45 @@ export function waitCriterion(label, maxDays) {
   return maxDays === 0 ? `${label}: immediately` : `${label}: within ${dayCount(maxDays)}`;
 }
 
+const listAnd = (items) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
+const people = (count, one, many) => `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
+
+// A typed family fact for cards and profiles: { text, detail }. Built from
+// the state, limits and reviewed note only.
+export function familyFactValue(topic, fact) {
+  const detail = fact?.note ?? null;
+  const service = SUPPORT_TOPICS.includes(topic);
+  if (fact?.state === "AVAILABLE") {
+    if (topic === "CHILDREN") return { text: `Up to ${people(fact.maxCount, "child", "children")} aged ${fact.minAgeYears} to ${fact.maxAgeYears}`, detail };
+    if (topic === "OTHER_MEMBERS") return { text: `Up to ${people(fact.maxCount, "other household member", "other household members")}`, detail };
+    if (topic === "COMBINED_HOUSEHOLD") return { text: `Allowed, up to ${people(fact.maxCount, "person", "people")} living with you in total`, detail };
+    return { text: service ? "Available" : "Accepted", detail };
+  }
+  if (fact?.state === "NOT_AVAILABLE") return { text: service ? "Not available" : topic === "COMBINED_HOUSEHOLD" ? "Not allowed: one kind of household member at a time" : "Not accepted", detail };
+  if (fact?.state === "CONDITIONAL") return { text: "Depends on conditions", detail };
+  return { text: INTAKE.UNKNOWN, detail: null };
+}
+
+// The household part of the applied summary, from counts and age bands only.
+export function householdCriterion(family) {
+  if (!hasHousehold(family)) return null;
+  if (family.alone) return "Household: just you";
+  const parts = [];
+  const children = childCount(family);
+  if (children > 0) {
+    const bands = CHILD_BANDS.filter((band) => family[band.key] > 0).map((band) => `${family[band.key].toLocaleString("en-US")} ${band.key === "under5" ? "under 5" : `aged ${band.label}`}`);
+    parts.push(`${people(children, "child", "children")} (${bands.join(", ")})`);
+  }
+  if (family.partner) parts.push("a partner");
+  if (family.otherMembers > 0) parts.push(people(family.otherMembers, "other household member", "other household members"));
+  return `Household: you, ${listAnd(parts)}`;
+}
+
+// "children and childcare" for an unconfirmed-family flag.
+export function familyNouns(topics) {
+  return listAnd(topics.map((topic) => FAMILY_NOUNS[topic]));
+}
+
 // "visitors and phone use" for an unconfirmed-wait flag.
 export function waitNouns(activities) {
   const nouns = WAIT_ACTIVITIES.filter((w) => activities.includes(w.activity)).map((w) => w.noun);
@@ -182,6 +222,11 @@ export function appliedCriteria(criteria) {
   for (const { activity, label } of waits) items.push(waitCriterion(label, criteria.maxWaitDays[activity]));
   if (waits.length > 0 && criteria.includeUnknownWaits) items.push("Unconfirmed waiting periods included");
   if (criteria.acceptingOnly) items.push("Accepting applications only");
+  const household = householdCriterion(criteria.family);
+  if (household) items.push(household);
+  const supports = requestedSupports(criteria.family);
+  if (supports.length > 0) items.push(`Family support: ${listAnd(supports.map((topic) => FAMILY_NOUNS[topic]))}`);
+  if (hasFamilyRequest(criteria.family) && criteria.includeUnknownFamily) items.push("Unconfirmed family details included");
   return items;
 }
 

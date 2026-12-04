@@ -31,6 +31,7 @@ export const PUBLISHED_LISTING_SELECT = Object.freeze({
   publishedAt: true,
   // This version's typed waiting periods (nested, so no other version's rows).
   waitPeriods: { select: { activity: true, state: true, days: true, note: true }, orderBy: { activity: "asc" } },
+  familyFacts: { select: { topic: true, state: true, maxCount: true, minAgeYears: true, maxAgeYears: true, note: true }, orderBy: { topic: "asc" } },
   programLocation: {
     select: {
       id: true,
@@ -49,6 +50,7 @@ export function fromDatabaseRow(row) {
     organization: programLocation.program.organization,
     location: programLocation.location,
     waits: row.waitPeriods ?? [],
+    family: row.familyFacts ?? [],
   });
 }
 
@@ -105,6 +107,7 @@ export function profileFromDatabaseRow(row, excerptsById = new Map()) {
     location: programLocation.location,
     facts: row.facts,
     waits: row.waitPeriods ?? [],
+    family: row.familyFacts ?? [],
     evidence: row.sourceEvidence.map((e) => toEvidenceRecord(e, e.excerptDisplayable ? excerptsById.get(e.id) ?? null : null)),
   });
 }

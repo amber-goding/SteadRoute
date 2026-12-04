@@ -4,19 +4,42 @@ Updated December 3, 2026.
 
 ## Current handoff
 
-Milestone 2, slice 3 (waiting-period and intake filters) is ready for the owner to commit on `codex/policy-filters-waits-intake`, based on `644c1af`. The unrelated `outputs/` folder is outside the checkpoint.
+Milestone 2, slice 4 (household and family support filters) is ready for the owner checkpoint on `codex/policy-filters-family`, based on `e01cfcc`. The checkpoint covers the family filter work. The unrelated `outputs/` folder remains untracked.
 
-**Independent review after repairs, December 3.** Codex reran `npm run check` (50 files, valid schema, 304/304 tests), `npm run test:browser` (55/55), and the affected Prisma tests on fresh PGlite (13/13). Confirmed the inclusive 10-day boundary, the keyboard journey through errors, Apply, Cancel and profile return, 366-day storage and matching, and the indefinite label with its note. All three migrations applied, two seed runs and verification succeeded, and 14 HTTP cases gave the expected results on both catalog sources. Real PostgreSQL remains unverified.
+**Independent verification after repairs.** Codex reran `npm run check` (54 files, valid schema, 365/365 tests) and `npm run test:browser` (63/63). All four migrations applied on fresh PGlite, 19/19 targeted Prisma tests passed, two seed runs passed verification, and 14 HTTP searches agreed across both catalog sources. Checked partial age coverage, joint accommodation and shared capacity, acceptance of counts above 20, the largest valid form and return trip, and the updated results hint. Real PostgreSQL remains unverified.
 
-**Repairs to the "Before checkpoint" findings (December 3):**
+**Independent Codex review.** `npm run check` passed 356/356 and `npm run test:browser` passed 63/63. On fresh PGlite all four migrations applied, 17/17 affected Prisma tests passed, two seed runs and verification succeeded, and 14 HTTP cases agreed across the demo and database sources. Real PostgreSQL remains unverified. Keep the age bands and the bounded request parser. Codex raised four findings to fix before the checkpoint; they are repaired below.
 
-1. **The person's own maximum.** Each of the four waits is now a text field (`inputmode="numeric"`) that accepts any whole number of days from 0 up to PostgreSQL's integer limit, 2,147,483,647, as an inclusive maximum.
-   - Blank still means Any wait (shown as the placeholder), and 0 still means immediately ("Visitors: immediately" in the summary).
-   - Leading zeros and surrounding spaces are accepted ("007" applies as 7).
-   - Negative, fractional, malformed (words, signs, exponents, separators, inner spaces) and oversized entries are refused with a field error. The field retains the entry after trimming surrounding whitespace, and the last applied results stay.
-   - A text field is used rather than `type="number"` because Chrome blanks malformed number input before submitting, which would silently turn "ten" into Any wait instead of an error.
-2. **No one-year cap.** The days rule is now `days >= 0` for confirmed waits; the INTEGER column's own limit is the only upper bound, and normalization uses the same bound. This was edited in the still-uncommitted migration rather than added as a fix-up migration, since only disposable stand-ins ever applied it; recreate any database that did. The version-scoped table, the state and note constraints, the explicit inclusion checkbox and strict intake matching are unchanged.
-3. **Indefinite wording.** An indefinite wait now reads "Waiting period has no set end", with its note beneath it.
+**Repairs to the review findings (December 3, PRD section 10).** Claude Code was the writer. Every change is unstaged, and `outputs/` was not touched.
+1. **Partial age bands.** Each requested band is now compared with the confirmed age range:
+   - entirely inside it: confirmed;
+   - partly overlapping it: unconfirmed, so the program is shown only with **Also show programs whose family details are not confirmed** ticked, and is flagged;
+   - outside it: incompatible, always excluded.
+
+   Tested: under 5 against ages 1 to 12 is excluded with the box off and flagged with it on. A band outside the range stays excluded with the box on. The test ran as a unit test, over HTTP, and through Prisma on the stand-in.
+2. **Joint accommodation.** A new typed topic, `COMBINED_HOUSEHOLD` ("Living together as one household"), is stored in the same version-scoped `listing_family_facts` table. A request with two or more kinds of member (children, a partner, other members) needs this fact as well as each kind's own fact. The outcomes are:
+   - **AVAILABLE** carries a confirmed shared maximum of 2 or more people besides the resident. Exceeding it excludes the program. The maximum also caps a single kind of member, because it applies to anyone living with the resident.
+   - **NOT_AVAILABLE** means the arrangements are mutually exclusive, and always excludes.
+   - **A missing or unknown fact** leaves the combination unconfirmed. Separate per-kind permissions never confirm it.
+
+   Tested:
+   - a confirmed combination within and over its shared limit;
+   - mutually exclusive arrangements, excluded even with the box on;
+   - children-only plus partner-only permissions with unknown joint eligibility, flagged and never confirmed;
+   - no VISITS topic, so visits stay with the visitors waiting period.
+
+   Cards and profiles show the fact: "Allowed, up to 5 people living with you in total", or "Not allowed: one kind of household member at a time".
+3. **Count range.** The 20-per-field cap is removed. Any whole number from 0 to 2,147,483,647 is accepted, which is the PostgreSQL integer range the capacities use. A larger number gets the message "Enter 2,147,483,647 or fewer …, or leave it blank." and the typed value is kept. Tested: 21 is accepted and 2,147,483,648 is refused.
+
+   Re-measured at the largest values:
+   - The form is still 22 fields, or 23 with an invalid Just me.
+   - The applied field is 371 characters with real place names, and 835 in the worst case of an 80-character two-byte place. The limit is 1,000.
+   - The body is 849 bytes, and 2,093 in the worst case. The limit is 4 KB.
+
+   That form passes through a profile and back over HTTP, with the summary "6,442,450,941 children (2,147,483,647 under 5, …)".
+4. **Stale hint.** The results page now lists only eligibility, employment details, transportation, accessibility and financial assistance as planned.
+
+The family migration `20261203180000_listing_family_facts` was edited in place (one enum value and its CHECK clauses), because it is uncommitted and has been applied only to disposable stand-ins. The committed migrations are unchanged.
 
 Existing milestone 0 previews are preserved for the later visual selection. Open [the local review page](design-concepts/index.html).
 
@@ -24,157 +47,142 @@ Existing milestone 0 previews are preserved for the later visual selection. Open
 
 Run `npm run dev` and open `http://127.0.0.1:3000`. If a dev server is already running there, restart it; the code changed.
 
-1. Enter **86442**, choose **Within 25 miles** and select **Search programs**. Four fictional programs appear. Each card shows **Work**: Canyon Path "May begin immediately", Riverbend "May begin after 14 days", Desert Crossing "May begin immediately" with "Overnight shifts require staff approval.", and Mesa Grove "Not yet confirmed".
-2. Under **Longest wait you would accept after arrival**, type **10.5** in **Visitors, in days** and select **Apply filters**. The error summary asks for a whole number. The field still shows 10.5, and the same four programs stay.
-3. Change it to **10** and apply. Only Canyon Path (7 days) remains; Riverbend (14 days) does not fit. The summary includes "Visitors: within 10 days", and the address bar shows only `/search`.
-4. Type **20**, then select **Cancel changes**. The field returns to 10 and the result is unchanged.
-5. Select **View program** on Canyon Path, then **Back to results**. The field still says 10.
-6. Change it to **14** and apply: Canyon Path and Riverbend. Tick **Also show programs whose waiting periods are not confirmed** and apply again: Desert Crossing ("Depends on conditions") and Mesa Grove ("Not yet confirmed") join, each marked.
-7. Clear **Visitors**, untick the box, type **0** in **Work, in days**, tick **Accepting applications only** and apply. Only Canyon Path remains; Desert Crossing matches immediate work, but its intake is waitlist only.
+1. Enter **86442**, choose **Within 25 miles** and select **Search programs**. Four fictional programs appear.
+2. Type **7** in **Visitors, in days** and select **Apply filters**. Only Canyon Path remains (visits after 7 days).
+3. Open **Household and family support**, type **1** under **Under 5** and apply. Nothing matches: Canyon Path confirms it does not house children, and nobody else has confirmed family facts. The counted choices include "Also show programs whose family details are not confirmed (3 published programs)" and "Remove the household preference".
+4. Tick **Also show programs whose family details are not confirmed** and **Also show programs whose waiting periods are not confirmed**, then apply. Desert Crossing and Mesa Grove appear, each marked; Canyon Path stays excluded because its "no" is confirmed.
+5. Select **View program** on Desert Crossing. Under **Daily rules**, "Who can live with you" lists living alone as accepted, and children, partner, other members and living together as one household as not yet confirmed; **Services and accessibility** lists the three family supports. The page never shows your household. Select **Back to results**: the same two programs, the child count and both boxes return.
+6. Optional: clear everything, tick **Just me** and apply; all four programs match. Tick **A partner** as well and apply: an error explains that Just me cannot be combined with others, and the last results stay.
 
-## Slice 3 outcome
+A positive whole-household match needs facts the demo fixtures do not have; the tests show it with clearly fictional test records.
 
-- **Typed, version-scoped waiting periods** (PRD sections 10 and 16). The additive migration `20261203120000_listing_wait_periods` holds one row per listing version and activity: work start, personal outings, visitors or phone use. Each row has its own state:
-  - `CONFIRMED`, with 0 or more days (0 means confirmed immediate access) up to the integer limit;
-  - `CONDITIONAL`, with an explanatory note;
-  - `INDEFINITE`, with an explanatory note;
-  - `UNKNOWN`, with no days and no note.
+## Slice 4 outcome
 
-  A missing row is unknown. A note on a confirmed wait records a limitation that does not delay the start; Desert Crossing's overnight-shift approval is the example. Notes are shown, never matched. The committed migrations and the reviewed profile wording are unchanged.
-- **Matching uses typed values only.**
-  - Each wait is the person's own inclusive maximum in whole days; blank applies no restriction.
-  - Only a confirmed number of days satisfies a limit. Unknown, conditional and indefinite waits never do, even at the largest limit.
-  - The profile's display statements are never read: removing Canyon Path's typed visitor wait makes it unknown, even though its profile still says "Visits allowed after 7 days" (tested).
-  - A superseded version's waits never apply.
-  - Work-start timing is separate from shift approval, so Desert Crossing matches immediate work while still showing its overnight restriction.
-- **Explicit, labeled inclusion.** **Also show programs whose waiting periods are not confirmed** applies only alongside a wait limit. It brings in unknown, conditional and indefinite waits, never a confirmed wait over the limit. Each included program carries a flag naming the activities, the results show a count, and the summary reads "Unconfirmed waiting periods included".
-- **Accepting applications only** reuses the existing intake status. It matches `ACCEPTING_APPLICATIONS` alone, leaving out waitlist only, not accepting and unknown, and no inclusion choice relaxes it. The panel hint and results note say acceptance does not mean a bed is available.
-- **Combined with search and sort.** The new filters work alongside the destination, radius, budget and every sort order. Apply, Cancel changes, validation (which keeps the entered value and the last applied results) and the profile round trip all carry them in the POST body.
-- **Counted broadening.** When nothing matches, the choices add: include unconfirmed waits, remove each applied wait limit, and include programs with any intake status. Each shows a count of published programs and is a POST form.
-- **Cards.** Every card shows the typed work start, as in wireframe 02, plus each activity with an applied limit. Wording is built from the typed fact and its note: "Allowed after 366 days", "Depends on conditions" or "Waiting period has no set end", each with its note. Large numbers use thousands separators.
-- **Privacy.** Criteria stay in POST bodies. A test checks that request logs hold only the method and path: no field names or values.
+- **Typed, version-scoped family facts** (PRD sections 10 and 16). The additive migration `20261203180000_listing_family_facts` holds one row per listing version and topic:
+  - overnight household accommodation: living alone, children (with a confirmed maximum number and an age range from 0 to 17), a partner, other household members (with a maximum number), and living together as one household (with a shared maximum, or a confirmed "no" for mutually exclusive arrangements);
+  - support services: childcare, parenting support and family reunification support.
+
+  Each is AVAILABLE, NOT_AVAILABLE, CONDITIONAL (with a note) or UNKNOWN; a missing row is unknown. Visits stay with the visitors waiting period. The committed migrations, reviewed statements and fictional labels are unchanged.
+- **The request.** "Just me", or children counted in three age bands (under 5, 5 to 12, 13 to 17), a partner checkbox and a count of other household members, plus three independent support checkboxes. Blank means no household preference. No field asks for names, birth dates or exact ages.
+- **Matching uses typed values only.** The whole request needs confirmed AVAILABLE facts:
+  - the total number of children within the maximum, with each requested age band entirely inside the age range (a partly covered band is unconfirmed);
+  - other members within their maximum;
+  - for a mixed household, a confirmed combined-household fact whose shared maximum covers everyone.
+
+  A confirmed incompatibility (NOT_AVAILABLE, mutually exclusive arrangements, too many people, or an age band outside the range) always excludes, even with unknowns included. Unknown or conditional facts need **Also show programs whose family details are not confirmed**, and each included program is flagged with the unconfirmed parts.
+- **Integration.** The filters combine with destination, budget, waits, intake and every sort. Apply, Cancel, validation (typed values kept, last results kept, errors in form order, the disclosure opening to show them), counted broadening and the profile round trip all carry them. Broadening adds: include unconfirmed family details, remove the household preference, and remove each support requirement.
+- **Cards and profiles.** Cards show the typed fact for each requested topic ("Up to 3 children aged 0 to 12", "Not accepted", "Depends on conditions" with its note). Profiles gain "Who can live with you" under Daily rules and "Family support" under Services and accessibility, beside the preserved reviewed statements.
+- **Temporary.** Household details live only in the POST body and the hidden applied field for one search and its return trips. They are not in URLs or logs (tested), searching performs only database reads (tested with a read-only stand-in), and profiles render program facts only. No saved profile, application or provider message exists to receive them.
 
 ## Implementation choices in this slice (for review)
 
-1. **A separate `listing_wait_periods` table rather than columns on `listing_facts`** (kept by Codex's December 3 decision). A wait's state can differ from its display statement's state.
-   - The CHECK constraints: days only for CONFIRMED, 0 or more; no note for UNKNOWN; a required note for CONDITIONAL and INDEFINITE; and any note must contain a visible character, using the pattern copied byte for byte from the `listing_facts` migration.
-2. **An open whole-day field for each activity** (repair 1), with the same validation in the form, in the hidden applied field and in the profile round trip, so a tampered applied value counts as no previous search. The bound is `MAX_WAIT_DAYS` = 2,147,483,647, the PostgreSQL integer limit; there is no shorter policy cap anywhere.
-3. **One inclusion checkbox for unknown, conditional and indefinite waits** (kept by Codex's decision), mirroring the budget's inclusion of unknown and conditional costs.
-4. **Accepting applications is never widened by inclusion choices**, because PRD section 10 says that filter excludes the other three statuses.
-5. **Cards and profiles.** Cards always show the work start and only the other waits a person limited. Profiles are unchanged and still show the reviewed statements. A seed test keeps the fixture waits and statements consistent.
-6. **Fixtures.** Ten wait rows follow the existing statements:
-   - Canyon Path: work 0, outings 7 and visitors 7 days.
-   - Riverbend: 14 days each for work, outings and visitors.
-   - Desert Crossing: work 0 with the overnight note; outings and visitors conditional.
-   - Mesa Grove: one explicit UNKNOWN work row.
+1. **A separate `listing_family_facts` table**, like the wait table, because household facts carry limits that display statements do not. CHECK constraints:
+   - AVAILABLE children need a maximum (1 or more) and an age range within 0 to 17;
+   - AVAILABLE other members need a maximum (1 or more);
+   - an AVAILABLE combined household needs a shared maximum (2 or more) and no ages;
+   - every other row stores no limits, so a confirmed fact can never have an unknown limit read as "no limit". Conditional rows need a visible note; unknown rows none. The visible-character pattern was copied byte for byte from the `listing_facts` migration.
+2. **The request shape:** three fixed age bands rather than individual ages. Band coverage is three-way:
+   - fully inside the range: confirmed;
+   - partly inside: unconfirmed. A program accepting ages 1 to 12 may or may not fit a child "under 5", because the band includes age 0.
+   - outside: incompatible.
 
-   There is no indefinite or longer-than-a-year fixture, because no reviewed statement supports one; synthetic test data covers both.
-7. **Matching happens in the shared search service**, after each catalog source's publication, Arizona and freshness query, the same way as the budget. Filters are not pushed into SQL.
-8. **The Prisma helper `expectRejectedFresh`** gives each expected constraint error its own client, so both constraint tests run on the local stand-in.
-9. **The homepage is unchanged.** The new filters live in the results panel.
+   "Just me" is its own choice and cannot be combined with members.
+3. **Counts use the database integer range** (0 to 2,147,483,647 per field), with no separate cap. Larger values are refused and the typed value is kept. The 20-per-field cap from the first version was removed after review.
+4. **Raised request limits, measured.** The form parameter limit rose from 20 to 32 (`MAX_FORM_FIELDS`) and the hidden applied field from 500 to 1,000 characters; the 4 KB body limit is unchanged. Re-measured with every count at 2,147,483,647:
+   - the largest valid submission is 22 fields, or 23 with an invalid Just me, which is still parsed;
+   - the applied field is 371 characters with real place names, and 835 with a worst-case 80-character two-byte place;
+   - the body is 849 bytes, or 2,093 in the worst case. Four existing tests that used the old limits as their "oversized" examples now use 1,100 characters and 40 fields.
+5. **Fixtures.** Eight family rows follow existing statements: every listing accepts a resident living alone (backed by its reentry-acceptance statement); Canyon Path's family-housing statement makes children, partner and other members NOT_AVAILABLE; Mesa Grove has an explicit UNKNOWN children row. No fixture has a combined-household row, so that fact reads as not yet confirmed. No fixture supports families, so positive matches use clearly fictional test records in tests.
+6. **The household section is a native disclosure**, closed until used and opened automatically when it holds a value or an error, which keeps the panel shorter on narrow screens and works without JavaScript.
 
-## Changed paths since `644c1af`
+## Changed paths since `e01cfcc`
 
-- **New:**
-  - `prisma/migrations/20261203120000_listing_wait_periods/migration.sql`
-  - `src/catalog/waits.js`
-  - `views/partials/policy-filters.ejs`
-  - `test/catalog-waits.test.js`, `test/wait-filter-routes.test.js` and `test/browser/wait-filters.test.js`
-- **Modified:**
-  - `prisma/schema.prisma`, `prisma/seed-data.js` and `prisma/seed-apply.js`
-  - `scripts/lib/seed-report.js`
-  - `src/catalog/search.js`, `format.js`, `listing-record.js`, `profile.js`, `demo-catalog.js` and `database-catalog.js`
-  - `src/routes/search.js`
-  - `views/results.ejs` and `views/partials/result-card.ejs`
-  - `public/css/main.css`
-  - `README.md` and this file
-  - tests: `catalog-profile`, `migration-constraints`, `seed-data`, `seed-report` and `db/foundation`
-- **Touched by the December 3 repairs:**
-  - `src/catalog/waits.js` (`parseWaitDays`, the integer bound), `search.js` and `format.js` (indefinite label, `dayCount`)
-  - `src/routes/search.js` and `views/partials/policy-filters.ejs` (text fields)
-  - the migration and the schema comment (days `>= 0`)
-  - `README.md`, this file, and the tests listed below
+- **New:** `prisma/migrations/20261203180000_listing_family_facts/migration.sql`, `src/catalog/family.js`, `test/catalog-family.test.js`, `test/family-filter-routes.test.js` and `test/browser/family-filters.test.js`.
+- **Modified:** `prisma/schema.prisma`, `prisma/seed-data.js`, `prisma/seed-apply.js`, `scripts/lib/seed-report.js`; `src/catalog/search.js`, `format.js`, `listing-record.js`, `profile.js`, `demo-catalog.js`, `database-catalog.js`; `src/routes/search.js` and `programs.js`; `views/partials/policy-filters.ejs`, `views/partials/result-card.ejs`, `views/results.ejs`, `views/program.ejs`; `public/css/main.css`; `README.md` and this file; tests `catalog-search`, `catalog-waits`, `catalog-profile`, `search-routes`, `program-routes`, `migration-constraints`, `seed-data`, `seed-report` and `db/foundation`.
 
-## Verification of the December 3 repairs (commands actually run on the final code)
+## Verification after the repairs (commands actually run on the repaired code)
 
-All test runs used PowerShell from `C:\Users\amber\Desktop\Projects\SteadRoute`; see the first known gap.
+All runs used PowerShell from `C:\Users\amber\Desktop\Projects\SteadRoute`.
 
-Automated:
-- **`npm run check`:** 50/50 files pass syntax checking, the schema is valid, and `npm test` passes **304/304** (0 failed, 0 skipped, 0 cancelled), up from 292. What changed:
-  - **Migration rules:** 366 days moved from rejected to accepted, the integer limit (2,147,483,647) is accepted, and one day more is refused by the column type ("integer out of range").
-  - **Unit tests:**
-    - any whole number accepted for all four activities, with blank as any wait, 0 as immediately, and leading zeros and spaces allowed;
-    - negative, fractional, malformed and oversized input refused with the typed values kept;
-    - a 10-day visitor maximum includes waits of 9 and 10 days and excludes 11;
-    - a 366-day confirmed wait is normalized, excluded at 365, and included at 366 and at the integer limit;
-    - tampered applied values (-5, 10.5, 2147483648) are ignored, while a custom 10 survives the applied field;
-    - the indefinite label is "Waiting period has no set end", with its note.
-  - **HTTP tests:**
-    - the panel now has four open whole-day fields and no selects;
-    - six invalid entries (`-1`, `10.5`, `ten days`, `1e3`, `2147483648`, and a 20-digit number) each keep the typed value, the error link and `aria-invalid`, and the last applied 10-day results;
-    - a custom 10-day limit survives Apply, Cancel and the profile round trip;
-    - for both the demo and the database catalog source: the 9, 10 and 11-day case, a 366-day wait (excluded at 365, included at 366, with "Within 2,147,483,647 days" in the summary at the limit), and an indefinite phone wait showing "Waiting period has no set end" with its note, flagged when included and never matched strictly.
-- **`npm run test:browser`:** **55/55** in headless Chrome 157.0.8103.79, 0 skipped, up from 51.
-  - The existing wait journeys now type their limits (7, 14, 0) instead of using arrow keys in a select.
-  - Four new keyboard-only journeys at 1280 and 390 px, with JavaScript on and off, each:
-    - types 10.5 and applies, then checks the error title, the kept value, focus on the error summary and the four unchanged results;
-    - corrects it to 10 and applies, leaving only Canyon Path with "Visitors: within 10 days";
-    - types 20 and selects Cancel changes, which restores 10;
-    - opens the profile and returns, still at 10, with the next Tab reaching the card's button.
-  - The pending-status check confirms scripts were off where intended. The navigation audit and the no-external-request and no-console-error checks still pass.
-- **Database tests without a database:** `node --test "test/db/*.test.js"` reports all **36** as skipped (one new).
-- **Mutation check** (scratchpad script): 9 of 9 reintroduced faults caught, with every file restored byte for byte and `git status` and `git diff` unchanged. The faults:
-  - the fixed list restored (9 failing tests);
-  - a one-year cap restored in normalization (3);
-  - a one-year cap restored in the database (2);
-  - negative numbers accepted (3);
-  - fractions truncated instead of refused (3);
-  - oversized values clamped instead of refused (3);
-  - the typed value dropped on error (2);
-  - the old indefinite label (3);
-  - the indefinite note hidden (3).
+- **`npm run check`:** 54/54 files pass syntax checking, the schema is valid, and `npm test` passes **365/365** (0 failed, 0 skipped), up from 356. The changes:
+  - **7 new migration rules:** a combined household without a shared maximum, with a maximum of 1, or with ages; mutually exclusive arrangements carrying a maximum; and three accepted rows (a maximum of 2, mutually exclusive with a note, and the largest database count).
+  - **2 new unit tests:** full, partial and no band coverage, including under 5 against ages 1 to 12 with the box off and on; and the combination cases (within and over a shared limit, the shared limit capping one kind, mutually exclusive arrangements, separate permissions with unknown joint eligibility, and no visits topic).
+  - **Updated unit tests:** the mixed and whole-household tests, the count range (21 accepted, 2,147,483,648 refused), the largest form at 2,147,483,647 per count, and the wording.
+  - **Updated HTTP tests, on fictional test records:**
+    - Canyon Path's profile now has five household rows;
+    - validation with 2,147,483,648 kept as typed;
+    - the combined row on the whole-household card;
+    - 4 children excluded even with the box on;
+    - under 5 against Mesa's ages 1 to 12, absent with the box off and flagged with it on;
+    - a child plus a partner at Desert Crossing, flagged for partner and living together;
+    - the largest form through a profile and back.
+- **`npm run test:browser`:** **63/63** in headless Chrome, 0 failed, 0 skipped. No browser test changed.
+- **Database tests without a database:** `node --test "test/db/*.test.js"` (no `.env`) skipped all **41** (1 new). `npm run test:db` loads the local `.env`, whose `TEST_DATABASE_URL` is still a placeholder host, so it reported 41 cancelled with "Can't reach database server". That is local configuration, not a code result (see Known gaps).
 
-Database checks on the stand-in: PGlite 0.4.3 over `pglite-socket` 0.1.3, with Prisma 7.10.1 and `@prisma/adapter-pg`. The scratchpad harness used fresh databases on localhost ports 55432 and 55433, with a preload limiting pg pools to one connection, and was stopped afterwards.
-- `prisma migrate deploy` applied all three migrations, including the repaired days rule, to both fresh databases.
-- **The 13 affected Prisma tests, selected by name, pass 13/13:** the 3 search catalog tests, the 6 profile tests, and 4 wait tests. The wait tests cover:
-  - demo and database parity for six filter cases;
-  - a new storage test that writes 366-day and 2,147,483,647-day confirmed waits through Prisma, reads them back unchanged, excludes the 366-day wait at 365 and includes it at 366, and excludes the integer-limit wait at one day less;
-  - only the displayed version's waits applying;
-  - seven invalid writes each failing the named constraint, with -1 days replacing the old 366-day case.
-- `prisma db seed` twice, then `node scripts/verify-seed.js`: idempotent (10/10 waits, 29/29 facts), and verification passed.
-- **Demo and database parity over HTTP**, with the app running with `CATALOG_SOURCE=database` on port 3126 beside the in-memory demo app: 14 of 14 filtered searches were identical card by card, comparing cards, wait facts, flags, applied summaries and broadening counts. The 14 were the earlier 8 plus 10 days, 13 days with work within 1 day, 366 days with inclusion, the integer limit, and two invalid entries (10.5 and 2147483648) that each kept the last 10-day results.
+Database checks on a freshly started stand-in, stopped afterwards: PGlite 0.4.3 over `pglite-socket` with Prisma 7.10.1, two new in-memory databases on localhost ports 55432 and 55433, one pg connection per pool.
+- `prisma migrate deploy` applied all four migrations, including the edited family migration, to both fresh databases.
+- **19/19 affected Prisma tests pass** (the search catalog, program profiles, typed waits, typed family facts and seed report groups). They include:
+  - **Whole household:** the whole-household test now proves that separate permissions alone leave Riverbend excluded, or flagged for living together with the box on. A combined-household row with a shared maximum of 5, written through Prisma, then confirms the 5-person household, and the capacity and age exclusions still hold.
+  - **New partial-band and largest-count test:** under 5 against ages 1 to 12 is excluded with the box off and flagged with it on; 5 to 12 is confirmed; 13 to 17 is excluded. Riverbend's mutually exclusive arrangements exclude a child plus a partner, while Desert's unknowns are flagged. Other members stored at 2,147,483,647 match a request of 2,147,483,647.
+  - **Constraint failures:** eleven invalid writes each fail the named constraint, two of them new for the combined household.
+- `prisma db seed` twice, then `scripts/verify-seed.js` (with the one-connection preload): idempotent at 8 family facts and 10 waits, and verification passed. A first verify run without the preload lost its connection, because the stand-in serves one connection at a time.
+- **Demo and database parity over HTTP:** with `CATALOG_SOURCE=database` on port 3126, **24 of 24** searches were identical card by card to the in-memory demo. These are the earlier 20 plus four new ones:
+  - under 5 with unknowns included;
+  - a child plus another member with unknowns included;
+  - the largest household at 2,147,483,647 per count;
+  - a refused 2,147,483,648.
 
-Manual: inspected `wait-filters-narrow.png`, which shows the four "…, in days" fields with the "Any wait" placeholder, Visitors at 14, and the panel stacked above the results.
+  The request log lines carried no criteria.
 
-Before these repairs: 292/292 tests, 51/51 browser checks, 12/12 targeted Prisma tests and 11/11 mutation faults caught, as Codex reviewed on December 3. That round's detailed record is in the previous version of this file.
+## Original slice verification (before the repairs)
+
+- **`npm run check`:** 54/54 files pass syntax checking, the schema is valid, and `npm test` passes **356/356** (0 failed, 0 skipped), up from 304. New:
+  - 22 migration rules for family facts (missing, zero or out-of-range limits, limits on topics or states that may not carry them, notes on unknown rows, missing or whitespace-only notes on conditional rows, duplicates, missing versions);
+  - 16 unit tests: normalization; a positive whole-household match; capacity at 3/4 children and 2/3 others; age bands at the 4/5 and 12/13 boundaries; mixed known and unknown facts; each support alone and in pairs; conditional support; Canyon Path's 7-day visits versus children with unknowns included; Just me; typed facts only; superseded versions; parsing and validation; the applied round trip; the largest form within limits; broadening; wording;
+  - 11 HTTP tests: panel markup with no name, birth-date or age fields; Canyon Path; its profile facts beside the preserved statements; validation; broadening followed through; on fictional test records a whole-household match with every support, capacity and age boundaries, mixed facts and each support alone, Apply, Cancel and the profile round trip with no household echo, and the largest 22- and 23-field forms through a profile and back; household details absent from logs and only database reads;
+  - 3 seed consistency tests.
+- **`npm run test:browser`:** **63/63** in headless Chrome 157.0.8103.79, 0 skipped, up from 55. Four keyboard-only journeys at 1280 and 390 px with JavaScript on and off follow the walkthrough steps 1 to 5, including opening the disclosure with Enter, checking that the profile does not echo the household, and that Back to results restores the child count, both boxes and the open disclosure, with the next Tab reaching Desert Crossing's button. Layout checks of the open section at 320 and 1280 px (no overflow, targets at least 44 px), a navigation audit with no criteria in any URL, and no external requests or console errors.
+- **Database tests without a database:** all **40** skipped (4 new).
+
+Database checks on the stand-in (PGlite 0.4.3 over `pglite-socket` 0.1.3 with Prisma 7.10.1, scratchpad harness on localhost ports 55432 and 55433, one pg connection per pool, stopped afterwards):
+- `prisma migrate deploy` applied all four migrations to two fresh databases.
+- **17/17 affected Prisma tests pass**, including the 4 new family tests: database and demo give identical family facts and results for four requests; fictional rows written through Prisma give a whole-household match and the capacity and age exclusions; only the displayed version's facts apply; nine invalid writes each fail the named constraint.
+- `prisma db seed` twice, then `node scripts/verify-seed.js`: idempotent (8/8 family facts, 10/10 waits) and verification passed.
+- **Demo and database parity over HTTP:** with `CATALOG_SOURCE=database` on port 3126, 20 of 20 searches were identical card by card to the in-memory demo, including Just me, a child under 5 with its broadening counts, Canyon Path's visits plus a child with unknowns included, a household with partner and childcare, reunification support with unknowns, and an invalid Just me plus partner.
+
+Manual: inspected `family-panel-320.png` (the open section: three child-count fields side by side, checkboxes and hints legible at 320 px).
 
 ## Known gaps and limitations
 
-- **Pre-existing test sensitivity.** Two `test/config.test.js` cases fail when Node starts with a lowercase drive letter in the working directory (`c:\…`, as the Bash tool does). They pass from PowerShell (`C:\…`). This is unrelated and was not changed.
-- **No real PostgreSQL run.** Nothing has run against real PostgreSQL or Neon. The other constraint tests in `npm run test:db` still share one client and have not been run on the stand-in.
-- **Only two policy groups exist.** Family, employment details (job required before entry, shift types, assistance), transportation, accessibility and financial assistance are later slices. Comparison and saves follow.
-- **Typed waits and reviewed statements are entered separately.** The seed test keeps the fixtures aligned, but provider and reviewer editing (milestone 4) must keep them consistent. Profiles do not show typed waits.
-- **No indefinite or longer-than-a-year example in the demo**, because no reviewed statement supports one; synthetic test data covers both.
-- **Very large limits are accepted as typed.** A maximum such as 2,147,483,647 days is valid and simply matches every confirmed wait; no friendlier ceiling was added, per the repair instruction.
-- **The wait fields have no inline unit.** The label says "in days" and the placeholder says "Any wait"; provisional styling.
-- **No SQL push-down.** Filters run in the application after the publication query; a large catalog may need it later.
-- **A long filter panel on narrow screens.** This is provisional styling, pending the owner's visual selection.
+- **Pre-existing test sensitivity.** Two `test/config.test.js` cases fail when Node starts with a lowercase drive letter in the working directory (`c:\…`, as the Bash tool does). They pass from PowerShell (`C:\…`). Unrelated and unchanged.
+- **No real PostgreSQL run.** Nothing has run against real PostgreSQL or Neon. The older constraint tests in `npm run test:db` still share one client and have not run on the stand-in.
+- **No positive family match in the demo.** No fixture has reviewed family-support statements; fictional test records cover it.
+- **Fixed age bands.** A program whose range only partly covers a band (for example, ages 1 to 12 against under 5) can never be a confirmed match for that band; it is shown only as unconfirmed.
+- **Combined-household facts must be entered explicitly.** No fixture has one, so every mixed household is unconfirmed in the demo. Provider and reviewer editing (milestone 4) must capture the shared limit or the mutual exclusion.
+- **`npm run test:db` and the local `.env`.** The untracked `.env` holds a placeholder `TEST_DATABASE_URL`, so `npm run test:db` cancels rather than skips. Remove that line or point it at a disposable database. The untracked file was not edited.
+- **Typed facts and reviewed statements are entered separately.** The seed test keeps fixtures aligned; provider and reviewer editing (milestone 4) must keep them consistent.
+- **Remaining policy groups:** employment details, transportation, accessibility and financial assistance; then comparison and saves.
+- **No SQL push-down.** Filters run in the application after the publication query.
+- **A long filter panel.** The household section is collapsible, but the panel is still long on narrow screens; provisional styling.
 - **Workflows not built:** questions, applications, saves, reporting and sign-in.
-- **No street address on profiles.** Profiles show the city only.
 - **POST trade-offs.** Results and profiles opened from results cannot be bookmarked, and reloading asks to resend the form.
-- **Seeded fixtures expire in a database.** They leave search and profiles on January 18, 2027 at 17:00 UTC; the in-memory demo is unaffected.
-- **Not rerun from milestone 1:** `npm audit` (3 high-severity advisories through the Prisma CLI), and npm withheld the Prisma install scripts.
-- **Browser coverage** is desktop Chrome emulation only: no assistive technology, Safari or Firefox, physical tablets or proxy users.
+- **Seeded fixtures expire in a database** on January 18, 2027 at 17:00 UTC; the in-memory demo is unaffected.
+- **Not rerun from milestone 1:** `npm audit` (3 high-severity advisories through the Prisma CLI).
+- **Browser coverage** is desktop Chrome emulation only.
 - **Local configuration.** The local `.env` still holds placeholder database URLs.
 - **Outdated AGENTS.md paragraph.** Its "Current state" paragraph still describes milestone 1 as awaiting a checkpoint.
 
 ## Next task
 
-1. Owner checkpoints the reviewed slice on `codex/policy-filters-waits-intake`. Suggested commit message: `Add waiting-period and intake filters`.
-2. Next milestone 2 slices: the remaining policy groups (family, employment details, transportation, accessibility, financial assistance) with typed facts, then comparison of up to three programs. Saves depend on sign-in (milestone 3).
-3. Real database evidence: configure an authorized development database and a disposable test database, then run `db:migrate`, `db:seed` twice, `db:verify`, `npm run test:db` (36 tests) and the app with `CATALOG_SOURCE=database`.
+1. Owner checkpoints the reviewed slice on `codex/policy-filters-family`. Suggested commit message: `Add household and family support filters`.
+2. Next milestone 2 slices: employment details, transportation, accessibility and financial assistance, then comparison of up to three programs. Saves depend on sign-in (milestone 3).
+3. Real database evidence: configure an authorized development database and a disposable test database, then run `db:migrate`, `db:seed` twice, `db:verify`, `npm run test:db` (40 tests) and the app with `CATALOG_SOURCE=database`.
 
 Not authorized by this slice: staging, commits, pushes, deployment, service provisioning, paid calls, approving npm install scripts, and contact with real providers.
+
+## Milestone 2, slice 3 (committed as `e01cfcc`)
+
+Waiting-period and intake filters: typed, version-scoped waits (`listing_wait_periods`) for work start, personal outings, visitors and phone use, each the person's own inclusive maximum in whole days (0 = immediately, blank = any wait, up to the PostgreSQL integer limit), matched only against confirmed days; unknown, conditional and indefinite waits only by explicit, marked inclusion; Desert Crossing's immediate work kept separate from its overnight-shift note; **Accepting applications only** matching that status alone. Codex independently verified the repaired state on December 3: 304/304 tests, 55/55 browser checks and 13/13 affected Prisma tests on fresh PGlite, with seed runs, verification and 14 HTTP cases on both catalog sources. The full record is in this file as committed in `e01cfcc`.
 
 ## Milestone 2, slice 2 (committed as `644c1af`)
 

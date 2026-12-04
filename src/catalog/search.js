@@ -30,12 +30,16 @@ import { WAIT_ACTIVITIES, MAX_WAIT_DAYS, UNKNOWN_WAIT, parseWaitDays, waitOutcom
 import { distanceMiles, hasCoordinates } from "./geo.js";
 import { recurringCostSummary, upfrontCostSummary, budgetOutcome, comparableWeeklyCents } from "./costs.js";
 import { isFresh, reviewDate } from "./freshness.js";
+import { CHILD_BANDS, SUPPORT_CHOICES, FAMILY_NOUNS, MAX_HOUSEHOLD_COUNT, parseHouseholdCount, familyOutcome, hasFamilyRequest, hasHousehold, requestedSupports, noFamilyRequest } from "./family.js";
 
 export const RADIUS_OPTIONS = Object.freeze([5, 10, 25, 50]);
 export const DEFAULT_RADIUS = 10;
 export const MAX_PLACE_LENGTH = 80;
 export const MAX_WEEKLY_CENTS = 1_000_000; // $10,000 a week
-export const MAX_APPLIED_LENGTH = 500;
+// The hidden applied-search field. The longest valid applied search (every
+// filter at its largest value, with an 80-character place fully percent-
+// encoded) is well under this; a test computes it.
+export const MAX_APPLIED_LENGTH = 1000;
 
 export const SORT_LABELS = Object.freeze({
   nearest: "Nearest first",
@@ -128,6 +132,11 @@ export function readSearchForm(query, placeIndex) {
     waits: Object.fromEntries(WAIT_ACTIVITIES.map(({ field }) => [field, text(query[field]).trim()])),
     waitUnknown: isChecked(query.waitUnknown),
     accepting: isChecked(query.accepting),
+    alone: isChecked(query.householdAlone),
+    partner: isChecked(query.partner),
+    counts: Object.fromEntries([...CHILD_BANDS.map(({ field }) => field), "otherMembers"].map((field) => [field, text(query[field]).trim()])),
+    supports: Object.fromEntries(SUPPORT_CHOICES.map(({ field }) => [field, isChecked(query[field])])),
+    familyUnknown: isChecked(query.familyUnknown),
     sort: text(query.sort).trim(),
   };
   const errors = [];
@@ -167,6 +176,30 @@ export function readSearchForm(query, placeIndex) {
   }
   const anyWait = Object.values(maxWaitDays).some((days) => days !== null);
 
+  // Household: counts and age bands only (never names or birth dates), each
+  // a whole number from 0 up to the database integer limit; blank is 0.
+  const counts = {};
+  const countErrors = [];
+  for (const { field, noun } of [...CHILD_BANDS, { field: "otherMembers", noun: "other household members" }]) {
+    const parsed = parseHouseholdCount(raw.counts[field]);
+    if (parsed.problem === "too-large") countErrors.push({ field, message: `Enter ${MAX_HOUSEHOLD_COUNT.toLocaleString("en-US")} or fewer ${noun}, or leave it blank.` });
+    else if (parsed.problem) countErrors.push({ field, message: `Enter how many ${noun} as a whole number, such as 0, 1 or 2, or leave it blank.` });
+    else counts[field] = parsed.count;
+  }
+  const family = Object.freeze({
+    alone: raw.alone,
+    ...Object.fromEntries(CHILD_BANDS.map(({ key, field }) => [key, counts[field] ?? 0])),
+    partner: raw.partner,
+    otherMembers: counts.otherMembers ?? 0,
+    ...Object.fromEntries(SUPPORT_CHOICES.map(({ topic, field }) => [topic, raw.supports[field]])),
+  });
+  // "Just me" cannot be combined with anyone else. Errors follow the form's
+  // order: Just me, then the counts.
+  if (raw.alone && (raw.partner || Object.values(counts).some((count) => count > 0))) {
+    errors.push({ field: "householdAlone", message: "Choose Just me, or enter the people who would live with you, but not both." });
+  }
+  errors.push(...countErrors);
+
   let sortChoice = null;
   if (raw.sort !== "") {
     if (SORT_CHOICES.includes(raw.sort)) sortChoice = raw.sort;
@@ -182,6 +215,12 @@ export function readSearchForm(query, placeIndex) {
     ...Object.fromEntries(WAIT_ACTIVITIES.map(({ field }) => [field, raw.waits[field]])),
     waitUnknown: raw.waitUnknown,
     accepting: raw.accepting,
+    householdAlone: raw.alone,
+    partner: raw.partner,
+    // Counts keep exactly what was typed (surrounding spaces aside), valid or not.
+    ...raw.counts,
+    ...raw.supports,
+    familyUnknown: raw.familyUnknown,
     sort: errors.some((e) => e.field === "sort") ? "" : raw.sort,
   };
 
@@ -196,6 +235,8 @@ export function readSearchForm(query, placeIndex) {
     maxWaitDays: Object.freeze(maxWaitDays),
     includeUnknownWaits: anyWait && raw.waitUnknown,
     acceptingOnly: raw.accepting,
+    family,
+    includeUnknownFamily: hasFamilyRequest(family) && raw.familyUnknown,
     sortChoice,
   });
   // After a successful search the form shows the applied criteria.
@@ -211,6 +252,12 @@ export function formValuesFor(criteria) {
     ...Object.fromEntries(WAIT_ACTIVITIES.map(({ activity, field }) => [field, Number.isSafeInteger(criteria?.maxWaitDays?.[activity]) ? String(criteria.maxWaitDays[activity]) : ""])),
     waitUnknown: criteria?.includeUnknownWaits === true,
     accepting: criteria?.acceptingOnly === true,
+    householdAlone: criteria?.family?.alone === true,
+    partner: criteria?.family?.partner === true,
+    ...Object.fromEntries(CHILD_BANDS.map(({ key, field }) => [field, criteria?.family?.[key] > 0 ? String(criteria.family[key]) : ""])),
+    otherMembers: criteria?.family?.otherMembers > 0 ? String(criteria.family.otherMembers) : "",
+    ...Object.fromEntries(SUPPORT_CHOICES.map(({ topic, field }) => [field, criteria?.family?.[topic] === true])),
+    familyUnknown: criteria?.includeUnknownFamily === true,
     sort: criteria?.sortChoice ?? "",
   };
 }
@@ -231,6 +278,15 @@ export function formFields(criteria) {
   for (const { activity, field } of waits) fields.push([field, String(criteria.maxWaitDays[activity])]);
   if (waits.length > 0 && criteria.includeUnknownWaits) fields.push(["waitUnknown", "1"]);
   if (criteria.acceptingOnly) fields.push(["accepting", "1"]);
+  const family = criteria.family;
+  if (family) {
+    if (family.alone) fields.push(["householdAlone", "1"]);
+    for (const { key, field } of CHILD_BANDS) if (family[key] > 0) fields.push([field, String(family[key])]);
+    if (family.partner) fields.push(["partner", "1"]);
+    if (family.otherMembers > 0) fields.push(["otherMembers", String(family.otherMembers)]);
+    for (const { topic, field } of SUPPORT_CHOICES) if (family[topic]) fields.push([field, "1"]);
+    if (hasFamilyRequest(family) && criteria.includeUnknownFamily) fields.push(["familyUnknown", "1"]);
+  }
   if (criteria.sortChoice) fields.push(["sort", criteria.sortChoice]);
   return fields;
 }
@@ -260,6 +316,7 @@ export function parseAppliedCriteria(value, placeIndex) {
       ...Object.fromEntries(WAIT_ACTIVITIES.map(({ field }) => [field, params.get(field) ?? ""])),
       waitUnknown: params.get("waitUnknown") ?? "",
       accepting: params.get("accepting") ?? "",
+      ...Object.fromEntries(["householdAlone", "partner", ...CHILD_BANDS.map(({ field }) => field), "otherMembers", ...SUPPORT_CHOICES.map(({ field }) => field), "familyUnknown"].map((field) => [field, params.get(field) ?? ""])),
       sort: params.get("sort") ?? "",
     },
     placeIndex,
@@ -298,6 +355,16 @@ function evaluate(listing, criteria) {
   // Accepting applications excludes waitlist only, not accepting and
   // unknown. It is never relaxed by an "include unconfirmed" choice.
   if (criteria.acceptingOnly && listing.intakeStatus !== "ACCEPTING_APPLICATIONS") return null;
+  // Family: the whole request needs confirmed support within the program's
+  // stated limits. A confirmed incompatibility always excludes, even when
+  // unconfirmed family details are included.
+  let unconfirmedFamily = [];
+  if (hasFamilyRequest(criteria.family)) {
+    const outcome = familyOutcome(listing.family, criteria.family);
+    if (outcome.excluded) return null;
+    if (outcome.unconfirmed.length > 0 && !criteria.includeUnknownFamily) return null;
+    unconfirmedFamily = outcome.unconfirmed;
+  }
   return {
     listing,
     distanceMiles: miles,
@@ -306,6 +373,7 @@ function evaluate(listing, criteria) {
     budget,
     costUnconfirmedIncluded: budget === "unknown",
     unconfirmedWaits: Object.freeze(unconfirmedWaits),
+    unconfirmedFamily: Object.freeze(unconfirmedFamily),
   };
 }
 
@@ -353,6 +421,7 @@ export function searchListings(listings, criteria, { now } = {}) {
       total: results.length,
       unconfirmedCost: results.filter((r) => r.costUnconfirmedIncluded).length,
       unconfirmedWait: results.filter((r) => r.unconfirmedWaits.length > 0).length,
+      unconfirmedFamily: results.filter((r) => r.unconfirmedFamily.length > 0).length,
       fictional: results.filter((r) => r.listing.isFictional).length,
     },
   };
@@ -388,6 +457,20 @@ export function broadeningOptions(listings, criteria, { now } = {}) {
   }
   if (criteria.acceptingOnly) {
     options.push({ kind: "any-intake", label: "Include programs with any intake status", criteria: { ...criteria, acceptingOnly: false } });
+  }
+  const family = criteria.family;
+  if (hasFamilyRequest(family)) {
+    if (!criteria.includeUnknownFamily) {
+      options.push({ kind: "unknown-family", label: "Also show programs whose family details are not confirmed", criteria: { ...criteria, includeUnknownFamily: true } });
+    }
+    const withFamily = (next) => ({ ...criteria, family: Object.freeze(next), includeUnknownFamily: hasFamilyRequest(next) && criteria.includeUnknownFamily === true });
+    if (hasHousehold(family)) {
+      const { alone, under5, age5to12, age13to17, partner, otherMembers } = noFamilyRequest();
+      options.push({ kind: "any-household", label: "Remove the household preference", criteria: withFamily({ ...family, alone, under5, age5to12, age13to17, partner, otherMembers }) });
+    }
+    for (const topic of requestedSupports(family)) {
+      options.push({ kind: `any-support-${topic}`, label: `Remove the ${FAMILY_NOUNS[topic]} requirement`, criteria: withFamily({ ...family, [topic]: false }) });
+    }
   }
   if (criteria.place) {
     options.push({

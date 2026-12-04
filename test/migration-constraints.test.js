@@ -41,6 +41,9 @@ const factVersion = id("e1");
 const fact = (vals, factId = id("fa1")) =>
   `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_facts (id, listing_version_id, fact_key, state, statement, updated_at) VALUES ('${factId}', '${factVersion}', ${vals}, now())`;
 // A typed wait row (activity, state, days, note) on its own draft listing version.
+// A typed family fact row on its own draft listing version.
+const family = (vals, factId = id("ca1")) =>
+  `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_family_facts (id, listing_version_id, topic, state, max_count, min_age_years, max_age_years, note, updated_at) VALUES ('${factId}', '${factVersion}', ${vals}, now())`;
 const wait = (vals, waitId = id("da1")) =>
   `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_wait_periods (id, listing_version_id, activity, state, days, note, updated_at) VALUES ('${waitId}', '${factVersion}', ${vals}, now())`;
 const profile = `INSERT INTO participant_profiles (id, account_id, current_facility_id, updated_at) VALUES ('${id("d1")}', '${P1}', '${F1}', now())`;
@@ -166,6 +169,39 @@ const GROUPS = {
     ["the same activity twice for one version", `${wait("'VISITORS','CONFIRMED',7,NULL")}; ${wait("'VISITORS','CONFIRMED',14,NULL", id("da2"))}`, "listing_wait_periods_listing_version_id_activity_key"],
     ["a wait for a missing listing version", `INSERT INTO listing_wait_periods (id, listing_version_id, activity, state, updated_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'VISITORS', 'UNKNOWN', now())`, "listing_wait_periods_listing_version_id_fkey"],
   ],
+  // Columns: topic, state, max_count, min_age_years, max_age_years, note.
+  // CHECK constraints run alphabetically (limits before note).
+  "typed family facts": [
+    ["children accepted without a maximum number", family("'CHILDREN','AVAILABLE',NULL,0,12,NULL"), "listing_family_facts_limits_check"],
+    ["children accepted with a maximum of 0", family("'CHILDREN','AVAILABLE',0,0,12,NULL"), "listing_family_facts_limits_check"],
+    ["children accepted without an age range", family("'CHILDREN','AVAILABLE',3,NULL,NULL,NULL"), "listing_family_facts_limits_check"],
+    ["children accepted from age -1", family("'CHILDREN','AVAILABLE',3,-1,12,NULL"), "listing_family_facts_limits_check"],
+    ["children accepted up to age 18", family("'CHILDREN','AVAILABLE',3,0,18,NULL"), "listing_family_facts_limits_check"],
+    ["children accepted with the youngest age above the oldest", family("'CHILDREN','AVAILABLE',3,12,5,NULL"), "listing_family_facts_limits_check"],
+    ["children accepted, up to 3 aged 0 to 12", family("'CHILDREN','AVAILABLE',3,0,12,NULL"), null],
+    ["children accepted, 1 aged exactly 17", family("'CHILDREN','AVAILABLE',1,17,17,NULL"), null],
+    ["other members accepted without a maximum number", family("'OTHER_MEMBERS','AVAILABLE',NULL,NULL,NULL,NULL"), "listing_family_facts_limits_check"],
+    ["other members accepted with an age range", family("'OTHER_MEMBERS','AVAILABLE',2,18,99,NULL"), "listing_family_facts_limits_check"],
+    ["other members accepted, up to 2", family("'OTHER_MEMBERS','AVAILABLE',2,NULL,NULL,NULL"), null],
+    ["one combined household without a shared maximum", family("'COMBINED_HOUSEHOLD','AVAILABLE',NULL,NULL,NULL,NULL"), "listing_family_facts_limits_check"],
+    ["one combined household with a shared maximum of 1", family("'COMBINED_HOUSEHOLD','AVAILABLE',1,NULL,NULL,NULL"), "listing_family_facts_limits_check"],
+    ["one combined household with an age range", family("'COMBINED_HOUSEHOLD','AVAILABLE',4,0,17,NULL"), "listing_family_facts_limits_check"],
+    ["one combined household, up to 2 people in total", family("'COMBINED_HOUSEHOLD','AVAILABLE',2,NULL,NULL,NULL"), null],
+    ["mutually exclusive arrangements with a shared maximum", family("'COMBINED_HOUSEHOLD','NOT_AVAILABLE',4,NULL,NULL,NULL"), "listing_family_facts_limits_check"],
+    ["mutually exclusive arrangements", family("'COMBINED_HOUSEHOLD','NOT_AVAILABLE',NULL,NULL,NULL,'One kind of household member at a time.'"), null],
+    ["the largest database count as a maximum", family("'OTHER_MEMBERS','AVAILABLE',2147483647,NULL,NULL,NULL"), null],
+    ["children not accepted but with a maximum number", family("'CHILDREN','NOT_AVAILABLE',3,NULL,NULL,NULL"), "listing_family_facts_limits_check"],
+    ["conditional children with an age range", family("'CHILDREN','CONDITIONAL',NULL,0,12,'With approval'"), "listing_family_facts_limits_check"],
+    ["a partner accepted with a maximum number", family("'PARTNER','AVAILABLE',1,NULL,NULL,NULL"), "listing_family_facts_limits_check"],
+    ["childcare available with a maximum number", family("'CHILDCARE','AVAILABLE',5,NULL,NULL,NULL"), "listing_family_facts_limits_check"],
+    ["conditional childcare without a note", family("'CHILDCARE','CONDITIONAL',NULL,NULL,NULL,NULL"), "listing_family_facts_note_check"],
+    ["conditional partner with only a tab and a newline as its note", family(String.raw`'PARTNER','CONDITIONAL',NULL,NULL,NULL,E'\t\n'`), "listing_family_facts_note_check"],
+    ["unknown children with a note", family("'CHILDREN','UNKNOWN',NULL,NULL,NULL,'Source is silent'"), "listing_family_facts_note_check"],
+    ["not accepted with a note, and support available", `${family("'PARTNER','NOT_AVAILABLE',NULL,NULL,NULL,'Single residents only.'")}; ${family("'REUNIFICATION_SUPPORT','AVAILABLE',NULL,NULL,NULL,NULL", id("ca2"))}`, null],
+    ["conditional parenting support with a note", family("'PARENTING_SUPPORT','CONDITIONAL',NULL,NULL,NULL,'Weekly group by referral.'"), null],
+    ["the same topic twice for one version", `${family("'CHILDREN','NOT_AVAILABLE',NULL,NULL,NULL,NULL")}; ${family("'CHILDREN','UNKNOWN',NULL,NULL,NULL,NULL", id("ca2"))}`, "listing_family_facts_listing_version_id_topic_key"],
+    ["a family fact for a missing listing version", `INSERT INTO listing_family_facts (id, listing_version_id, topic, state, updated_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'CHILDCARE', 'UNKNOWN', now())`, "listing_family_facts_listing_version_id_fkey"],
+  ],
 };
 
 describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
@@ -201,7 +237,7 @@ describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
     const tables = (await db.query("select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")).rows[0].n;
     const checks = (await db.query("select count(*)::int as n from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace")).rows[0].n;
     t.diagnostic(`engine: PGlite 0.4.3 (${version}, WebAssembly, in-process); ${tables} tables; ${checks} CHECK constraints`);
-    assert.equal(tables, 16);
+    assert.equal(tables, 17);
     assert.ok(checks >= 30);
   });
 

@@ -31,3 +31,70 @@
             <p class="field__hint" id="accepting-hint">Leaves out waitlist only, not accepting and unconfirmed intake. Accepting applications does not mean a bed is available.</p>
           </div>
         </fieldset>
+<%
+  // Household and family support: counts and age bands only, never names or
+  // birth dates. Open whenever something is entered or needs correcting.
+  const countFields = [...childBands.map((band) => band.field), "otherMembers"];
+  const familyErrors = ["householdAlone", ...countFields].some((field) => errorFor(field));
+  const familyOpen = familyErrors || values.householdAlone || values.partner || values.familyUnknown || countFields.some((field) => values[field] !== "") || supportChoices.some(({ field }) => values[field]);
+  const countInput = (field, label) => {
+    const error = errorFor(field);
+    return { field, label, error, describedBy: describedBy("household-hint", error && `${field}-error`) };
+  };
+  const aloneError = errorFor("householdAlone");
+%>
+        <details class="filter-details"<% if (familyOpen) { %> open<% } %>>
+          <summary class="filter-details__summary">Household and family support</summary>
+          <fieldset class="filter-group">
+            <legend class="filter-group__legend">Who would live with you</legend>
+            <p class="field__hint" id="household-hint">Counts and age groups only. Leave this blank for no household preference. Visits are a separate rule. This stays in this search and is never sent to a program.</p>
+<% if (aloneError) { %>
+            <p class="field__error" id="householdAlone-error"><span class="visually-hidden">Error: </span><%= aloneError %></p>
+<% } %>
+            <div class="field field--check<%= aloneError ? " field--error" : "" %>">
+              <input class="checkbox" type="checkbox" id="householdAlone" name="householdAlone" value="1"<% if (values.householdAlone) { %> checked<% } %> aria-describedby="<%= describedBy("household-hint", aloneError && "householdAlone-error") %>"<% if (aloneError) { %> aria-invalid="true"<% } %>>
+              <label class="checkbox-label" for="householdAlone">Just me</label>
+            </div>
+            <fieldset class="count-group">
+              <legend class="count-group__legend">Children, by age</legend>
+              <div class="count-group__fields">
+<% for (const band of childBands) { const input = countInput(band.field, band.label); %>
+                <div class="field field--count<%= input.error ? " field--error" : "" %>">
+                  <label class="field__label" for="<%= band.field %>"><%= band.label %></label>
+<% if (input.error) { %>
+                  <p class="field__error" id="<%= band.field %>-error"><span class="visually-hidden">Error: </span><%= input.error %></p>
+<% } %>
+                  <input class="input input--count" id="<%= band.field %>" name="<%= band.field %>" type="text" inputmode="numeric" value="<%= values[band.field] %>" placeholder="0" autocomplete="off" spellcheck="false" aria-describedby="<%= input.describedBy %>"<% if (input.error) { %> aria-invalid="true"<% } %>>
+                </div>
+<% } %>
+              </div>
+            </fieldset>
+            <div class="field field--check">
+              <input class="checkbox" type="checkbox" id="partner" name="partner" value="1"<% if (values.partner) { %> checked<% } %>>
+              <label class="checkbox-label" for="partner">A partner</label>
+            </div>
+<% { const input = countInput("otherMembers", "Other household members"); %>
+            <div class="field field--count<%= input.error ? " field--error" : "" %>">
+              <label class="field__label" for="otherMembers">Other household members</label>
+<% if (input.error) { %>
+              <p class="field__error" id="otherMembers-error"><span class="visually-hidden">Error: </span><%= input.error %></p>
+<% } %>
+              <input class="input input--count" id="otherMembers" name="otherMembers" type="text" inputmode="numeric" value="<%= values.otherMembers %>" placeholder="0" autocomplete="off" spellcheck="false" aria-describedby="<%= input.describedBy %>"<% if (input.error) { %> aria-invalid="true"<% } %>>
+            </div>
+<% } %>
+          </fieldset>
+          <fieldset class="filter-group">
+            <legend class="filter-group__legend">Family support you need</legend>
+<% for (const { field, label } of supportChoices) { %>
+            <div class="field field--check">
+              <input class="checkbox" type="checkbox" id="<%= field %>" name="<%= field %>" value="1"<% if (values[field]) { %> checked<% } %>>
+              <label class="checkbox-label" for="<%= field %>"><%= label %></label>
+            </div>
+<% } %>
+          </fieldset>
+          <div class="field field--check">
+            <input class="checkbox" type="checkbox" id="familyUnknown" name="familyUnknown" value="1"<% if (values.familyUnknown) { %> checked<% } %> aria-describedby="familyUnknown-hint">
+            <label class="checkbox-label" for="familyUnknown">Also show programs whose family details are not confirmed</label>
+            <p class="field__hint" id="familyUnknown-hint">Used with a household or support choice. Includes details that are unknown or depend on conditions, marked so they are not mistaken for confirmed matches. A program that confirms it cannot meet your request is never shown.</p>
+          </div>
+        </details>

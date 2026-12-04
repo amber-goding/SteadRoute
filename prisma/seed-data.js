@@ -33,6 +33,7 @@ const T = {
   evidence: 14,
   fact: 15,
   wait: 16,
+  familyFact: 17,
 };
 
 const REVIEWED = new Date("2026-11-19T17:00:00.000Z");
@@ -320,6 +321,34 @@ export const listingWaitPeriods = [
   wait("desert", "VISITORS", "CONDITIONAL", null, "By arrangement with staff."),
 
   wait("mesa", "WORK_START", "UNKNOWN"),
+];
+
+// Typed family facts behind the household and family support filters, one
+// per version and topic, consistent with the reviewed statements above.
+// Every listing confirms it houses people returning from incarceration, so a
+// resident living alone is accepted. Canyon Path's reviewed family-housing
+// statement rules out children, partners and other household members. No
+// other household or support fact has a reviewed statement behind it, so it
+// stays unknown (Mesa Grove has one explicit UNKNOWN row to exercise that
+// form). Positive family matches are covered by fictional test records.
+let familyNumber = 0;
+const familyFact = (version, topic, state, limits = {}, note = null) => {
+  familyNumber += 1;
+  return { id: seedId(T.familyFact, familyNumber), listingVersionId: listingVersionIds[version], topic, state, maxCount: limits.maxCount ?? null, minAgeYears: limits.minAgeYears ?? null, maxAgeYears: limits.maxAgeYears ?? null, note };
+};
+
+export const listingFamilyFacts = [
+  familyFact("canyon", "PARTICIPANT_ALONE", "AVAILABLE"),
+  familyFact("canyon", "CHILDREN", "NOT_AVAILABLE"),
+  familyFact("canyon", "PARTNER", "NOT_AVAILABLE"),
+  familyFact("canyon", "OTHER_MEMBERS", "NOT_AVAILABLE"),
+
+  familyFact("riverbend", "PARTICIPANT_ALONE", "AVAILABLE"),
+
+  familyFact("desert", "PARTICIPANT_ALONE", "AVAILABLE"),
+
+  familyFact("mesa", "PARTICIPANT_ALONE", "AVAILABLE"),
+  familyFact("mesa", "CHILDREN", "UNKNOWN"),
 ];
 
 // Every grant is attributed and follows a plausible authority chain:

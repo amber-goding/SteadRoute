@@ -4,11 +4,15 @@ import { DEMO_REFERENCE_POINTS_NOTICE } from "../catalog/reference-points.js";
 import { hasCoordinates } from "../catalog/geo.js";
 import { plural } from "../catalog/format.js";
 import { WAIT_ACTIVITIES, appliedWaitActivities } from "../catalog/waits.js";
+import { CHILD_BANDS, SUPPORT_CHOICES, FAMILY_LABELS, MAX_HOUSEHOLD_COUNT, requestedTopics } from "../catalog/family.js";
 
 // Search criteria travel only in POST bodies, never in URLs, so a
 // destination or budget is not left in a shared device's browser history.
-// The form has a handful of short fields, so the limits are small.
-export const readForm = express.urlencoded({ extended: false, limit: "4kb", parameterLimit: 20 });
+// The largest valid form has 23 fields (every filter, the hidden applied
+// search and the intent) and stays well under 4 KB even with the longest
+// values; a test posts it. The limits stay small so oversized bodies fail.
+export const MAX_FORM_FIELDS = 32;
+export const readForm = express.urlencoded({ extended: false, limit: "4kb", parameterLimit: MAX_FORM_FIELDS });
 
 export const firstText = (value) => {
   const v = Array.isArray(value) ? value[0] : value;
@@ -59,6 +63,11 @@ export function searchRouter({ catalog, placeIndex }) {
       automaticSortLabels: AUTOMATIC_SORT_LABELS,
       waitActivities: WAIT_ACTIVITIES,
       appliedWaits: applied ? appliedWaitActivities(applied) : [],
+      childBands: CHILD_BANDS,
+      supportChoices: SUPPORT_CHOICES,
+      familyLabels: FAMILY_LABELS,
+      maxHouseholdCount: MAX_HOUSEHOLD_COUNT,
+      appliedFamilyTopics: applied ? requestedTopics(applied.family) : [],
       appliedQuery: applied ? toQueryString(applied) : null,
       showingPrevious,
       search,
