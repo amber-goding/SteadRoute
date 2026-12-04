@@ -193,3 +193,29 @@
             <p class="field__hint" id="accessibilityUnknown-hint">Used with an accessibility choice. Includes features that are unknown or depend on conditions, marked with the features that are not confirmed so they are not mistaken for confirmed matches. A program that confirms it does not have a feature you chose is never shown.</p>
           </div>
         </details>
+<%
+  // Financial assistance: independent yes/no options, all of which must match.
+  // A payment arrangement is not a grant, and insurance for a service is not
+  // help with housing costs. Open whenever something is chosen.
+  const aidOpen = values.aidUnknown || aidChoices.some(({ field }) => values[field]);
+%>
+        <details class="filter-details" data-aid-filters<% if (aidOpen) { %> open<% } %>>
+          <summary class="filter-details__summary">Financial assistance</summary>
+          <p class="field__hint" id="aid-hint">Choose the options you want. A program matches only when its reviewed listing has confirmed information for every option you choose. Each option stands alone: a payment arrangement is not a grant, and insurance for a service is not help with housing costs. An option in a listing does not guarantee that you would receive funding or coverage, and it does not change the listed housing cost or your weekly budget. These choices stay in this search and are never sent to a program.</p>
+<% for (const group of aidGroups) { %>
+          <fieldset class="filter-group">
+            <legend class="filter-group__legend"><%= group.title %></legend>
+<% for (const { field, label } of aidChoices.filter((choice) => choice.group === group.key)) { %>
+            <div class="field field--check">
+              <input class="checkbox" type="checkbox" id="<%= field %>" name="<%= field %>" value="1"<% if (values[field]) { %> checked<% } %>>
+              <label class="checkbox-label" for="<%= field %>"><%= label %></label>
+            </div>
+<% } %>
+          </fieldset>
+<% } %>
+          <div class="field field--check">
+            <input class="checkbox" type="checkbox" id="aidUnknown" name="aidUnknown" value="1"<% if (values.aidUnknown) { %> checked<% } %> aria-describedby="aidUnknown-hint">
+            <label class="checkbox-label" for="aidUnknown">Also show programs whose financial assistance details are not confirmed</label>
+            <p class="field__hint" id="aidUnknown-hint">Used with a financial assistance choice. Includes options that are unknown or depend on conditions, marked with the options that are not confirmed so they are not mistaken for confirmed matches. A program that confirms it does not offer an option you chose is never shown.</p>
+          </div>
+        </details>

@@ -28,6 +28,9 @@
 <% if (result.unconfirmedAccessibility.length > 0) { %>
               <p class="result-card__flag">Accessibility details not confirmed for <%= fmt.accessibilityNouns(result.unconfirmedAccessibility) %>. Shown because you chose to include unconfirmed accessibility details. It is not a confirmed match for the features you chose.</p>
 <% } %>
+<% if (result.unconfirmedAid.length > 0) { %>
+              <p class="result-card__flag">Financial assistance details not confirmed for <%= fmt.aidNouns(result.unconfirmedAid) %>. Shown because you chose to include unconfirmed financial assistance details. It is not a confirmed match for the options you chose.</p>
+<% } %>
 <% if (result.unconfirmedWaits.length > 0) { %>
               <p class="result-card__flag">Waiting period not confirmed for <%= fmt.waitNouns(result.unconfirmedWaits) %>. Shown because you chose to include unconfirmed waiting periods. It is not a confirmed match for your limit.</p>
 <% } %>
@@ -75,6 +78,13 @@
 <% for (const topic of appliedAccessTopics) { const value = fmt.accessibilityFactValue(topic, listing.accessibility[topic]); %>
                 <div class="facts__item" data-accessibility="<%= topic %>">
                   <dt><%= accessLabels[topic] %></dt>
+                  <dd><%= value.text %><% if (value.detail) { %> <span class="facts__detail"><%= value.detail %></span><% } %></dd>
+                </div>
+<% } %>
+<%# The financial assistance facts for each requested option, from typed facts only. %>
+<% for (const topic of appliedAidTopics) { const value = fmt.aidFactValue(topic, listing.aid[topic]); %>
+                <div class="facts__item" data-aid="<%= topic %>">
+                  <dt><%= aidLabels[topic] %></dt>
                   <dd><%= value.text %><% if (value.detail) { %> <span class="facts__detail"><%= value.detail %></span><% } %></dd>
                 </div>
 <% } %>

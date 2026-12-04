@@ -42,7 +42,7 @@
           <button class="button button--secondary" type="submit" name="intent" value="cancel">Cancel changes</button>
 <% } %>
         </div>
-        <p class="field__hint search-form__later">Filters for eligibility and financial assistance are planned for a later version.</p>
+        <p class="field__hint search-form__later">Filters for eligibility are planned for a later version.</p>
       </form>
 
       <section class="results" aria-labelledby="results-heading">
@@ -108,6 +108,12 @@
 <% } %>
 <% if (appliedAccessTopics.length > 0) { %>
         <p class="results__note">An accessibility match needs confirmed information in the reviewed listing for every feature you chose, within the scope documented in the reviewed listing. Each feature stands alone, and a listed feature is not a statement that the whole program is accessible. Your accessibility choices stay in this search and are not sent to any program.</p>
+<% } %>
+<% if (search.counts.unconfirmedAid > 0) { %>
+        <p class="results__note"><%= fmt.plural(search.counts.unconfirmedAid, "program has", "programs have") %> financial assistance details that are not confirmed and <%= search.counts.unconfirmedAid === 1 ? "is" : "are" %> marked below.</p>
+<% } %>
+<% if (appliedAidTopics.length > 0) { %>
+        <p class="results__note">A financial assistance match needs confirmed information in the reviewed listing for every option you chose. An option documented in the reviewed listing does not guarantee that you would receive funding or coverage, and it does not change the listed housing cost or the weekly budget match. Your financial assistance choices stay in this search and are not sent to any program.</p>
 <% } %>
 <% if (appliedWaits.length > 0) { %>
         <p class="results__note">Waiting periods count from arrival. Only a confirmed number of days matches a limit; waits that depend on conditions or have no set end do not.</p>

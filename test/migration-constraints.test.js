@@ -53,6 +53,9 @@ const transport = (vals, factId = id("cd1")) =>
 // A typed accessibility fact row (topic, state, scope, note) on its own draft listing version.
 const access = (vals, factId = id("cf1")) =>
   `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_accessibility_facts (id, listing_version_id, topic, state, scope, note, updated_at) VALUES ('${factId}', '${factVersion}', ${vals}, now())`;
+// A typed financial assistance fact row (topic, state, documentation, note) on its own draft listing version.
+const aid = (vals, factId = id("d11")) =>
+  `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_aid_facts (id, listing_version_id, topic, state, documentation, note, updated_at) VALUES ('${factId}', '${factVersion}', ${vals}, now())`;
 const wait = (vals, waitId = id("da1")) =>
   `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_wait_periods (id, listing_version_id, activity, state, days, note, updated_at) VALUES ('${waitId}', '${factVersion}', ${vals}, now())`;
 const profile = `INSERT INTO participant_profiles (id, account_id, current_facility_id, updated_at) VALUES ('${id("d1")}', '${P1}', '${F1}', now())`;
@@ -279,6 +282,30 @@ const GROUPS = {
     ["the same feature twice for one version", `${access("'GRAB_BARS','NOT_AVAILABLE',NULL,NULL")}; ${access("'GRAB_BARS','UNKNOWN',NULL,NULL", id("cf2"))}`, "listing_accessibility_facts_listing_version_id_topic_key"],
     ["an accessibility fact for a missing listing version", `INSERT INTO listing_accessibility_facts (id, listing_version_id, topic, state, updated_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'GRAB_BARS', 'UNKNOWN', now())`, "listing_accessibility_facts_listing_version_id_fkey"],
   ],
+  "typed financial assistance facts": [
+    ["a documented grant without documentation", aid("'HOUSING_COST_GRANT','AVAILABLE',NULL,NULL"), "listing_aid_facts_documentation_check"],
+    ["a documented grant with blank documentation", aid("'HOUSING_COST_GRANT','AVAILABLE','   ',NULL"), "listing_aid_facts_documentation_check"],
+    ["a documented grant with empty documentation", aid("'HOUSING_COST_GRANT','AVAILABLE','',NULL"), "listing_aid_facts_documentation_check"],
+    ["a documented plan with tab and newline documentation", aid(String.raw`'PAYMENT_ARRANGEMENT','AVAILABLE',E'\t\n',NULL`), "listing_aid_facts_documentation_check"],
+    ["a documented plan with no-break, em and ideographic space documentation", aid(String.raw`'PAYMENT_ARRANGEMENT','AVAILABLE',E'\u00a0\u2003\u3000',NULL`), "listing_aid_facts_documentation_check"],
+    ["a conditional plan without documentation", aid("'PAYMENT_ARRANGEMENT','CONDITIONAL',NULL,'Agreed with staff at intake.'"), "listing_aid_facts_documentation_check"],
+    ["a refused grant with documentation", aid("'HOUSING_COST_GRANT','NOT_AVAILABLE','A county fund',NULL"), "listing_aid_facts_documentation_check"],
+    ["an unknown counseling coverage with documentation", aid("'INSURANCE_COUNSELING','UNKNOWN','Counseling visits',NULL"), "listing_aid_facts_documentation_check"],
+    ["a conditional plan without a note", aid("'PAYMENT_ARRANGEMENT','CONDITIONAL','A weekly payment plan',NULL"), "listing_aid_facts_note_check"],
+    ["a conditional plan with a blank note", aid("'PAYMENT_ARRANGEMENT','CONDITIONAL','A weekly payment plan','   '"), "listing_aid_facts_note_check"],
+    ["an unknown option with a note", aid("'INSURANCE_MEDICAL_CARE','UNKNOWN',NULL,'Source is silent'"), "listing_aid_facts_note_check"],
+    ["a documented option with an empty note", aid("'INSURANCE_COUNSELING','AVAILABLE','Counseling visits',''"), "listing_aid_facts_note_check"],
+    ["a refused option with a blank note", aid("'HOUSING_COST_GRANT','NOT_AVAILABLE',NULL,'   '"), "listing_aid_facts_note_check"],
+    ["a documented grant", aid("'HOUSING_COST_GRANT','AVAILABLE','A county rent assistance fund',NULL"), null],
+    ["a documented grant with a condition", aid("'HOUSING_COST_GRANT','AVAILABLE','A county rent assistance fund','Applications close in spring.'"), null],
+    ["a conditional plan with documentation and condition", aid("'PAYMENT_ARRANGEMENT','CONDITIONAL','A weekly payment plan','Agreed with staff at intake.'"), null],
+    ["insurance for named services", `${aid("'INSURANCE_COUNSELING','AVAILABLE','A fictional state plan may cover counseling visits',NULL")}; ${aid("'INSURANCE_MEDICAL_CARE','AVAILABLE','A fictional state plan may cover clinic visits','Coverage depends on the plan.'", id("d12"))}`, null],
+    ["a refused grant with a reason", aid("'HOUSING_COST_GRANT','NOT_AVAILABLE',NULL,'No assistance fund.'"), null],
+    ["an unknown option stated explicitly", aid("'INSURANCE_COUNSELING','UNKNOWN',NULL,NULL"), null],
+    ["every option once for one version", ["HOUSING_COST_GRANT", "PAYMENT_ARRANGEMENT", "INSURANCE_COUNSELING", "INSURANCE_SUBSTANCE_USE_TREATMENT", "INSURANCE_MEDICAL_CARE"].map((topic, i) => aid(`'${topic}','AVAILABLE','Documented in the reviewed listing',NULL`, id(`d2${i}`))).join("; "), null],
+    ["the same option twice for one version", `${aid("'PAYMENT_ARRANGEMENT','NOT_AVAILABLE',NULL,NULL")}; ${aid("'PAYMENT_ARRANGEMENT','UNKNOWN',NULL,NULL", id("d12"))}`, "listing_aid_facts_listing_version_id_topic_key"],
+    ["a financial assistance fact for a missing listing version", `INSERT INTO listing_aid_facts (id, listing_version_id, topic, state, updated_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'HOUSING_COST_GRANT', 'UNKNOWN', now())`, "listing_aid_facts_listing_version_id_fkey"],
+  ],
 };
 
 describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
@@ -314,7 +341,7 @@ describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
     const tables = (await db.query("select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")).rows[0].n;
     const checks = (await db.query("select count(*)::int as n from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace")).rows[0].n;
     t.diagnostic(`engine: PGlite 0.4.3 (${version}, WebAssembly, in-process); ${tables} tables; ${checks} CHECK constraints`);
-    assert.equal(tables, 20);
+    assert.equal(tables, 21);
     assert.ok(checks >= 30);
   });
 

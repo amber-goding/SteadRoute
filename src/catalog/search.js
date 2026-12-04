@@ -37,6 +37,11 @@
 //   individual yes/no choices about features, never diagnoses. Each selected
 //   feature must match a confirmed typed fact, with the same rules as
 //   employment and transportation; scope and conditions are shown, not matched;
+// - financial assistance options (a housing-cost grant, a payment arrangement,
+//   and insurance for named services) are independent yes/no choices, each
+//   needing confirmed information in the reviewed listing, with the same rules
+//   as the other typed groups. A documented option never guarantees funding or
+//   coverage and never changes the listed housing cost or the budget match;
 // - nothing is relaxed silently: broadening is offered as explicit choices.
 
 import { canonicalPlaceInput } from "./reference-points.js";
@@ -45,6 +50,7 @@ import { distanceMiles, hasCoordinates } from "./geo.js";
 import { recurringCostSummary, upfrontCostSummary, budgetOutcome, comparableWeeklyCents } from "./costs.js";
 import { isFresh, reviewDate } from "./freshness.js";
 import { EMPLOYMENT_TOPIC_DEFS, noEmploymentRequest, hasEmploymentRequest, employmentOutcome } from "./employment.js";
+import { AID_TOPIC_DEFS, noAidRequest, hasAidRequest, aidOutcome } from "./aid.js";
 import { ACCESS_TOPIC_DEFS, noAccessRequest, hasAccessRequest, accessOutcome } from "./accessibility.js";
 import { TRANSPORT_TOPIC_DEFS, noTransportRequest, hasTransportRequest, transportOutcome } from "./transportation.js";
 import { CHILD_BANDS, SUPPORT_CHOICES, FAMILY_NOUNS, MAX_HOUSEHOLD_COUNT, parseHouseholdCount, familyOutcome, hasFamilyRequest, hasHousehold, requestedSupports, noFamilyRequest } from "./family.js";
@@ -160,6 +166,8 @@ export function readSearchForm(query, placeIndex) {
     transportUnknown: isChecked(query.transportUnknown),
     accessibility: Object.fromEntries(ACCESS_TOPIC_DEFS.map(({ topic, field }) => [topic, isChecked(query[field])])),
     accessibilityUnknown: isChecked(query.accessibilityUnknown),
+    aid: Object.fromEntries(AID_TOPIC_DEFS.map(({ topic, field }) => [topic, isChecked(query[field])])),
+    aidUnknown: isChecked(query.aidUnknown),
     sort: text(query.sort).trim(),
   };
   const errors = [];
@@ -250,6 +258,8 @@ export function readSearchForm(query, placeIndex) {
     transportUnknown: raw.transportUnknown,
     ...Object.fromEntries(ACCESS_TOPIC_DEFS.map(({ topic, field }) => [field, raw.accessibility[topic]])),
     accessibilityUnknown: raw.accessibilityUnknown,
+    ...Object.fromEntries(AID_TOPIC_DEFS.map(({ topic, field }) => [field, raw.aid[topic]])),
+    aidUnknown: raw.aidUnknown,
     sort: errors.some((e) => e.field === "sort") ? "" : raw.sort,
   };
 
@@ -259,6 +269,7 @@ export function readSearchForm(query, placeIndex) {
   const employment = Object.freeze({ ...noEmploymentRequest(), ...raw.employment });
   const transport = Object.freeze({ ...noTransportRequest(), ...raw.transport });
   const accessibility = Object.freeze({ ...noAccessRequest(), ...raw.accessibility });
+  const aid = Object.freeze({ ...noAidRequest(), ...raw.aid });
 
   const criteria = Object.freeze({
     place,
@@ -277,6 +288,8 @@ export function readSearchForm(query, placeIndex) {
     includeUnknownTransport: hasTransportRequest(transport) && raw.transportUnknown,
     accessibility,
     includeUnknownAccessibility: hasAccessRequest(accessibility) && raw.accessibilityUnknown,
+    aid,
+    includeUnknownAid: hasAidRequest(aid) && raw.aidUnknown,
     sortChoice,
   });
   // After a successful search the form shows the applied criteria.
@@ -304,6 +317,8 @@ export function formValuesFor(criteria) {
     transportUnknown: criteria?.includeUnknownTransport === true,
     ...Object.fromEntries(ACCESS_TOPIC_DEFS.map(({ topic, field }) => [field, criteria?.accessibility?.[topic] === true])),
     accessibilityUnknown: criteria?.includeUnknownAccessibility === true,
+    ...Object.fromEntries(AID_TOPIC_DEFS.map(({ topic, field }) => [field, criteria?.aid?.[topic] === true])),
+    aidUnknown: criteria?.includeUnknownAid === true,
     sort: criteria?.sortChoice ?? "",
   };
 }
@@ -348,6 +363,11 @@ export function formFields(criteria) {
     for (const { topic, field } of ACCESS_TOPIC_DEFS) if (accessibility[topic]) fields.push([field, "1"]);
     if (criteria.includeUnknownAccessibility) fields.push(["accessibilityUnknown", "1"]);
   }
+  const aid = criteria.aid;
+  if (hasAidRequest(aid)) {
+    for (const { topic, field } of AID_TOPIC_DEFS) if (aid[topic]) fields.push([field, "1"]);
+    if (criteria.includeUnknownAid) fields.push(["aidUnknown", "1"]);
+  }
   if (criteria.sortChoice) fields.push(["sort", criteria.sortChoice]);
   return fields;
 }
@@ -377,7 +397,7 @@ export function parseAppliedCriteria(value, placeIndex) {
       ...Object.fromEntries(WAIT_ACTIVITIES.map(({ field }) => [field, params.get(field) ?? ""])),
       waitUnknown: params.get("waitUnknown") ?? "",
       accepting: params.get("accepting") ?? "",
-      ...Object.fromEntries(["householdAlone", "partner", ...CHILD_BANDS.map(({ field }) => field), "otherMembers", ...SUPPORT_CHOICES.map(({ field }) => field), "familyUnknown", ...EMPLOYMENT_TOPIC_DEFS.map(({ field }) => field), "employmentUnknown", ...TRANSPORT_TOPIC_DEFS.map(({ field }) => field), "transportUnknown", ...ACCESS_TOPIC_DEFS.map(({ field }) => field), "accessibilityUnknown"].map((field) => [field, params.get(field) ?? ""])),
+      ...Object.fromEntries(["householdAlone", "partner", ...CHILD_BANDS.map(({ field }) => field), "otherMembers", ...SUPPORT_CHOICES.map(({ field }) => field), "familyUnknown", ...EMPLOYMENT_TOPIC_DEFS.map(({ field }) => field), "employmentUnknown", ...TRANSPORT_TOPIC_DEFS.map(({ field }) => field), "transportUnknown", ...ACCESS_TOPIC_DEFS.map(({ field }) => field), "accessibilityUnknown", ...AID_TOPIC_DEFS.map(({ field }) => field), "aidUnknown"].map((field) => [field, params.get(field) ?? ""])),
       sort: params.get("sort") ?? "",
     },
     placeIndex,
@@ -455,6 +475,17 @@ function evaluate(listing, criteria) {
     if (outcome.unconfirmed.length > 0 && !criteria.includeUnknownAccessibility) return null;
     unconfirmedAccessibility = outcome.unconfirmed;
   }
+  // Financial assistance: every selected option must be a confirmed fact in the
+  // reviewed listing, with the same rules as the other typed groups. This runs
+  // after, and independently of, the budget check above: documented aid never
+  // brings an over-budget program back into the results.
+  let unconfirmedAid = [];
+  if (hasAidRequest(criteria.aid)) {
+    const outcome = aidOutcome(listing.aid, criteria.aid);
+    if (outcome.excluded) return null;
+    if (outcome.unconfirmed.length > 0 && !criteria.includeUnknownAid) return null;
+    unconfirmedAid = outcome.unconfirmed;
+  }
   return {
     listing,
     distanceMiles: miles,
@@ -467,6 +498,7 @@ function evaluate(listing, criteria) {
     unconfirmedEmployment: Object.freeze(unconfirmedEmployment),
     unconfirmedTransport: Object.freeze(unconfirmedTransport),
     unconfirmedAccessibility: Object.freeze(unconfirmedAccessibility),
+    unconfirmedAid: Object.freeze(unconfirmedAid),
   };
 }
 
@@ -518,6 +550,7 @@ export function searchListings(listings, criteria, { now } = {}) {
       unconfirmedEmployment: results.filter((r) => r.unconfirmedEmployment.length > 0).length,
       unconfirmedTransport: results.filter((r) => r.unconfirmedTransport.length > 0).length,
       unconfirmedAccessibility: results.filter((r) => r.unconfirmedAccessibility.length > 0).length,
+      unconfirmedAid: results.filter((r) => r.unconfirmedAid.length > 0).length,
       fictional: results.filter((r) => r.listing.isFictional).length,
     },
   };
@@ -596,6 +629,16 @@ export function broadeningOptions(listings, criteria, { now } = {}) {
     for (const { topic, remove } of ACCESS_TOPIC_DEFS.filter((d) => accessibility[d.topic])) {
       const next = Object.freeze({ ...accessibility, [topic]: false });
       options.push({ kind: `any-accessibility-${topic}`, label: remove, criteria: { ...criteria, accessibility: next, includeUnknownAccessibility: hasAccessRequest(next) && criteria.includeUnknownAccessibility === true } });
+    }
+  }
+  const aid = criteria.aid;
+  if (hasAidRequest(aid)) {
+    if (!criteria.includeUnknownAid) {
+      options.push({ kind: "unknown-aid", label: "Also show programs whose financial assistance details are not confirmed", criteria: { ...criteria, includeUnknownAid: true } });
+    }
+    for (const { topic, remove } of AID_TOPIC_DEFS.filter((d) => aid[d.topic])) {
+      const next = Object.freeze({ ...aid, [topic]: false });
+      options.push({ kind: `any-aid-${topic}`, label: remove, criteria: { ...criteria, aid: next, includeUnknownAid: hasAidRequest(next) && criteria.includeUnknownAid === true } });
     }
   }
   if (criteria.place) {

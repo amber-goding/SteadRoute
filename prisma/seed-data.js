@@ -37,6 +37,7 @@ const T = {
   employmentFact: 18,
   transportFact: 19,
   accessibilityFact: 20,
+  aidFact: 21,
 };
 
 const REVIEWED = new Date("2026-11-19T17:00:00.000Z");
@@ -435,6 +436,30 @@ export const listingAccessibilityFacts = [
   accessibilityFact("canyon", "ROLL_IN_SHOWER", "UNKNOWN"),
 
   accessibilityFact("desert", "GROUND_FLOOR_ACCESS", "AVAILABLE", { scope: "A ground-floor room" }),
+];
+
+// Typed financial assistance facts behind the financial assistance filters, one
+// per version and option, consistent with the reviewed statements above. The
+// reviewed wording confirms no aid, so nothing is stated; the explicit UNKNOWN
+// rows record what the wording leaves open:
+// - Canyon Path: "Insurance does not pay for housing. Coverage for services is
+//   not confirmed." and its housing-cost assistance is UNKNOWN, so the grant and
+//   the counseling insurance are explicit UNKNOWN rows;
+// - Desert Crossing: "Insurance does not pay for rent. Counseling coverage is
+//   not confirmed.", so counseling insurance is an explicit UNKNOWN row.
+// Riverbend and Mesa Grove have no insurance or assistance statement. Positive
+// and refused options are covered by fictional test records.
+let aidNumber = 0;
+const aidFact = (version, topic, state, extra = {}) => {
+  aidNumber += 1;
+  return { id: seedId(T.aidFact, aidNumber), listingVersionId: listingVersionIds[version], topic, state, documentation: extra.documentation ?? null, note: extra.note ?? null };
+};
+
+export const listingAidFacts = [
+  aidFact("canyon", "HOUSING_COST_GRANT", "UNKNOWN"),
+  aidFact("canyon", "INSURANCE_COUNSELING", "UNKNOWN"),
+
+  aidFact("desert", "INSURANCE_COUNSELING", "UNKNOWN"),
 ];
 
 // Every grant is attributed and follows a plausible authority chain:

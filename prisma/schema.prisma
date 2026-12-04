@@ -340,6 +340,30 @@ enum AccessibilityFactState {
   CONDITIONAL
 }
 
+/// Financial assistance topics (PRD section 10, financial assistance). Each is
+/// independent: a payment arrangement is not a grant, and insurance for a
+/// service is not housing-cost assistance. A documented option is what the
+/// reviewed listing records; it never guarantees individual funding or
+/// coverage, and never changes the listed housing cost or a weekly budget match.
+enum AidTopic {
+  HOUSING_COST_GRANT
+  PAYMENT_ARRANGEMENT
+  INSURANCE_COUNSELING
+  INSURANCE_SUBSTANCE_USE_TREATMENT
+  INSURANCE_MEDICAL_CARE
+}
+
+/// State of a financial assistance fact. AVAILABLE and NOT_AVAILABLE are
+/// confirmed by the reviewed listing; NOT_AVAILABLE always excludes a program
+/// from a request that needs it. CONDITIONAL depends on stated conditions;
+/// UNKNOWN is not confirmed (a missing row means the same).
+enum AidFactState {
+  UNKNOWN
+  AVAILABLE
+  NOT_AVAILABLE
+  CONDITIONAL
+}
+
 // ---------------------------------------------------------------------------
 // People and scoped access
 // ---------------------------------------------------------------------------
@@ -746,6 +770,7 @@ model ListingVersion {
   employmentFacts    ListingEmploymentFact[]
   transportFacts     ListingTransportFact[]
   accessibilityFacts ListingAccessibilityFact[]
+  aidFacts           ListingAidFact[]
 
   @@unique([programLocationId, versionNumber])
   @@unique([programLocationId], map: "listing_versions_one_published_per_program_location", where: raw("status = 'PUBLISHED'"))
@@ -968,4 +993,35 @@ model ListingAccessibilityFact {
 
   @@unique([listingVersionId, topic])
   @@map("listing_accessibility_facts")
+}
+
+/// Typed financial assistance facts (milestone 2, financial assistance
+/// filters): one row per listing version and option, the queryable values behind
+/// the financial assistance filters. Rows belong to the version, so a superseded
+/// version's facts never apply, and a missing row means unknown. Matching uses
+/// state only; the documentation and note are shown beside the fact and never
+/// matched. Every AVAILABLE or CONDITIONAL fact states what the reviewed
+/// listing documents (the grant or arrangement, or what the insurance may
+/// cover), so a documented option is never read as a guarantee of funding or
+/// coverage. Nothing here changes the listing's housing cost.
+///
+/// CHECK: AVAILABLE and CONDITIONAL facts state what the reviewed listing
+///        documents, with a visible character; every other row has none.
+/// CHECK: UNKNOWN stores no note; CONDITIONAL needs a note explaining the
+///        condition; other notes are optional. A note always has a visible
+///        character, by the same rule as listing_facts.
+model ListingAidFact {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  listingVersionId String       @map("listing_version_id") @db.Uuid
+  topic            AidTopic
+  state            AidFactState @default(UNKNOWN)
+  documentation    String?      @db.VarChar(300)
+  note             String?      @db.VarChar(300)
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  listingVersion ListingVersion @relation(fields: [listingVersionId], references: [id], onDelete: Restrict)
+
+  @@unique([listingVersionId, topic])
+  @@map("listing_aid_facts")
 }

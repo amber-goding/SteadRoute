@@ -182,6 +182,7 @@ describe("database profile lookup", () => {
       employmentFacts: data.listingEmploymentFacts.filter((f) => f.listingVersionId === version.id).map(({ topic, state, note }) => ({ topic, state, note })),
       transportFacts: data.listingTransportFacts.filter((f) => f.listingVersionId === version.id).map(({ topic, state, chargeState, chargeCents, chargeBasis, destinations, note }) => ({ topic, state, chargeState, chargeCents, chargeBasis, destinations, note })),
       accessibilityFacts: data.listingAccessibilityFacts.filter((f) => f.listingVersionId === version.id).map(({ topic, state, scope, note }) => ({ topic, state, scope, note })),
+      aidFacts: data.listingAidFacts.filter((f) => f.listingVersionId === version.id).map(({ topic, state, documentation, note }) => ({ topic, state, documentation, note })),
       sourceEvidence: data.sourceEvidence
         .filter((e) => e.listingVersionId === version.id)
         .map((e) => ({ id: e.id, fieldKey: e.fieldKey, sourceType: e.sourceType, sourceTitle: e.sourceTitle ?? null, sourceUrl: e.sourceUrl ?? null, excerptDisplayable: e.excerptDisplayable ?? false, reviewedValue: e.reviewedValue ?? null, retrievedAt: e.retrievedAt ?? null, confirmedAt: e.confirmedAt ?? null, reviewedAt: e.reviewedAt ?? null })),

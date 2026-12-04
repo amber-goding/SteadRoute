@@ -87,7 +87,7 @@ describe("accessibility filters on the demo fixtures", () => {
     const opened = await post(server, "/search", { place: "86442", radius: "25", grabBars: "1" });
     assert.match(opened.html, /<details class="filter-details" data-accessibility-filters open>/);
     assert.match(opened.html, /<details class="filter-details" data-transport-filters>/, "the other disclosures stay closed");
-    assert.match(opened.html, /Filters for eligibility and financial assistance are planned for a later version\./);
+    assert.match(opened.html, /Filters for eligibility are planned for a later version\./);
   });
 
   it("matches Canyon Path's step-free entry, but its bathroom features stay unknown", async () => {

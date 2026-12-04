@@ -935,6 +935,105 @@ describe("database integrity", () => {
     });
   });
 
+  describe("typed financial assistance facts", () => {
+    const NOW = DEMO_AS_OF;
+    const pls = seedData.ids.programLocations;
+    const fixtureVersionIds = new Set(seedData.listingVersions.map((v) => v.id));
+    const versionOf = (id) => seedData.listingVersions.find((v) => v.programLocationId === id && v.status === "PUBLISHED").id;
+    const noAid = { HOUSING_COST_GRANT: false, PAYMENT_ARRANGEMENT: false, INSURANCE_COUNSELING: false, INSURANCE_SUBSTANCE_USE_TREATMENT: false, INSURANCE_MEDICAL_CARE: false };
+    const noFamily = { alone: false, under5: 0, age5to12: 0, age13to17: 0, partner: false, otherMembers: 0, CHILDCARE: false, PARENTING_SUPPORT: false, REUNIFICATION_SUPPORT: false };
+    const base = { place: null, placeInput: null, radiusMiles: null, maxWeeklyCents: null, includeUnknownCost: false, maxWaitDays: { WORK_START: null, PERSONAL_OUTINGS: null, VISITORS: null, PHONE_USE: null }, includeUnknownWaits: false, acceptingOnly: false, family: noFamily, includeUnknownFamily: false, aid: noAid, includeUnknownAid: false, sortChoice: null };
+    const withAid = (aid, extra = {}) => ({ ...base, aid: { ...noAid, ...aid }, ...extra });
+    const results = (listings, criteria) => searchListings(listings, criteria, { now: NOW }).results.map((r) => [r.listing.programName, r.unconfirmedAid]);
+    const fixtures = async (tx) => (await createDatabaseCatalog(async () => tx).listPublished({ now: NOW })).filter((l) => fixtureVersionIds.has(l.listingVersionId));
+
+    it("loads the same financial assistance facts and gives the same filter results as the demo catalog", async () => {
+      const demo = await createDemoCatalog().listPublished();
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const fromDatabase = await fixtures(tx);
+        const aid = (listings) => Object.fromEntries(listings.map((l) => [l.programName, l.aid]));
+        assert.deepEqual(aid(fromDatabase), aid(demo));
+        for (const [label, criteria] of [
+          ["a grant", withAid({ HOUSING_COST_GRANT: true })],
+          ["a grant, unconfirmed included", withAid({ HOUSING_COST_GRANT: true }, { includeUnknownAid: true })],
+          ["counseling insurance, unconfirmed included", withAid({ INSURANCE_COUNSELING: true }, { includeUnknownAid: true })],
+          ["a plan and treatment insurance, unconfirmed included", withAid({ PAYMENT_ARRANGEMENT: true, INSURANCE_SUBSTANCE_USE_TREATMENT: true }, { includeUnknownAid: true })],
+        ]) {
+          assert.deepEqual(results(fromDatabase, criteria), results(demo, criteria), label);
+        }
+        for (const listing of fromDatabase) for (const fact of Object.values(listing.aid)) assert.equal(fact.state, "UNKNOWN", `${listing.programName}: the reviewed wording confirms no aid`);
+        assert.deepEqual(results(fromDatabase, withAid({ INSURANCE_COUNSELING: true })), [], "Canyon Path's and Desert Crossing's service coverage stays unknown");
+      });
+    });
+
+    it("stores and matches documented, conditional and refused options written through Prisma (fictional test rows)", async () => {
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const riverbend = versionOf(pls.riverbend);
+        const desert = versionOf(pls.desert);
+        await tx.listingAidFact.createMany({
+          data: [
+            { listingVersionId: riverbend, topic: "PAYMENT_ARRANGEMENT", state: "AVAILABLE", documentation: "A weekly payment plan" },
+            { listingVersionId: riverbend, topic: "INSURANCE_COUNSELING", state: "AVAILABLE", documentation: "A fictional state plan may cover counseling visits", note: "Coverage depends on the plan." },
+            { listingVersionId: riverbend, topic: "HOUSING_COST_GRANT", state: "NOT_AVAILABLE", note: "No assistance fund." },
+            { listingVersionId: desert, topic: "HOUSING_COST_GRANT", state: "AVAILABLE", documentation: "A county rent assistance fund", note: "Applications close in spring." },
+            { listingVersionId: desert, topic: "PAYMENT_ARRANGEMENT", state: "CONDITIONAL", documentation: "A weekly payment plan", note: "Agreed with staff at intake." },
+          ],
+        });
+        // The seed's own Desert Crossing counseling row is explicit UNKNOWN; replace nothing.
+        const listings = await fixtures(tx);
+        assert.deepEqual(listings.find((l) => l.programLocationId === pls.desert).aid.HOUSING_COST_GRANT, { state: "AVAILABLE", documentation: "A county rent assistance fund", note: "Applications close in spring." });
+        assert.deepEqual(listings.find((l) => l.programLocationId === pls.riverbend).aid.INSURANCE_COUNSELING, { state: "AVAILABLE", documentation: "A fictional state plan may cover counseling visits", note: "Coverage depends on the plan." });
+        const names = (criteria) => results(listings, criteria).map(([name]) => name);
+        assert.deepEqual(names(withAid({ HOUSING_COST_GRANT: true })), ["Desert Crossing Living"], "Riverbend's documented plan is not a grant");
+        assert.deepEqual(names(withAid({ PAYMENT_ARRANGEMENT: true })), ["Riverbend Transition House"], "Desert Crossing's plan is only by arrangement");
+        assert.deepEqual(names(withAid({ HOUSING_COST_GRANT: true }, { includeUnknownAid: true })), ["Canyon Path Residence", "Desert Crossing Living", "Mesa Grove House"], "Riverbend's confirmed refusal is never included");
+        assert.deepEqual(names(withAid({ INSURANCE_COUNSELING: true })), ["Riverbend Transition House"], "insurance for counseling is documented only at Riverbend");
+        assert.deepEqual(names(withAid({ HOUSING_COST_GRANT: true, INSURANCE_COUNSELING: true })), [], "no program documents both");
+        // Documented aid never brings an over-budget program into strict results.
+        assert.deepEqual(names(withAid({ HOUSING_COST_GRANT: true }, { maxWeeklyCents: 20999 })), [], "Desert Crossing is $210 a week, over a $209.99 budget");
+        assert.deepEqual(names(withAid({ HOUSING_COST_GRANT: true }, { maxWeeklyCents: 21000 })), ["Desert Crossing Living"]);
+      });
+    });
+
+    it("uses only the displayed version's financial assistance facts", async () => {
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const superseded = seedData.listingVersions.find((v) => v.programLocationId === pls.canyon && v.status === "SUPERSEDED");
+        await tx.listingAidFact.create({ data: { listingVersionId: superseded.id, topic: "PAYMENT_ARRANGEMENT", state: "AVAILABLE", documentation: "Everything" } });
+        const canyon = (await fixtures(tx)).find((l) => l.programLocationId === pls.canyon);
+        assert.equal(canyon.aid.PAYMENT_ARRANGEMENT.state, "UNKNOWN");
+        const profile = await createDatabaseCatalog(async () => tx).getProfile(pls.canyon, { now: NOW });
+        assert.deepEqual(profile.listing.aid, canyon.aid, "the profile carries the same typed financial assistance facts");
+      });
+    });
+
+    it("requires documentation for documented or conditional options, a condition for conditional ones, and one row per option", async () => {
+      const version = versionOf(pls.riverbend);
+      const rejected = [
+        ["listing_aid_facts_documentation_check", { topic: "HOUSING_COST_GRANT", state: "AVAILABLE" }],
+        ["listing_aid_facts_documentation_check", { topic: "PAYMENT_ARRANGEMENT", state: "AVAILABLE", documentation: "   " }],
+        ["listing_aid_facts_documentation_check", { topic: "PAYMENT_ARRANGEMENT", state: "CONDITIONAL", note: "Agreed with staff at intake." }],
+        ["listing_aid_facts_documentation_check", { topic: "HOUSING_COST_GRANT", state: "NOT_AVAILABLE", documentation: "A county fund" }],
+        ["listing_aid_facts_documentation_check", { topic: "INSURANCE_COUNSELING", state: "UNKNOWN", documentation: "Counseling visits" }],
+        ["listing_aid_facts_note_check", { topic: "PAYMENT_ARRANGEMENT", state: "CONDITIONAL", documentation: "A weekly payment plan" }],
+        ["listing_aid_facts_note_check", { topic: "INSURANCE_MEDICAL_CARE", state: "UNKNOWN", note: "Source is silent" }],
+        ["listing_aid_facts_note_check", { topic: "INSURANCE_COUNSELING", state: "AVAILABLE", documentation: "Counseling visits", note: "\t\n" }],
+      ];
+      for (const [constraint, row] of rejected) {
+        await expectRejectedFresh(constraint, async (tx) => {
+          await applyFixtures(tx, seedData);
+          await tx.listingAidFact.create({ data: { listingVersionId: version, ...row } });
+        });
+      }
+      await expectRejectedFresh("listing_aid_facts_listing_version_id_topic_key", async (tx) => {
+        await applyFixtures(tx, seedData);
+        await tx.listingAidFact.create({ data: { listingVersionId: versionOf(pls.desert), topic: "INSURANCE_COUNSELING", state: "UNKNOWN" } });
+      });
+    });
+  });
+
   describe("seed verification report", () => {
     it("never prints a non-fictional person, only counts", async () => {
       await inRollback(async (tx, f) => {

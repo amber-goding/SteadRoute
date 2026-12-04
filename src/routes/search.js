@@ -4,6 +4,7 @@ import { DEMO_REFERENCE_POINTS_NOTICE } from "../catalog/reference-points.js";
 import { hasCoordinates } from "../catalog/geo.js";
 import { plural } from "../catalog/format.js";
 import { WAIT_ACTIVITIES, appliedWaitActivities } from "../catalog/waits.js";
+import { AID_TOPIC_DEFS, AID_GROUPS, AID_LABELS, requestedAidTopics } from "../catalog/aid.js";
 import { ACCESS_TOPIC_DEFS, ACCESS_GROUPS, ACCESS_LABELS, requestedAccessTopics } from "../catalog/accessibility.js";
 import { TRANSPORT_TOPIC_DEFS, TRANSPORT_LABELS, requestedTransportTopics } from "../catalog/transportation.js";
 import { ENTRY_DEF, SHIFT_DEFS, SUPPORT_DEFS, EMPLOYMENT_LABELS, requestedEmploymentTopics } from "../catalog/employment.js";
@@ -11,7 +12,7 @@ import { CHILD_BANDS, SUPPORT_CHOICES, FAMILY_LABELS, MAX_HOUSEHOLD_COUNT, reque
 
 // Search criteria travel only in POST bodies, never in URLs, so a
 // destination or budget is not left in a shared device's browser history.
-// The largest valid form has 47 fields (every filter, the hidden applied
+// The largest valid form has 53 fields (every filter, the hidden applied
 // search and the intent) and stays well under 4 KB even with the longest
 // values; a test posts it. The limits stay small so oversized bodies fail.
 export const MAX_FORM_FIELDS = 64;
@@ -83,6 +84,10 @@ export function searchRouter({ catalog, placeIndex }) {
       accessChoices: ACCESS_TOPIC_DEFS,
       accessLabels: ACCESS_LABELS,
       appliedAccessTopics: applied ? requestedAccessTopics(applied.accessibility) : [],
+      aidGroups: AID_GROUPS,
+      aidChoices: AID_TOPIC_DEFS,
+      aidLabels: AID_LABELS,
+      appliedAidTopics: applied ? requestedAidTopics(applied.aid) : [],
       appliedQuery: applied ? toQueryString(applied) : null,
       showingPrevious,
       search,

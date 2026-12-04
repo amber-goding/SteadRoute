@@ -22,7 +22,7 @@ const VIEWPORTS = [
 const CRITERIA_IN_URL = /[?&](place|radius|applied|intent|sort|wait\w*|children\w*|partner|otherMembers|householdAlone|need\w+|familyUnknown)=|86442/i;
 const DESERT = ids.programLocations.desert;
 // The household disclosure; the employment and transportation disclosures have their own tests.
-const HOUSEHOLD_DETAILS = "details.filter-details:not([data-employment-filters]):not([data-transport-filters]):not([data-accessibility-filters])";
+const HOUSEHOLD_DETAILS = "details.filter-details:not([data-employment-filters]):not([data-transport-filters]):not([data-accessibility-filters]):not([data-aid-filters])";
 
 describe("browser: household and family filters", () => {
   let server;

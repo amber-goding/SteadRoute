@@ -282,3 +282,38 @@ describe("seeded accessibility facts", () => {
     }
   });
 });
+
+describe("seeded financial assistance facts", () => {
+  // Typed aid facts drive filters, cards and profile rows; reviewed statements
+  // drive the profile wording. The reviewed wording confirms no aid, so no seeded
+  // fact states an option: Canyon Path and Desert Crossing's service coverage
+  // stays unknown.
+  const versionIds = new Set(data.listingVersions.map((v) => v.id));
+
+  it("records at most one fact per version and option, on existing versions", () => {
+    const keys = data.listingAidFacts.map((f) => `${f.listingVersionId}:${f.topic}`);
+    assert.equal(new Set(keys).size, keys.length);
+    for (const f of data.listingAidFacts) assert.ok(versionIds.has(f.listingVersionId), f.id);
+  });
+
+  it("states no aid or coverage that no reviewed wording confirms", () => {
+    for (const f of data.listingAidFacts) assert.equal(f.state, "UNKNOWN", `${f.id} (${f.topic}) is not stated by any reviewed wording`);
+    const statement = (version, key) => data.listingFacts.find((s) => s.listingVersionId === version && s.factKey === key);
+    // Canyon Path is the only version with a housing-cost grant row.
+    const canyon = data.listingAidFacts.find((f) => f.topic === "HOUSING_COST_GRANT").listingVersionId;
+    assert.equal(statement(canyon, "HOUSING_COST_ASSISTANCE").state, "UNKNOWN", "the reviewed housing-cost assistance is unknown");
+    assert.match(statement(canyon, "INSURANCE").statement, /Coverage for services is not confirmed/);
+    const desertCounseling = data.listingAidFacts.filter((f) => f.topic === "INSURANCE_COUNSELING").map((f) => f.listingVersionId).find((v) => v !== canyon);
+    assert.match(statement(desertCounseling, "INSURANCE").statement, /Counseling coverage is not confirmed/);
+  });
+
+  it("follows the database rules for documentation and notes", () => {
+    for (const f of data.listingAidFacts) {
+      const shown = f.state === "AVAILABLE" || f.state === "CONDITIONAL";
+      if (shown) assert.ok(typeof f.documentation === "string" && f.documentation.trim() !== "", `${f.id} documents what the reviewed listing says`);
+      else assert.equal(f.documentation, null, f.id);
+      if (f.state === "UNKNOWN") assert.equal(f.note, null, f.id);
+      if (f.state === "CONDITIONAL") assert.ok(typeof f.note === "string" && f.note.trim() !== "", f.id);
+    }
+  });
+});

@@ -5,6 +5,7 @@ import { SORT_LABELS, AUTOMATIC_SORT_LABELS } from "./search.js";
 import { EVIDENCE_FIELDS, FACT_TOPICS } from "./profile.js";
 import { WAIT_ACTIVITIES, appliedWaitActivities } from "./waits.js";
 import { EMPLOYMENT_NOUNS, SHIFT_DEFS, SUPPORT_DEFS, ENTRY_DEF, SHIFT_TOPICS, hasEmploymentRequest } from "./employment.js";
+import { AID_NOUNS, AID_TOPIC_DEFS, hasAidRequest } from "./aid.js";
 import { ACCESS_NOUNS, ACCESS_TOPIC_DEFS, hasAccessRequest } from "./accessibility.js";
 import { TRANSPORT_NOUNS, TRANSPORT_TOPIC_DEFS, hasTransportRequest } from "./transportation.js";
 import { CHILD_BANDS, SUPPORT_TOPICS, FAMILY_NOUNS, childCount, hasHousehold, hasFamilyRequest, requestedSupports } from "./family.js";
@@ -252,6 +253,24 @@ export function accessibilityFactValue(topic, fact) {
   return { text: INTAKE.UNKNOWN, detail: null };
 }
 
+// A typed financial assistance fact for cards and profiles: { text, detail }.
+// Built from the state, documentation and reviewed note only. A documented
+// option is what the reviewed listing records: it is never worded as funding or
+// coverage the person will receive, and it never touches the listed cost.
+export function aidFactValue(topic, fact) {
+  const documented = fact?.documentation ? `Documented: ${fact.documentation.replace(/[.]$/, "")}.` : null;
+  const detail = [documented, fact?.note ?? null].filter(Boolean).join(" ") || null;
+  if (fact?.state === "AVAILABLE") return { text: "Documented in the reviewed listing", detail };
+  if (fact?.state === "NOT_AVAILABLE") return { text: "Not offered, per the reviewed listing", detail };
+  if (fact?.state === "CONDITIONAL") return { text: "Depends on conditions", detail };
+  return { text: INTAKE.UNKNOWN, detail: null };
+}
+
+// "housing-cost assistance and insurance for counseling" for an unconfirmed flag.
+export function aidNouns(topics) {
+  return listAnd(topics.map((topic) => AID_NOUNS[topic]));
+}
+
 // "step-free entry and a roll-in shower" for an unconfirmed-accessibility flag.
 export function accessibilityNouns(topics) {
   return listAnd(topics.map((topic) => ACCESS_NOUNS[topic]));
@@ -315,6 +334,9 @@ export function appliedCriteria(criteria) {
   const features = ACCESS_TOPIC_DEFS.filter((d) => criteria.accessibility?.[d.topic]);
   if (features.length > 0) items.push(`Accessibility features needed: ${listAnd(features.map((d) => d.noun))}`);
   if (hasAccessRequest(criteria.accessibility) && criteria.includeUnknownAccessibility) items.push("Unconfirmed accessibility details included");
+  const options = AID_TOPIC_DEFS.filter((d) => criteria.aid?.[d.topic]);
+  if (options.length > 0) items.push(`Financial assistance needed: ${listAnd(options.map((d) => d.noun))}`);
+  if (hasAidRequest(criteria.aid) && criteria.includeUnknownAid) items.push("Unconfirmed financial assistance details included");
   return items;
 }
 

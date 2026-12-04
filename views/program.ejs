@@ -73,6 +73,16 @@
 <%- include("partials/profile-fact", row) %>
 <% } %>
         </dl>
+        <h3 class="profile-section__subheading" id="aid-heading">Financial assistance in the reviewed listing</h3>
+<% for (const group of aidGroups) { %>
+        <h4 class="profile-section__subheading profile-section__subheading--minor" id="aid-<%= group.key %>-heading"><%= group.title %></h4>
+        <dl class="profile-facts" aria-labelledby="aid-<%= group.key %>-heading" data-aid-group="<%= group.key %>">
+<% for (const topic of aidTopicsIn(group.key)) { const value = fmt.aidFactValue(topic, listing.aid[topic]); %>
+          <div class="profile-facts__row"><dt><%= aidLabels[topic] %></dt><dd<% if (listing.aid[topic].state === "UNKNOWN") { %> class="profile-facts__unknown"<% } %>><%= value.text %><% if (value.detail) { %> <span class="profile-facts__detail"><%= value.detail %></span><% } %></dd></div>
+<% } %>
+        </dl>
+<% } %>
+        <p class="profile-section__note measure">Each option is what the reviewed listing documents. It does not guarantee that you would receive funding or insurance coverage, and it does not change the weekly cost above. A payment arrangement is not a grant, and insurance for a service is not help with housing costs.</p>
         <p class="profile-section__note measure">The weekly amount converts the program's billing: daily × 7, every two weeks ÷ 2, every four weeks ÷ 4, calendar month × 12 ÷ 52. Upfront and additional charges are not included in it. A documented assistance option does not guarantee funding and does not lower the weekly cost used for budgets.</p>
       </section>
 

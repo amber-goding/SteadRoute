@@ -29,6 +29,7 @@ export function publishedListingsFrom(data) {
   const employment = data.listingEmploymentFacts ?? [];
   const transport = data.listingTransportFacts ?? [];
   const accessibility = data.listingAccessibilityFacts ?? [];
+  const aid = data.listingAidFacts ?? [];
 
   return data.listingVersions
     .filter((version) => version.status === "PUBLISHED")
@@ -47,6 +48,7 @@ export function publishedListingsFrom(data) {
         employment: employment.filter((f) => f.listingVersionId === version.id),
         transport: transport.filter((f) => f.listingVersionId === version.id),
         accessibility: accessibility.filter((f) => f.listingVersionId === version.id),
+        aid: aid.filter((f) => f.listingVersionId === version.id),
       });
     });
 }
@@ -68,6 +70,7 @@ export function publishedProfilesFrom(data) {
   const employment = data.listingEmploymentFacts ?? [];
   const transport = data.listingTransportFacts ?? [];
   const accessibility = data.listingAccessibilityFacts ?? [];
+  const aid = data.listingAidFacts ?? [];
 
   const profiles = new Map();
   for (const version of data.listingVersions.filter((v) => v.status === "PUBLISHED")) {
@@ -87,6 +90,7 @@ export function publishedProfilesFrom(data) {
         employment: employment.filter((f) => f.listingVersionId === version.id),
         transport: transport.filter((f) => f.listingVersionId === version.id),
         accessibility: accessibility.filter((f) => f.listingVersionId === version.id),
+        aid: aid.filter((f) => f.listingVersionId === version.id),
         evidence: evidence.filter((e) => e.listingVersionId === version.id).map((e) => toEvidenceRecord(e, e.excerptDisplayable === true ? e.excerpt : null)),
       }),
     );

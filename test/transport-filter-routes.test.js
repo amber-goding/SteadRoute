@@ -77,7 +77,7 @@ describe("transportation filters on the demo fixtures", () => {
     assert.match(opened.html, /<details class="filter-details" data-transport-filters open>/);
     assert.match(opened.html, /<details class="filter-details" data-employment-filters>/, "the other disclosures stay closed");
     assert.doesNotMatch(opened.html, /Filters for eligibility, transportation/, "the stale hint no longer lists transportation");
-    assert.match(opened.html, /Filters for eligibility and financial assistance are planned for a later version\./);
+    assert.match(opened.html, /Filters for eligibility are planned for a later version\./);
   });
 
   it("matches Desert Crossing's paid work rides with the amount shown as unknown, apart from its weekly cost", async () => {
