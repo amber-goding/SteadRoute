@@ -844,6 +844,12 @@ main {
   font-size: 1.125rem;
 }
 
+/* A group inside a profile subsection, such as the bathroom features. */
+.profile-section__subheading--minor {
+  font-size: 1rem;
+  margin-top: var(--space-3);
+}
+
 /* External references are text, never links. */
 .reference-text {
   font-family: var(--font-mono);

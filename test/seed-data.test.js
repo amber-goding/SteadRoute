@@ -243,3 +243,42 @@ describe("seeded transportation facts", () => {
     }
   });
 });
+
+describe("seeded accessibility facts", () => {
+  // Typed accessibility facts drive filters, cards and profile rows; reviewed
+  // statements drive the profile wording. A stated fact must have a
+  // non-unknown reviewed ACCESSIBILITY statement behind it for the same version.
+  const versionIds = new Set(data.listingVersions.map((v) => v.id));
+  const stated = data.listingAccessibilityFacts.filter((f) => f.state !== "UNKNOWN");
+
+  it("records at most one fact per version and feature, on existing versions", () => {
+    const keys = data.listingAccessibilityFacts.map((f) => `${f.listingVersionId}:${f.topic}`);
+    assert.equal(new Set(keys).size, keys.length);
+    for (const f of data.listingAccessibilityFacts) assert.ok(versionIds.has(f.listingVersionId), f.id);
+  });
+
+  it("states only what the same version's reviewed wording supports, and never a broad claim", () => {
+    for (const f of stated) {
+      const statement = data.listingFacts.find((s) => s.listingVersionId === f.listingVersionId && s.factKey === "ACCESSIBILITY");
+      assert.ok(statement && statement.state !== "UNKNOWN", `${f.id} (${f.topic}) has a reviewed ACCESSIBILITY statement`);
+    }
+    const byTopic = (topic) => data.listingAccessibilityFacts.filter((f) => f.topic === topic && f.state === "AVAILABLE");
+    assert.equal(byTopic("STEP_FREE_ENTRY").length, 1, "only Canyon Path's statement says step-free entry");
+    assert.equal(byTopic("GROUND_FLOOR_ACCESS").length, 1, "only Desert Crossing's statement says a ground-floor room");
+    for (const topic of ["ELEVATOR_ACCESS", "ROLL_IN_SHOWER", "SHOWER_SEAT", "GRAB_BARS", "WIDE_BATHROOM_DOORWAY", "WRITTEN_INSTRUCTIONS", "LARGE_PRINT_MATERIALS", "SIGN_LANGUAGE_INTERPRETER", "TEXT_BASED_CONTACT"]) assert.equal(byTopic(topic).length, 0, `${topic} is not stated by any reviewed wording`);
+    const desert = data.listingFacts.find((s) => s.factKey === "ACCESSIBILITY" && /Ground-floor/.test(s.statement));
+    assert.ok(!data.listingAccessibilityFacts.some((f) => f.listingVersionId === desert.listingVersionId && (f.topic === "STEP_FREE_ENTRY" || f.topic === "ELEVATOR_ACCESS") && f.state !== "UNKNOWN"), "a ground-floor room is not a step-free route or an elevator");
+    const canyon = data.listingFacts.find((s) => s.factKey === "ACCESSIBILITY" && /Step-free/.test(s.statement));
+    assert.ok(!data.listingAccessibilityFacts.some((f) => f.listingVersionId === canyon.listingVersionId && ["ROLL_IN_SHOWER", "SHOWER_SEAT", "GRAB_BARS", "WIDE_BATHROOM_DOORWAY"].includes(f.topic) && f.state !== "UNKNOWN"), "step-free entry leaves the bathroom features unknown");
+  });
+
+  it("follows the database rules for scope and notes", () => {
+    for (const f of data.listingAccessibilityFacts) {
+      const shown = f.state === "AVAILABLE" || f.state === "CONDITIONAL";
+      if (shown) assert.ok(typeof f.scope === "string" && f.scope.trim() !== "", `${f.id} states its scope`);
+      else assert.equal(f.scope, null, f.id);
+      if (f.state === "UNKNOWN") assert.equal(f.note, null, f.id);
+      if (f.state === "CONDITIONAL") assert.ok(typeof f.note === "string" && f.note.trim() !== "", f.id);
+    }
+  });
+});

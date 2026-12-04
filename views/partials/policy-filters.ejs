@@ -167,3 +167,29 @@
             <p class="field__hint" id="transportUnknown-hint">Used with a transportation choice. Includes details that are unknown or depend on conditions, such as rides by arrangement, marked so they are not mistaken for confirmed matches. A program that confirms it cannot meet your choice is never shown.</p>
           </div>
         </details>
+<%
+  // Accessibility: individual features, never diagnoses. Each is a yes/no
+  // choice and all of them must match. No feature implies another. Open
+  // whenever something is chosen.
+  const accessOpen = values.accessibilityUnknown || accessChoices.some(({ field }) => values[field]);
+%>
+        <details class="filter-details" data-accessibility-filters<% if (accessOpen) { %> open<% } %>>
+          <summary class="filter-details__summary">Accessibility features</summary>
+          <p class="field__hint" id="accessibility-hint">Choose the specific features you want. SteadRoute does not ask about disabilities or health. A program matches only when its reviewed listing has confirmed information for every feature you choose. Each feature stands alone: a ground-floor room does not mean a step-free route or an elevator. A listed feature is not a statement that the whole program is accessible. These choices stay in this search and are never sent to a program.</p>
+<% for (const group of accessGroups) { %>
+          <fieldset class="filter-group">
+            <legend class="filter-group__legend"><%= group.title %></legend>
+<% for (const { field, label } of accessChoices.filter((choice) => choice.group === group.key)) { %>
+            <div class="field field--check">
+              <input class="checkbox" type="checkbox" id="<%= field %>" name="<%= field %>" value="1"<% if (values[field]) { %> checked<% } %>>
+              <label class="checkbox-label" for="<%= field %>"><%= label %></label>
+            </div>
+<% } %>
+          </fieldset>
+<% } %>
+          <div class="field field--check">
+            <input class="checkbox" type="checkbox" id="accessibilityUnknown" name="accessibilityUnknown" value="1"<% if (values.accessibilityUnknown) { %> checked<% } %> aria-describedby="accessibilityUnknown-hint">
+            <label class="checkbox-label" for="accessibilityUnknown">Also show programs whose accessibility details are not confirmed</label>
+            <p class="field__hint" id="accessibilityUnknown-hint">Used with an accessibility choice. Includes features that are unknown or depend on conditions, marked with the features that are not confirmed so they are not mistaken for confirmed matches. A program that confirms it does not have a feature you chose is never shown.</p>
+          </div>
+        </details>

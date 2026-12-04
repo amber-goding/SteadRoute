@@ -50,6 +50,9 @@ const employment = (vals, factId = id("cb1")) =>
 // A typed transportation fact row (topic, state, charge_state, charge_cents, charge_basis, destinations, note) on its own draft listing version.
 const transport = (vals, factId = id("cd1")) =>
   `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_transport_facts (id, listing_version_id, topic, state, charge_state, charge_cents, charge_basis, destinations, note, updated_at) VALUES ('${factId}', '${factVersion}', ${vals}, now())`;
+// A typed accessibility fact row (topic, state, scope, note) on its own draft listing version.
+const access = (vals, factId = id("cf1")) =>
+  `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_accessibility_facts (id, listing_version_id, topic, state, scope, note, updated_at) VALUES ('${factId}', '${factVersion}', ${vals}, now())`;
 const wait = (vals, waitId = id("da1")) =>
   `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_wait_periods (id, listing_version_id, activity, state, days, note, updated_at) VALUES ('${waitId}', '${factVersion}', ${vals}, now())`;
 const profile = `INSERT INTO participant_profiles (id, account_id, current_facility_id, updated_at) VALUES ('${id("d1")}', '${P1}', '${F1}', now())`;
@@ -253,6 +256,29 @@ const GROUPS = {
     ["the same topic twice for one version", `${transport("'TRANSIT_PASS','NOT_AVAILABLE','UNKNOWN',NULL,NULL,NULL,NULL")}; ${transport("'TRANSIT_PASS','UNKNOWN','UNKNOWN',NULL,NULL,NULL,NULL", id("cd2"))}`, "listing_transport_facts_listing_version_id_topic_key"],
     ["a transportation fact for a missing listing version", `INSERT INTO listing_transport_facts (id, listing_version_id, topic, state, updated_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'TRANSIT_PASS', 'UNKNOWN', now())`, "listing_transport_facts_listing_version_id_fkey"],
   ],
+  "typed accessibility facts": [
+    ["an available feature without a scope", access("'ROLL_IN_SHOWER','AVAILABLE',NULL,NULL"), "listing_accessibility_facts_scope_check"],
+    ["an available feature with a blank scope", access("'GRAB_BARS','AVAILABLE','   ',NULL"), "listing_accessibility_facts_scope_check"],
+    ["an available feature with an empty scope", access("'GRAB_BARS','AVAILABLE','',NULL"), "listing_accessibility_facts_scope_check"],
+    ["an available feature with a tab and newline scope", access(String.raw`'SHOWER_SEAT','AVAILABLE',E'\t\n',NULL`), "listing_accessibility_facts_scope_check"],
+    ["an available feature with a no-break, em and ideographic space scope", access(String.raw`'SHOWER_SEAT','AVAILABLE',E'\u00a0\u2003\u3000',NULL`), "listing_accessibility_facts_scope_check"],
+    ["a conditional feature without a scope", access("'SIGN_LANGUAGE_INTERPRETER','CONDITIONAL',NULL,'Needs three days notice.'"), "listing_accessibility_facts_scope_check"],
+    ["a refused feature with a scope", access("'ELEVATOR_ACCESS','NOT_AVAILABLE','Whole building',NULL"), "listing_accessibility_facts_scope_check"],
+    ["an unknown feature with a scope", access("'STEP_FREE_ENTRY','UNKNOWN','Entry',NULL"), "listing_accessibility_facts_scope_check"],
+    ["a conditional feature without a note", access("'SIGN_LANGUAGE_INTERPRETER','CONDITIONAL','Intake appointments',NULL"), "listing_accessibility_facts_note_check"],
+    ["a conditional feature with a blank note", access("'SIGN_LANGUAGE_INTERPRETER','CONDITIONAL','Intake appointments','   '"), "listing_accessibility_facts_note_check"],
+    ["an unknown feature with a note", access("'WIDE_BATHROOM_DOORWAY','UNKNOWN',NULL,'Source is silent'"), "listing_accessibility_facts_note_check"],
+    ["an available feature with an empty note", access("'GRAB_BARS','AVAILABLE','Resident bathrooms',''"), "listing_accessibility_facts_note_check"],
+    ["a refused feature with a blank note", access("'ELEVATOR_ACCESS','NOT_AVAILABLE',NULL,'   '"), "listing_accessibility_facts_note_check"],
+    ["an available feature with its scope", access("'GROUND_FLOOR_ACCESS','AVAILABLE','A ground-floor room',NULL"), null],
+    ["an available feature with its scope and an exception", access("'GRAB_BARS','AVAILABLE','Resident bathrooms','Not in the shared bathroom.'"), null],
+    ["a conditional feature with scope and condition", access("'SIGN_LANGUAGE_INTERPRETER','CONDITIONAL','Intake appointments','Needs three days notice.'"), null],
+    ["a refused feature with a reason", access("'ELEVATOR_ACCESS','NOT_AVAILABLE',NULL,'Single-story building.'"), null],
+    ["an unknown feature stated explicitly", access("'ROLL_IN_SHOWER','UNKNOWN',NULL,NULL"), null],
+    ["every feature once for one version", ["STEP_FREE_ENTRY", "GROUND_FLOOR_ACCESS", "ELEVATOR_ACCESS", "ROLL_IN_SHOWER", "SHOWER_SEAT", "GRAB_BARS", "WIDE_BATHROOM_DOORWAY", "WRITTEN_INSTRUCTIONS", "LARGE_PRINT_MATERIALS", "SIGN_LANGUAGE_INTERPRETER", "TEXT_BASED_CONTACT"].map((topic, i) => access(`'${topic}','AVAILABLE','Throughout the program',NULL`, id(`cf${(i + 16).toString(16)}`))).join("; "), null],
+    ["the same feature twice for one version", `${access("'GRAB_BARS','NOT_AVAILABLE',NULL,NULL")}; ${access("'GRAB_BARS','UNKNOWN',NULL,NULL", id("cf2"))}`, "listing_accessibility_facts_listing_version_id_topic_key"],
+    ["an accessibility fact for a missing listing version", `INSERT INTO listing_accessibility_facts (id, listing_version_id, topic, state, updated_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'GRAB_BARS', 'UNKNOWN', now())`, "listing_accessibility_facts_listing_version_id_fkey"],
+  ],
 };
 
 describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
@@ -288,7 +314,7 @@ describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
     const tables = (await db.query("select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")).rows[0].n;
     const checks = (await db.query("select count(*)::int as n from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace")).rows[0].n;
     t.diagnostic(`engine: PGlite 0.4.3 (${version}, WebAssembly, in-process); ${tables} tables; ${checks} CHECK constraints`);
-    assert.equal(tables, 19);
+    assert.equal(tables, 20);
     assert.ok(checks >= 30);
   });
 

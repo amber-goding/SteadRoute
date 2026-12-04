@@ -5,6 +5,7 @@ import { SORT_LABELS, AUTOMATIC_SORT_LABELS } from "./search.js";
 import { EVIDENCE_FIELDS, FACT_TOPICS } from "./profile.js";
 import { WAIT_ACTIVITIES, appliedWaitActivities } from "./waits.js";
 import { EMPLOYMENT_NOUNS, SHIFT_DEFS, SUPPORT_DEFS, ENTRY_DEF, SHIFT_TOPICS, hasEmploymentRequest } from "./employment.js";
+import { ACCESS_NOUNS, ACCESS_TOPIC_DEFS, hasAccessRequest } from "./accessibility.js";
 import { TRANSPORT_NOUNS, TRANSPORT_TOPIC_DEFS, hasTransportRequest } from "./transportation.js";
 import { CHILD_BANDS, SUPPORT_TOPICS, FAMILY_NOUNS, childCount, hasHousehold, hasFamilyRequest, requestedSupports } from "./family.js";
 
@@ -238,6 +239,24 @@ export function transportFactValue(topic, fact) {
   return { text: INTAKE.UNKNOWN, detail: null };
 }
 
+// A typed accessibility fact for cards and profiles: { text, detail }. Built
+// from the state, stated scope and reviewed note only. The scope says where the
+// feature applies, so a feature is never read as a claim about the whole
+// program; the note carries conditions.
+export function accessibilityFactValue(topic, fact) {
+  const scope = fact?.scope ? `Scope: ${fact.scope.replace(/[.]$/, "")}.` : null;
+  const detail = [scope, fact?.note ?? null].filter(Boolean).join(" ") || null;
+  if (fact?.state === "AVAILABLE") return { text: "Available", detail };
+  if (fact?.state === "NOT_AVAILABLE") return { text: "Not available", detail };
+  if (fact?.state === "CONDITIONAL") return { text: "Depends on conditions", detail };
+  return { text: INTAKE.UNKNOWN, detail: null };
+}
+
+// "step-free entry and a roll-in shower" for an unconfirmed-accessibility flag.
+export function accessibilityNouns(topics) {
+  return listAnd(topics.map((topic) => ACCESS_NOUNS[topic]));
+}
+
 // "work rides and a transit pass" for an unconfirmed-transportation flag.
 export function transportNouns(topics) {
   return listAnd(topics.map((topic) => TRANSPORT_NOUNS[topic]));
@@ -293,6 +312,9 @@ export function appliedCriteria(criteria) {
   const rides = TRANSPORT_TOPIC_DEFS.filter((def) => criteria.transport?.[def.topic]);
   if (rides.length > 0) items.push(`Transportation needed: ${listAnd(rides.map((def) => def.summary))}`);
   if (hasTransportRequest(criteria.transport) && criteria.includeUnknownTransport) items.push("Unconfirmed transportation details included");
+  const features = ACCESS_TOPIC_DEFS.filter((d) => criteria.accessibility?.[d.topic]);
+  if (features.length > 0) items.push(`Accessibility features needed: ${listAnd(features.map((d) => d.noun))}`);
+  if (hasAccessRequest(criteria.accessibility) && criteria.includeUnknownAccessibility) items.push("Unconfirmed accessibility details included");
   return items;
 }
 

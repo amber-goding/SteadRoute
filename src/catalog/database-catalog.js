@@ -33,6 +33,7 @@ export const PUBLISHED_LISTING_SELECT = Object.freeze({
   waitPeriods: { select: { activity: true, state: true, days: true, note: true }, orderBy: { activity: "asc" } },
   familyFacts: { select: { topic: true, state: true, maxCount: true, minAgeYears: true, maxAgeYears: true, note: true }, orderBy: { topic: "asc" } },
   employmentFacts: { select: { topic: true, state: true, note: true }, orderBy: { topic: "asc" } },
+  accessibilityFacts: { select: { topic: true, state: true, scope: true, note: true }, orderBy: { topic: "asc" } },
   transportFacts: { select: { topic: true, state: true, chargeState: true, chargeCents: true, chargeBasis: true, destinations: true, note: true }, orderBy: { topic: "asc" } },
   programLocation: {
     select: {
@@ -55,6 +56,7 @@ export function fromDatabaseRow(row) {
     family: row.familyFacts ?? [],
     employment: row.employmentFacts ?? [],
     transport: row.transportFacts ?? [],
+    accessibility: row.accessibilityFacts ?? [],
   });
 }
 
@@ -114,6 +116,7 @@ export function profileFromDatabaseRow(row, excerptsById = new Map()) {
     family: row.familyFacts ?? [],
     employment: row.employmentFacts ?? [],
     transport: row.transportFacts ?? [],
+    accessibility: row.accessibilityFacts ?? [],
     evidence: row.sourceEvidence.map((e) => toEvidenceRecord(e, e.excerptDisplayable ? excerptsById.get(e.id) ?? null : null)),
   });
 }

@@ -5,6 +5,7 @@ import { waitsFrom } from "./waits.js";
 import { familyFrom } from "./family.js";
 import { employmentFrom } from "./employment.js";
 import { transportFrom } from "./transportation.js";
+import { accessibilityFrom } from "./accessibility.js";
 
 const toNumber = (value) => {
   if (value === null || value === undefined) return null;
@@ -14,10 +15,11 @@ const toNumber = (value) => {
 const toDate = (value) => (value ? new Date(value) : null);
 const orNull = (value) => (value === undefined ? null : value);
 
-// `waits`, `family`, `employment` and `transport` are this version's typed
-// waiting-period, family, employment and transportation rows (any order); every activity or topic without a
+// `waits`, `family`, `employment`, `transport` and `accessibility` are this
+// version's typed waiting-period, family, employment, transportation and
+// accessibility rows (any order); every activity or topic without a
 // usable row is unknown.
-export function toListingRecord({ version, programLocationId, program, organization, location, waits = [], family = [], employment = [], transport = [] }) {
+export function toListingRecord({ version, programLocationId, program, organization, location, waits = [], family = [], employment = [], transport = [], accessibility = [] }) {
   return Object.freeze({
     listingVersionId: version.id,
     programLocationId,
@@ -51,6 +53,7 @@ export function toListingRecord({ version, programLocationId, program, organizat
     family: familyFrom(family),
     employment: employmentFrom(employment),
     transport: transportFrom(transport),
+    accessibility: accessibilityFrom(accessibility),
     lastValidConfirmationAt: toDate(version.lastValidConfirmationAt),
     reviewedAt: toDate(version.reviewedAt),
     publishedAt: toDate(version.publishedAt),

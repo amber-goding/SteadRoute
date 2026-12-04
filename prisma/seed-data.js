@@ -36,6 +36,7 @@ const T = {
   familyFact: 17,
   employmentFact: 18,
   transportFact: 19,
+  accessibilityFact: 20,
 };
 
 const REVIEWED = new Date("2026-11-19T17:00:00.000Z");
@@ -407,6 +408,33 @@ export const listingTransportFacts = [
   transportFact("desert", "WORK_RIDES", "AVAILABLE", { chargeState: "CHARGED" }),
 
   transportFact("mesa", "TRANSIT_PASS", "UNKNOWN"),
+];
+
+// Typed accessibility facts behind the accessibility filters, one per version
+// and feature, consistent with the reviewed statements above. Only what a
+// reviewed statement supports is stated, and each stated fact carries the
+// scope that statement gives:
+// - Canyon Path: "Step-free entry confirmed. Bathroom features are not
+//   confirmed." So step-free entry is AVAILABLE (the statement does not say
+//   how far it extends, so the scope says so) and the bathroom features stay
+//   unknown (Roll-in shower has one explicit UNKNOWN row);
+// - Desert Crossing: "Ground-floor room confirmed. Other access features are
+//   not confirmed." So ground-floor access is AVAILABLE for a ground-floor
+//   room, and its step-free route and elevator status stay unknown.
+// Riverbend and Mesa Grove have no accessibility statement, so every feature is
+// unknown. No communication accommodation is stated anywhere; confirmed
+// features missing from the demo are covered by fictional test records.
+let accessibilityNumber = 0;
+const accessibilityFact = (version, topic, state, extra = {}) => {
+  accessibilityNumber += 1;
+  return { id: seedId(T.accessibilityFact, accessibilityNumber), listingVersionId: listingVersionIds[version], topic, state, scope: extra.scope ?? null, note: extra.note ?? null };
+};
+
+export const listingAccessibilityFacts = [
+  accessibilityFact("canyon", "STEP_FREE_ENTRY", "AVAILABLE", { scope: "Entry (extent not specified in the reviewed listing)" }),
+  accessibilityFact("canyon", "ROLL_IN_SHOWER", "UNKNOWN"),
+
+  accessibilityFact("desert", "GROUND_FLOOR_ACCESS", "AVAILABLE", { scope: "A ground-floor room" }),
 ];
 
 // Every grant is attributed and follows a plausible authority chain:

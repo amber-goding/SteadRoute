@@ -33,6 +33,7 @@ const TABLE_ROWS = {
   listingFamilyFact: data.listingFamilyFacts,
   listingEmploymentFact: data.listingEmploymentFacts,
   listingTransportFact: data.listingTransportFacts,
+  listingAccessibilityFact: data.listingAccessibilityFacts,
   sourceEvidence: data.sourceEvidence,
 };
 

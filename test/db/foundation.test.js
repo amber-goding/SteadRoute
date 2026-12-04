@@ -835,6 +835,106 @@ describe("database integrity", () => {
     });
   });
 
+  describe("typed accessibility facts", () => {
+    const NOW = DEMO_AS_OF;
+    const pls = seedData.ids.programLocations;
+    const fixtureVersionIds = new Set(seedData.listingVersions.map((v) => v.id));
+    const versionOf = (id) => seedData.listingVersions.find((v) => v.programLocationId === id && v.status === "PUBLISHED").id;
+    const noAccess = { STEP_FREE_ENTRY: false, GROUND_FLOOR_ACCESS: false, ELEVATOR_ACCESS: false, ROLL_IN_SHOWER: false, SHOWER_SEAT: false, GRAB_BARS: false, WIDE_BATHROOM_DOORWAY: false, WRITTEN_INSTRUCTIONS: false, LARGE_PRINT_MATERIALS: false, SIGN_LANGUAGE_INTERPRETER: false, TEXT_BASED_CONTACT: false };
+    const noFamily = { alone: false, under5: 0, age5to12: 0, age13to17: 0, partner: false, otherMembers: 0, CHILDCARE: false, PARENTING_SUPPORT: false, REUNIFICATION_SUPPORT: false };
+    const base = { place: null, placeInput: null, radiusMiles: null, maxWeeklyCents: null, includeUnknownCost: false, maxWaitDays: { WORK_START: null, PERSONAL_OUTINGS: null, VISITORS: null, PHONE_USE: null }, includeUnknownWaits: false, acceptingOnly: false, family: noFamily, includeUnknownFamily: false, accessibility: noAccess, includeUnknownAccessibility: false, sortChoice: null };
+    const withAccess = (accessibility, extra = {}) => ({ ...base, accessibility: { ...noAccess, ...accessibility }, ...extra });
+    const results = (listings, criteria) => searchListings(listings, criteria, { now: NOW }).results.map((r) => [r.listing.programName, r.unconfirmedAccessibility]);
+    const fixtures = async (tx) => (await createDatabaseCatalog(async () => tx).listPublished({ now: NOW })).filter((l) => fixtureVersionIds.has(l.listingVersionId));
+
+    it("loads the same accessibility facts and gives the same filter results as the demo catalog", async () => {
+      const demo = await createDemoCatalog().listPublished();
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const fromDatabase = await fixtures(tx);
+        const access = (listings) => Object.fromEntries(listings.map((l) => [l.programName, l.accessibility]));
+        assert.deepEqual(access(fromDatabase), access(demo));
+        for (const [label, criteria] of [
+          ["step-free entry", withAccess({ STEP_FREE_ENTRY: true })],
+          ["step-free entry and a roll-in shower", withAccess({ STEP_FREE_ENTRY: true, ROLL_IN_SHOWER: true })],
+          ["step-free entry and a roll-in shower, unconfirmed included", withAccess({ STEP_FREE_ENTRY: true, ROLL_IN_SHOWER: true }, { includeUnknownAccessibility: true })],
+          ["ground-floor access", withAccess({ GROUND_FLOOR_ACCESS: true })],
+          ["ground floor and an elevator, unconfirmed included", withAccess({ GROUND_FLOOR_ACCESS: true, ELEVATOR_ACCESS: true }, { includeUnknownAccessibility: true })],
+        ]) {
+          assert.deepEqual(results(fromDatabase, criteria), results(demo, criteria), label);
+        }
+        const canyon = fromDatabase.find((l) => l.programName === "Canyon Path Residence");
+        assert.deepEqual(canyon.accessibility.STEP_FREE_ENTRY, { state: "AVAILABLE", scope: "Entry (extent not specified in the reviewed listing)", note: null });
+        assert.deepEqual(results(fromDatabase, withAccess({ STEP_FREE_ENTRY: true, ROLL_IN_SHOWER: true }, { includeUnknownAccessibility: true })).find(([name]) => name === "Canyon Path Residence"), ["Canyon Path Residence", ["ROLL_IN_SHOWER"]], "step-free entry leaves the bathroom feature unconfirmed");
+        assert.deepEqual(results(fromDatabase, withAccess({ GROUND_FLOOR_ACCESS: true, STEP_FREE_ENTRY: true, ELEVATOR_ACCESS: true }, { includeUnknownAccessibility: true })).find(([name]) => name === "Desert Crossing Living"), ["Desert Crossing Living", ["STEP_FREE_ENTRY", "ELEVATOR_ACCESS"]], "a ground-floor room leaves the step-free route and elevator unconfirmed");
+      });
+    });
+
+    it("stores and matches several features, scopes and conditions written through Prisma (fictional test rows)", async () => {
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const riverbend = versionOf(pls.riverbend);
+        const desert = versionOf(pls.desert);
+        await tx.listingAccessibilityFact.createMany({
+          data: [
+            { listingVersionId: riverbend, topic: "ROLL_IN_SHOWER", state: "AVAILABLE", scope: "One accessible room", note: "Reserve at intake." },
+            { listingVersionId: riverbend, topic: "GRAB_BARS", state: "AVAILABLE", scope: "Resident bathrooms" },
+            { listingVersionId: riverbend, topic: "SHOWER_SEAT", state: "NOT_AVAILABLE" },
+            { listingVersionId: riverbend, topic: "SIGN_LANGUAGE_INTERPRETER", state: "CONDITIONAL", scope: "Intake appointments", note: "Needs three days notice." },
+            { listingVersionId: desert, topic: "GRAB_BARS", state: "AVAILABLE", scope: "Bathroom of the ground-floor room" },
+            { listingVersionId: desert, topic: "ELEVATOR_ACCESS", state: "NOT_AVAILABLE", note: "Single-story building." },
+          ],
+        });
+        const listings = await fixtures(tx);
+        assert.deepEqual(listings.find((l) => l.programLocationId === pls.riverbend).accessibility.ROLL_IN_SHOWER, { state: "AVAILABLE", scope: "One accessible room", note: "Reserve at intake." });
+        assert.deepEqual(listings.find((l) => l.programLocationId === pls.riverbend).accessibility.SIGN_LANGUAGE_INTERPRETER, { state: "CONDITIONAL", scope: "Intake appointments", note: "Needs three days notice." });
+        const names = (criteria) => results(listings, criteria).map(([name]) => name);
+        assert.deepEqual(names(withAccess({ ROLL_IN_SHOWER: true, GRAB_BARS: true })), ["Riverbend Transition House"], "two confirmed bathroom features");
+        assert.deepEqual(names(withAccess({ GRAB_BARS: true })), ["Desert Crossing Living", "Riverbend Transition House"]);
+        assert.deepEqual(names(withAccess({ ROLL_IN_SHOWER: true, SHOWER_SEAT: true }, { includeUnknownAccessibility: true })), ["Canyon Path Residence", "Desert Crossing Living", "Mesa Grove House"], "Riverbend's confirmed refusal is never included");
+        assert.deepEqual(names(withAccess({ GROUND_FLOOR_ACCESS: true, ELEVATOR_ACCESS: true }, { includeUnknownAccessibility: true })).includes("Desert Crossing Living"), false, "a confirmed elevator refusal excludes Desert Crossing");
+        assert.deepEqual(names(withAccess({ GRAB_BARS: true, SIGN_LANGUAGE_INTERPRETER: true })), [], "a conditional feature is not a strict match");
+        assert.deepEqual(results(listings, withAccess({ GRAB_BARS: true, SIGN_LANGUAGE_INTERPRETER: true }, { includeUnknownAccessibility: true })).find(([name]) => name === "Riverbend Transition House"), ["Riverbend Transition House", ["SIGN_LANGUAGE_INTERPRETER"]]);
+      });
+    });
+
+    it("uses only the displayed version's accessibility facts", async () => {
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const superseded = seedData.listingVersions.find((v) => v.programLocationId === pls.canyon && v.status === "SUPERSEDED");
+        await tx.listingAccessibilityFact.create({ data: { listingVersionId: superseded.id, topic: "ROLL_IN_SHOWER", state: "AVAILABLE", scope: "Everywhere" } });
+        const canyon = (await fixtures(tx)).find((l) => l.programLocationId === pls.canyon);
+        assert.equal(canyon.accessibility.ROLL_IN_SHOWER.state, "UNKNOWN");
+        const profile = await createDatabaseCatalog(async () => tx).getProfile(pls.canyon, { now: NOW });
+        assert.deepEqual(profile.listing.accessibility, canyon.accessibility, "the profile carries the same typed accessibility facts");
+      });
+    });
+
+    it("requires a scope for confirmed or conditional features, a condition for conditional ones, and one row per feature", async () => {
+      const version = versionOf(pls.riverbend);
+      const rejected = [
+        ["listing_accessibility_facts_scope_check", { topic: "ROLL_IN_SHOWER", state: "AVAILABLE" }],
+        ["listing_accessibility_facts_scope_check", { topic: "GRAB_BARS", state: "AVAILABLE", scope: "   " }],
+        ["listing_accessibility_facts_scope_check", { topic: "SIGN_LANGUAGE_INTERPRETER", state: "CONDITIONAL", note: "Needs three days notice." }],
+        ["listing_accessibility_facts_scope_check", { topic: "ELEVATOR_ACCESS", state: "NOT_AVAILABLE", scope: "Whole building" }],
+        ["listing_accessibility_facts_scope_check", { topic: "STEP_FREE_ENTRY", state: "UNKNOWN", scope: "Entry" }],
+        ["listing_accessibility_facts_note_check", { topic: "SIGN_LANGUAGE_INTERPRETER", state: "CONDITIONAL", scope: "Intake appointments" }],
+        ["listing_accessibility_facts_note_check", { topic: "WIDE_BATHROOM_DOORWAY", state: "UNKNOWN", note: "Source is silent" }],
+        ["listing_accessibility_facts_note_check", { topic: "GRAB_BARS", state: "AVAILABLE", scope: "Resident bathrooms", note: "\t\n" }],
+      ];
+      for (const [constraint, row] of rejected) {
+        await expectRejectedFresh(constraint, async (tx) => {
+          await applyFixtures(tx, seedData);
+          await tx.listingAccessibilityFact.create({ data: { listingVersionId: version, ...row } });
+        });
+      }
+      await expectRejectedFresh("listing_accessibility_facts_listing_version_id_topic_key", async (tx) => {
+        await applyFixtures(tx, seedData);
+        await tx.listingAccessibilityFact.create({ data: { listingVersionId: versionOf(pls.desert), topic: "GROUND_FLOOR_ACCESS", state: "UNKNOWN" } });
+      });
+    });
+  });
+
   describe("seed verification report", () => {
     it("never prints a non-fictional person, only counts", async () => {
       await inRollback(async (tx, f) => {

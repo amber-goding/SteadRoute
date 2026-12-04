@@ -32,6 +32,11 @@
 //   typed facts, with the same rules as employment. Optional transport
 //   charges are shown beside the fact and never change the weekly cost or the
 //   budget match;
+// - accessibility features (step-free entry, ground-floor access, elevator
+//   access, individual bathroom features, communication accommodations) are
+//   individual yes/no choices about features, never diagnoses. Each selected
+//   feature must match a confirmed typed fact, with the same rules as
+//   employment and transportation; scope and conditions are shown, not matched;
 // - nothing is relaxed silently: broadening is offered as explicit choices.
 
 import { canonicalPlaceInput } from "./reference-points.js";
@@ -40,6 +45,7 @@ import { distanceMiles, hasCoordinates } from "./geo.js";
 import { recurringCostSummary, upfrontCostSummary, budgetOutcome, comparableWeeklyCents } from "./costs.js";
 import { isFresh, reviewDate } from "./freshness.js";
 import { EMPLOYMENT_TOPIC_DEFS, noEmploymentRequest, hasEmploymentRequest, employmentOutcome } from "./employment.js";
+import { ACCESS_TOPIC_DEFS, noAccessRequest, hasAccessRequest, accessOutcome } from "./accessibility.js";
 import { TRANSPORT_TOPIC_DEFS, noTransportRequest, hasTransportRequest, transportOutcome } from "./transportation.js";
 import { CHILD_BANDS, SUPPORT_CHOICES, FAMILY_NOUNS, MAX_HOUSEHOLD_COUNT, parseHouseholdCount, familyOutcome, hasFamilyRequest, hasHousehold, requestedSupports, noFamilyRequest } from "./family.js";
 
@@ -50,7 +56,7 @@ export const MAX_WEEKLY_CENTS = 1_000_000; // $10,000 a week
 // The hidden applied-search field. The longest valid applied search (every
 // filter at its largest value, with an 80-character place fully percent-
 // encoded) is well under this; a test computes it.
-export const MAX_APPLIED_LENGTH = 1500;
+export const MAX_APPLIED_LENGTH = 1800;
 
 export const SORT_LABELS = Object.freeze({
   nearest: "Nearest first",
@@ -152,6 +158,8 @@ export function readSearchForm(query, placeIndex) {
     employmentUnknown: isChecked(query.employmentUnknown),
     transport: Object.fromEntries(TRANSPORT_TOPIC_DEFS.map(({ topic, field }) => [topic, isChecked(query[field])])),
     transportUnknown: isChecked(query.transportUnknown),
+    accessibility: Object.fromEntries(ACCESS_TOPIC_DEFS.map(({ topic, field }) => [topic, isChecked(query[field])])),
+    accessibilityUnknown: isChecked(query.accessibilityUnknown),
     sort: text(query.sort).trim(),
   };
   const errors = [];
@@ -240,6 +248,8 @@ export function readSearchForm(query, placeIndex) {
     employmentUnknown: raw.employmentUnknown,
     ...Object.fromEntries(TRANSPORT_TOPIC_DEFS.map(({ topic, field }) => [field, raw.transport[topic]])),
     transportUnknown: raw.transportUnknown,
+    ...Object.fromEntries(ACCESS_TOPIC_DEFS.map(({ topic, field }) => [field, raw.accessibility[topic]])),
+    accessibilityUnknown: raw.accessibilityUnknown,
     sort: errors.some((e) => e.field === "sort") ? "" : raw.sort,
   };
 
@@ -248,6 +258,7 @@ export function readSearchForm(query, placeIndex) {
   // Employment needs are plain yes/no choices, so there is nothing to reject.
   const employment = Object.freeze({ ...noEmploymentRequest(), ...raw.employment });
   const transport = Object.freeze({ ...noTransportRequest(), ...raw.transport });
+  const accessibility = Object.freeze({ ...noAccessRequest(), ...raw.accessibility });
 
   const criteria = Object.freeze({
     place,
@@ -264,6 +275,8 @@ export function readSearchForm(query, placeIndex) {
     includeUnknownEmployment: hasEmploymentRequest(employment) && raw.employmentUnknown,
     transport,
     includeUnknownTransport: hasTransportRequest(transport) && raw.transportUnknown,
+    accessibility,
+    includeUnknownAccessibility: hasAccessRequest(accessibility) && raw.accessibilityUnknown,
     sortChoice,
   });
   // After a successful search the form shows the applied criteria.
@@ -289,6 +302,8 @@ export function formValuesFor(criteria) {
     employmentUnknown: criteria?.includeUnknownEmployment === true,
     ...Object.fromEntries(TRANSPORT_TOPIC_DEFS.map(({ topic, field }) => [field, criteria?.transport?.[topic] === true])),
     transportUnknown: criteria?.includeUnknownTransport === true,
+    ...Object.fromEntries(ACCESS_TOPIC_DEFS.map(({ topic, field }) => [field, criteria?.accessibility?.[topic] === true])),
+    accessibilityUnknown: criteria?.includeUnknownAccessibility === true,
     sort: criteria?.sortChoice ?? "",
   };
 }
@@ -328,6 +343,11 @@ export function formFields(criteria) {
     for (const { topic, field } of TRANSPORT_TOPIC_DEFS) if (transport[topic]) fields.push([field, "1"]);
     if (criteria.includeUnknownTransport) fields.push(["transportUnknown", "1"]);
   }
+  const accessibility = criteria.accessibility;
+  if (hasAccessRequest(accessibility)) {
+    for (const { topic, field } of ACCESS_TOPIC_DEFS) if (accessibility[topic]) fields.push([field, "1"]);
+    if (criteria.includeUnknownAccessibility) fields.push(["accessibilityUnknown", "1"]);
+  }
   if (criteria.sortChoice) fields.push(["sort", criteria.sortChoice]);
   return fields;
 }
@@ -357,7 +377,7 @@ export function parseAppliedCriteria(value, placeIndex) {
       ...Object.fromEntries(WAIT_ACTIVITIES.map(({ field }) => [field, params.get(field) ?? ""])),
       waitUnknown: params.get("waitUnknown") ?? "",
       accepting: params.get("accepting") ?? "",
-      ...Object.fromEntries(["householdAlone", "partner", ...CHILD_BANDS.map(({ field }) => field), "otherMembers", ...SUPPORT_CHOICES.map(({ field }) => field), "familyUnknown", ...EMPLOYMENT_TOPIC_DEFS.map(({ field }) => field), "employmentUnknown", ...TRANSPORT_TOPIC_DEFS.map(({ field }) => field), "transportUnknown"].map((field) => [field, params.get(field) ?? ""])),
+      ...Object.fromEntries(["householdAlone", "partner", ...CHILD_BANDS.map(({ field }) => field), "otherMembers", ...SUPPORT_CHOICES.map(({ field }) => field), "familyUnknown", ...EMPLOYMENT_TOPIC_DEFS.map(({ field }) => field), "employmentUnknown", ...TRANSPORT_TOPIC_DEFS.map(({ field }) => field), "transportUnknown", ...ACCESS_TOPIC_DEFS.map(({ field }) => field), "accessibilityUnknown"].map((field) => [field, params.get(field) ?? ""])),
       sort: params.get("sort") ?? "",
     },
     placeIndex,
@@ -425,6 +445,16 @@ function evaluate(listing, criteria) {
     if (outcome.unconfirmed.length > 0 && !criteria.includeUnknownTransport) return null;
     unconfirmedTransport = outcome.unconfirmed;
   }
+  // Accessibility: every selected feature must be a confirmed fact, with the
+  // same rules as employment and transportation. Scope and conditions are
+  // shown, never matched.
+  let unconfirmedAccessibility = [];
+  if (hasAccessRequest(criteria.accessibility)) {
+    const outcome = accessOutcome(listing.accessibility, criteria.accessibility);
+    if (outcome.excluded) return null;
+    if (outcome.unconfirmed.length > 0 && !criteria.includeUnknownAccessibility) return null;
+    unconfirmedAccessibility = outcome.unconfirmed;
+  }
   return {
     listing,
     distanceMiles: miles,
@@ -436,6 +466,7 @@ function evaluate(listing, criteria) {
     unconfirmedFamily: Object.freeze(unconfirmedFamily),
     unconfirmedEmployment: Object.freeze(unconfirmedEmployment),
     unconfirmedTransport: Object.freeze(unconfirmedTransport),
+    unconfirmedAccessibility: Object.freeze(unconfirmedAccessibility),
   };
 }
 
@@ -486,6 +517,7 @@ export function searchListings(listings, criteria, { now } = {}) {
       unconfirmedFamily: results.filter((r) => r.unconfirmedFamily.length > 0).length,
       unconfirmedEmployment: results.filter((r) => r.unconfirmedEmployment.length > 0).length,
       unconfirmedTransport: results.filter((r) => r.unconfirmedTransport.length > 0).length,
+      unconfirmedAccessibility: results.filter((r) => r.unconfirmedAccessibility.length > 0).length,
       fictional: results.filter((r) => r.listing.isFictional).length,
     },
   };
@@ -554,6 +586,16 @@ export function broadeningOptions(listings, criteria, { now } = {}) {
     for (const { topic, remove } of TRANSPORT_TOPIC_DEFS.filter((def) => transport[def.topic])) {
       const next = Object.freeze({ ...transport, [topic]: false });
       options.push({ kind: `any-transport-${topic}`, label: remove, criteria: { ...criteria, transport: next, includeUnknownTransport: hasTransportRequest(next) && criteria.includeUnknownTransport === true } });
+    }
+  }
+  const accessibility = criteria.accessibility;
+  if (hasAccessRequest(accessibility)) {
+    if (!criteria.includeUnknownAccessibility) {
+      options.push({ kind: "unknown-accessibility", label: "Also show programs whose accessibility details are not confirmed", criteria: { ...criteria, includeUnknownAccessibility: true } });
+    }
+    for (const { topic, remove } of ACCESS_TOPIC_DEFS.filter((d) => accessibility[d.topic])) {
+      const next = Object.freeze({ ...accessibility, [topic]: false });
+      options.push({ kind: `any-accessibility-${topic}`, label: remove, criteria: { ...criteria, accessibility: next, includeUnknownAccessibility: hasAccessRequest(next) && criteria.includeUnknownAccessibility === true } });
     }
   }
   if (criteria.place) {

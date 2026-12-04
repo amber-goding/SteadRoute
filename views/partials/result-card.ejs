@@ -25,6 +25,9 @@
 <% if (result.unconfirmedTransport.length > 0) { %>
               <p class="result-card__flag">Transportation details not confirmed for <%= fmt.transportNouns(result.unconfirmedTransport) %>. Shown because you chose to include unconfirmed transportation details. It is not a confirmed match for your transportation needs.</p>
 <% } %>
+<% if (result.unconfirmedAccessibility.length > 0) { %>
+              <p class="result-card__flag">Accessibility details not confirmed for <%= fmt.accessibilityNouns(result.unconfirmedAccessibility) %>. Shown because you chose to include unconfirmed accessibility details. It is not a confirmed match for the features you chose.</p>
+<% } %>
 <% if (result.unconfirmedWaits.length > 0) { %>
               <p class="result-card__flag">Waiting period not confirmed for <%= fmt.waitNouns(result.unconfirmedWaits) %>. Shown because you chose to include unconfirmed waiting periods. It is not a confirmed match for your limit.</p>
 <% } %>
@@ -65,6 +68,13 @@
 <% for (const topic of appliedTransportTopics) { const value = fmt.transportFactValue(topic, listing.transport[topic]); %>
                 <div class="facts__item" data-transport="<%= topic %>">
                   <dt><%= transportLabels[topic] %></dt>
+                  <dd><%= value.text %><% if (value.detail) { %> <span class="facts__detail"><%= value.detail %></span><% } %></dd>
+                </div>
+<% } %>
+<%# The accessibility facts for each requested feature, from typed facts only. %>
+<% for (const topic of appliedAccessTopics) { const value = fmt.accessibilityFactValue(topic, listing.accessibility[topic]); %>
+                <div class="facts__item" data-accessibility="<%= topic %>">
+                  <dt><%= accessLabels[topic] %></dt>
                   <dd><%= value.text %><% if (value.detail) { %> <span class="facts__detail"><%= value.detail %></span><% } %></dd>
                 </div>
 <% } %>

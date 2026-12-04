@@ -68,6 +68,7 @@ export async function buildSeedReport(prisma, data) {
     ["listing_family_facts", prisma.listingFamilyFact, data.listingFamilyFacts],
     ["listing_employment_facts", prisma.listingEmploymentFact, data.listingEmploymentFacts],
     ["listing_transport_facts", prisma.listingTransportFact, data.listingTransportFacts],
+    ["listing_accessibility_facts", prisma.listingAccessibilityFact, data.listingAccessibilityFacts],
     ["source_evidence", prisma.sourceEvidence, data.sourceEvidence],
   ];
 

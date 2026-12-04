@@ -310,6 +310,36 @@ enum TransportChargeBasis {
   PER_MONTH
 }
 
+/// Accessibility features (PRD section 10, accessibility). Each is an
+/// individual, specific feature: step-free entry, ground-floor access, elevator
+/// access, individual bathroom features, and specific communication
+/// accommodations. None implies another, and none is a statement that the whole
+/// program is accessible or accommodates any person or condition.
+enum AccessibilityTopic {
+  STEP_FREE_ENTRY
+  GROUND_FLOOR_ACCESS
+  ELEVATOR_ACCESS
+  ROLL_IN_SHOWER
+  SHOWER_SEAT
+  GRAB_BARS
+  WIDE_BATHROOM_DOORWAY
+  WRITTEN_INSTRUCTIONS
+  LARGE_PRINT_MATERIALS
+  SIGN_LANGUAGE_INTERPRETER
+  TEXT_BASED_CONTACT
+}
+
+/// State of an accessibility fact. AVAILABLE and NOT_AVAILABLE are confirmed;
+/// NOT_AVAILABLE always excludes a program from a request that needs it.
+/// CONDITIONAL depends on stated conditions; UNKNOWN is not confirmed (a
+/// missing row means the same).
+enum AccessibilityFactState {
+  UNKNOWN
+  AVAILABLE
+  NOT_AVAILABLE
+  CONDITIONAL
+}
+
 // ---------------------------------------------------------------------------
 // People and scoped access
 // ---------------------------------------------------------------------------
@@ -705,16 +735,17 @@ model ListingVersion {
   createdAt               DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt               DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  programLocation ProgramLocation         @relation(fields: [programLocationId], references: [id], onDelete: Restrict)
-  createdBy       Account?                @relation("ListingCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  reviewedBy      Account?                @relation("ListingReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
-  publishedBy     Account?                @relation("ListingPublishedBy", fields: [publishedById], references: [id], onDelete: Restrict)
-  sourceEvidence  SourceEvidence[]
-  facts           ListingFact[]
-  waitPeriods     ListingWaitPeriod[]
-  familyFacts     ListingFamilyFact[]
-  employmentFacts ListingEmploymentFact[]
-  transportFacts  ListingTransportFact[]
+  programLocation    ProgramLocation            @relation(fields: [programLocationId], references: [id], onDelete: Restrict)
+  createdBy          Account?                   @relation("ListingCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  reviewedBy         Account?                   @relation("ListingReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
+  publishedBy        Account?                   @relation("ListingPublishedBy", fields: [publishedById], references: [id], onDelete: Restrict)
+  sourceEvidence     SourceEvidence[]
+  facts              ListingFact[]
+  waitPeriods        ListingWaitPeriod[]
+  familyFacts        ListingFamilyFact[]
+  employmentFacts    ListingEmploymentFact[]
+  transportFacts     ListingTransportFact[]
+  accessibilityFacts ListingAccessibilityFact[]
 
   @@unique([programLocationId, versionNumber])
   @@unique([programLocationId], map: "listing_versions_one_published_per_program_location", where: raw("status = 'PUBLISHED'"))
@@ -906,4 +937,35 @@ model ListingTransportFact {
 
   @@unique([listingVersionId, topic])
   @@map("listing_transport_facts")
+}
+
+/// Typed accessibility facts (milestone 2, accessibility filters): one row per
+/// listing version and feature, the queryable values behind the accessibility
+/// filters. Rows belong to the version, so a superseded version's facts never
+/// apply, and a missing row means unknown. Matching uses state only; the scope
+/// and note are shown beside the fact and never matched. Every AVAILABLE or
+/// CONDITIONAL fact states its scope (where in the program it applies, or that
+/// the extent is not specified) so it is never read as a broad claim. Scope and
+/// notes are public text about features only: no diagnoses, no confidential
+/// location details.
+///
+/// CHECK: AVAILABLE and CONDITIONAL facts state a scope with a visible
+///        character; every other row has none.
+/// CHECK: UNKNOWN stores no note; CONDITIONAL needs a note explaining the
+///        condition; other notes are optional. A note always has a visible
+///        character, by the same rule as listing_facts.
+model ListingAccessibilityFact {
+  id               String                 @id @default(uuid(7)) @db.Uuid
+  listingVersionId String                 @map("listing_version_id") @db.Uuid
+  topic            AccessibilityTopic
+  state            AccessibilityFactState @default(UNKNOWN)
+  scope            String?                @db.VarChar(200)
+  note             String?                @db.VarChar(300)
+  createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  listingVersion ListingVersion @relation(fields: [listingVersionId], references: [id], onDelete: Restrict)
+
+  @@unique([listingVersionId, topic])
+  @@map("listing_accessibility_facts")
 }

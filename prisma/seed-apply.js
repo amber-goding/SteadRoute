@@ -27,6 +27,7 @@ export async function applyFixtures(tx, data) {
     listingFamilyFacts: await upsertAll(tx.listingFamilyFact, data.listingFamilyFacts),
     listingEmploymentFacts: await upsertAll(tx.listingEmploymentFact, data.listingEmploymentFacts),
     listingTransportFacts: await upsertAll(tx.listingTransportFact, data.listingTransportFacts),
+    listingAccessibilityFacts: await upsertAll(tx.listingAccessibilityFact, data.listingAccessibilityFacts),
     sourceEvidence: await upsertAll(tx.sourceEvidence, data.sourceEvidence),
     participantProfiles: await upsertAll(tx.participantProfile, data.participantProfiles),
     accessAssignments: await upsertAll(tx.accessAssignment, data.accessAssignments),

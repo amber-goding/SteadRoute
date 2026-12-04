@@ -218,7 +218,7 @@ describe("search pages", () => {
   });
 
   it("treats a tampered or oversized applied value as no previous search", async () => {
-    for (const applied of ["place=Atlantis&radius=999", `place=86442&x=${"y".repeat(1600)}`]) {
+    for (const applied of ["place=Atlantis&radius=999", `place=86442&x=${"y".repeat(2300)}`]) {
       const { res, html } = await post(server, { place: "Atlantis", applied });
       assert.equal(res.status, 200);
       assert.match(html, /No search applied yet/);
@@ -233,7 +233,7 @@ describe("search pages", () => {
   });
 
   it("refuses oversized or overlong form bodies with a safe client error", async () => {
-    const many = new URLSearchParams(Array.from({ length: 60 }, (_, i) => [`field${i}`, "x"]));
+    const many = new URLSearchParams(Array.from({ length: 70 }, (_, i) => [`field${i}`, "x"]));
     const tooMany = await post(server, many);
     assert.ok(tooMany.res.status >= 400 && tooMany.res.status < 500, `status ${tooMany.res.status}`);
     const tooLarge = await post(server, { place: "x".repeat(5000) });

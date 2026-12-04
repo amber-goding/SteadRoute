@@ -125,6 +125,16 @@
 <% } %>
         </dl>
         <p class="profile-section__note measure">Optional ride and pass charges are separate from the weekly cost above. Public transit nearby does not mean a transit pass, and does not mean a route to your destination.</p>
+        <h3 class="profile-section__subheading" id="accessibility-heading">Individual accessibility features</h3>
+<% for (const group of accessGroups) { %>
+        <h4 class="profile-section__subheading profile-section__subheading--minor" id="accessibility-<%= group.key %>-heading"><%= group.title %></h4>
+        <dl class="profile-facts" aria-labelledby="accessibility-<%= group.key %>-heading" data-accessibility-group="<%= group.key %>">
+<% for (const topic of accessTopicsIn(group.key)) { const value = fmt.accessibilityFactValue(topic, listing.accessibility[topic]); %>
+          <div class="profile-facts__row"><dt><%= accessLabels[topic] %></dt><dd<% if (listing.accessibility[topic].state === "UNKNOWN") { %> class="profile-facts__unknown"<% } %>><%= value.text %><% if (value.detail) { %> <span class="profile-facts__detail"><%= value.detail %></span><% } %></dd></div>
+<% } %>
+        </dl>
+<% } %>
+        <p class="profile-section__note measure">These are individual features, each with the scope documented in the reviewed listing. A feature is not a statement that the whole program is accessible, and a ground-floor room does not mean a step-free route or an elevator.</p>
         <p class="profile-section__note measure">Accessibility details describe individual features only, not whether the whole program is accessible. Transportation details do not promise that a route suits your plans.</p>
       </section>
 
