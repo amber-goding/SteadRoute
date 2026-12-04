@@ -1,0 +1,50 @@
+<%- include("../partials/top") %>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1>Manage enrollment and recovery</h1>
+  <% if (invitations.length) { %>
+  <h2>Invite a professional</h2>
+  <form method="post" action="/professional/access/invite">
+    <input type="hidden" name="csrf" value="<%= formToken('invite') %>">
+    <%- include("access-fields", { choices: invitations }) %>
+    <button class="button" type="submit">Issue invitation</button>
+  </form>
+  <% } %>
+  <h2>My enrollment decisions</h2>
+  <% if (!cases.length) { %><p>No cases currently require your action.</p><% } %>
+  <% for (const row of cases) { %>
+  <section>
+    <h3><%= row.displayName %></h3><p><%= row.recipient %> · <%= row.choiceLabel %></p>
+    <% if (row.evidence) { %><p>Evidence: <%= row.evidence %>. Independent contact: <%= row.authorityContact %>.</p><% } %>
+    <% if (row.exceptionReason) { %><p>Exception reason: <%= row.exceptionReason %></p><% } %>
+    <form method="post" action="/professional/access/review">
+      <input type="hidden" name="csrf" value="<%= formToken('review') %>">
+      <input type="hidden" name="id" value="<%= row.id %>">
+      <% if (row.status === 'ISSUED') { %>
+        <p>Awaiting recipient verification.</p><button class="button" name="decision" value="revoke">Revoke invitation</button>
+      <% } else { %>
+        <% if (row.status === 'REVIEW') { %>
+        <div class="field"><label>Verification evidence <input class="input" name="evidence" maxlength="500" required></label></div>
+        <div class="field"><label>Independently established authority contact <input class="input" name="contact" maxlength="254" required></label></div>
+        <% if (row.provider) { %><div class="field"><label>Exception reason, if standard evidence is unavailable <input class="input" name="exception" maxlength="500"></label></div>
+        <button class="button" name="decision" value="exception">Request a second reviewer</button><% } %>
+        <% } %>
+        <button class="button" name="decision" value="approve"><%= row.status === 'SECOND' ? 'Confirm exception after independent review' : row.status === 'VERIFIED' ? 'Grant verified role' : 'Approve verification' %></button>
+        <button class="button" name="decision" value="reject" formnovalidate>Decline request</button>
+      <% } %>
+    </form>
+  </section><% } %>
+  <% if (canRecover) { %>
+  <h2>Independently verified recovery</h2>
+  <form method="post" action="/professional/access/recover">
+    <input type="hidden" name="csrf" value="<%= formToken('recover') %>">
+    <div class="field"><label>Current account email <input class="input" name="email" type="email" required></label></div>
+    <div class="field"><label>Recovery needed <select class="select" name="purpose"><option value="EMAIL">Lost email</option><option value="FACTOR">Lost authenticator</option></select></label></div>
+    <div class="field"><label>Replacement email for lost email <input class="input" type="email" name="replacement"></label></div>
+    <div class="field"><label>Independent verification evidence <input class="input" name="evidence" maxlength="500" required></label></div>
+    <div class="field"><label>Independent contact for re-verification <input class="input" name="contact" maxlength="254" required></label></div>
+    <button class="button" type="submit">Authorize recovery</button>
+  </form><% } %>
+  <p><a href="/professional">Return to professional workspace</a></p>
+  <%- include("session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

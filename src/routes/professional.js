@@ -10,8 +10,8 @@ const roles = {
   SENSITIVE_QUESTION_REVIEWER: "Sensitive-question reviewer", ADMINISTRATOR: "Administrator",
 };
 
-export function professionalCookies(config, workstationOnly = false) {
-  const prefix = workstationOnly ? "demo-doc-" : config.isProduction ? "__Host-" : "";
+export function professionalCookies(config, workstationOnly = false, mixedWorkstation = false) {
+  const prefix = mixedWorkstation ? "demo-enroll-" : workstationOnly ? "demo-doc-" : config.isProduction ? "__Host-" : "";
   return {
     session: `${prefix}steadroute-professional`, challenge: `${prefix}steadroute-professional-challenge`,
     login: `${prefix}steadroute-professional-login`,
@@ -32,7 +32,7 @@ export function professionalSessionView(session, token) {
 
 export function professionalRouter(auth, config) {
   const router = Router();
-  const cookies = professionalCookies(config, auth.workstationOnly);
+  const cookies = professionalCookies(config, auth.workstationOnly, auth.mixedWorkstation);
   const sessionToken = (req) => readCookie(req, cookies.session);
   const challengeToken = (req) => readCookie(req, cookies.challenge);
 
@@ -50,7 +50,7 @@ export function professionalRouter(auth, config) {
     }
     return res.status(status).render("professional/sign-in", {
       pageTitle: auth.workstationOnly ? "DOC workstation sign-in" : "Professional sign-in",
-      error, notice, isDemo: auth.isDemo, workstationOnly: auth.workstationOnly,
+      error, notice, isDemo: auth.isDemo, workstationOnly: auth.workstationOnly, mixedWorkstation: auth.mixedWorkstation,
       csrf: actionToken("professional-password", token),
     });
   }
@@ -85,9 +85,9 @@ export function professionalRouter(auth, config) {
     if (result.status !== "ok") return renderSignIn(req, res, { status: 401, error: "We couldn't sign you in. Check your organizational email and password." });
     await auth.cancelChallenge(challengeToken(req));
     res.clearCookie(cookies.login, cookies.options);
-    if (auth.workstationOnly) {
+    if (result.passwordComplete) {
       res.cookie(cookies.session, result.token, cookies.options);
-      return res.redirect(303, "/staff/queue");
+      return res.redirect(303, auth.workstationOnly ? "/staff/queue" : "/professional");
     }
     res.cookie(cookies.challenge, result.token, { ...cookies.options, maxAge: CHALLENGE_MS });
     return res.redirect(303, "/professional/factor");

@@ -3,6 +3,7 @@
   <h1>Professional workspace</h1>
   <p>Signed in as <strong><%= displayName %></strong>.</p>
   <p>Current roles: <%= roleLabels.join(", ") %></p>
+  <% if (locals.professionalEnrollment) { %><p><a href="/professional/access/manage">Manage enrollment and recovery</a></p><% } %>
   <p>Your session ends after 15 minutes of inactivity or eight hours total.</p>
   <%- include("session-controls") %>
 </section>

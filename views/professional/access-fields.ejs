@@ -1,0 +1,5 @@
+<div class="field"><label>Professional name <input class="input" name="name" maxlength="200" required></label></div>
+<div class="field"><label>Fictional organizational email <input class="input" name="email" type="email" maxlength="254" required></label></div>
+<div class="field"><label>Requested role and scope <select class="select" name="choice" required>
+  <% for (const c of choices) { %><option value="<%= c.key %>"><%= c.label %></option><% } %>
+</select></label></div>

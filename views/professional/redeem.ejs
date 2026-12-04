@@ -1,0 +1,13 @@
+<%- include("../partials/top") %>
+<section class="measure">
+  <h1>Use your account link</h1>
+  <p>Enter the code from your fictional mailbox if it is not filled in. Choose an uncommon passphrase of 12 to 64 characters.</p>
+  <form method="post" action="/professional/access/redeem">
+    <input type="hidden" name="csrf" value="<%= formToken('redeem') %>">
+    <div class="field"><label>Account link code <input class="input" id="access-token" type="password" name="token" autocomplete="off" required></label></div>
+    <div class="field"><label>New password <input class="input" type="password" name="password" autocomplete="new-password" required></label></div>
+    <div class="field"><label>Confirm password <input class="input" type="password" name="confirmation" autocomplete="new-password" required></label></div>
+    <button class="button" type="submit">Confirm and set password</button>
+  </form>
+</section>
+<%- include("../partials/bottom") %>

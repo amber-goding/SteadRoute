@@ -8,7 +8,7 @@ export const PROFESSIONAL_WARNING_MS = 60_000;
 export const CHALLENGE_MS = 5 * 60_000;
 const MAX_FACTOR_FAILURES = 5;
 
-function accountIsActive(account, now) {
+export function accountIsActive(account, now) {
   return account?.category === "PROFESSIONAL" && account.status === "ACTIVE" &&
     account.emailVerifiedAt && account.emailVerifiedAt <= now && account.activatedAt && account.activatedAt <= now &&
     account.credential && account.assignments.length > 0;
@@ -27,7 +27,8 @@ function makeRecoveryCodes() {
   return Array.from({ length: 8 }, () => randomBytes(12).toString("hex"));
 }
 
-export function createProfessionalAuth(store, { key, isDemo = false, workstationOnly = false, clock = () => new Date() }) {
+export function createProfessionalAuth(store, { key, isDemo = false, workstationOnly = false, passwordOnlyAccount, clock = () => new Date() }) {
+  if (passwordOnlyAccount && !isDemo) throw new Error("Password-only demo accounts require the local fictional workstation.");
   if (workstationOnly && (!isDemo || !store.isDemoFacilityOfficer)) throw new Error("Workstation access requires the fictional DOC store.");
   const authenticator = workstationOnly ? null : createAuthenticator(key);
   let passwordChecks = 0;
@@ -56,18 +57,18 @@ export function createProfessionalAuth(store, { key, isDemo = false, workstation
     const token = newToken();
     const createdAt = clock();
     await store.pruneSessions(createdAt);
-    if (workstationOnly) {
-      if (!accountIsActive(account, createdAt) || !store.isDemoFacilityOfficer(account) || account.credential.revision !== verifiedRevision) {
+    if (workstationOnly || passwordOnlyAccount?.(account)) {
+      if (!accountIsActive(account, createdAt) || (workstationOnly && !store.isDemoFacilityOfficer(account)) || account.credential.revision !== verifiedRevision) {
         return { status: "invalid" };
       }
-      store.startWorkstationSession({
+      await store.startWorkstationSession({
         tokenHash: tokenDigest(token), accountId: account.id, revision: verifiedRevision, workstationOnly: true,
         createdAt, lastActivityAt: createdAt,
       }, isToken(previousToken) ? tokenDigest(previousToken) : null);
-      return { status: "ok", token };
+      return { status: "ok", token, passwordComplete: true };
     }
     await store.createChallenge({
-      tokenHash: tokenDigest(token), accountId: account.id, revision: account.credential.revision,
+      tokenHash: tokenDigest(token), accountId: account.id, revision: verifiedRevision,
       createdAt, expiresAt: new Date(+createdAt + CHALLENGE_MS),
       setupCiphertext: account.credential.confirmedAt ? null : authenticator.create(account.id),
     });
@@ -134,9 +135,9 @@ export function createProfessionalAuth(store, { key, isDemo = false, workstation
     const session = await store.findSession(tokenHash, now);
     if (!session) return null;
     const { account } = session;
-    const validMethod = workstationOnly
-      ? session.workstationOnly === true && store.isDemoFacilityOfficer(account)
-      : !session.workstationOnly && account?.credential?.confirmedAt;
+    const validMethod = session.workstationOnly
+      ? (workstationOnly && store.isDemoFacilityOfficer(account)) || passwordOnlyAccount?.(account)
+      : !workstationOnly && account?.credential?.confirmedAt;
     if (!accountIsActive(account, now) || !validMethod || session.revision !== account.credential.revision) {
       await store.deleteSession(tokenHash);
       return null;
@@ -152,7 +153,7 @@ export function createProfessionalAuth(store, { key, isDemo = false, workstation
   }
 
   return {
-    isDemo, workstationOnly, start, inspectChallenge, verifyFactor, readSession,
+    isDemo, workstationOnly, mixedWorkstation: !!passwordOnlyAccount, start, inspectChallenge, verifyFactor, readSession,
     async continueSession(token) {
       if (!await readSession(token)) return false;
       const now = clock();

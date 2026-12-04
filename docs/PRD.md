@@ -192,6 +192,8 @@ Every professional account requires a 12-to-64-character password plus an authen
 
 Approved capstone exception (December 4, 2026): the fictional DOC COIII uses an individual password at the simulated approved facility workstation, including after session expiry. Every protected request requires that workstation entry and current facility authority. The exception is confined to the local fictional demo. All other professional accounts and all database-backed sign-ins follow the professional MFA rules.
 
+Owner extension (December 4, 2026): in the local enrollment demo only, the one fictional administrator account the server designates at startup may also use a password alone at the approved demo workstation, so the owner can test invitations, approval and password resets without an authenticator. It applies to that exact account ID while all of its current assignments are platform administrator, at sign-in and on every protected request. An administrator role alone never qualifies. The independent recovery operator, any other administrator, provider, reviewer, and every production or database-backed account keep the authenticator requirement. Nothing a browser sends can designate an account or workstation.
+
 Provide single-use recovery codes during setup. A code replaces the authenticator factor for one sign-in, not the password. Store protected representations, and invalidate old codes when replacements are generated. Do not log readable codes, passwords, or authenticator secrets.
 
 Email password-reset links expire after 15 minutes, are single-use, and are replaced by newer links. A successful password reset ends existing sessions. Requests return the same response for existing and nonexistent addresses, with attempt limits. A password reset cannot remove the authenticator requirement.
@@ -581,6 +583,8 @@ As an authorized professional, I want protected access and recoverable credentia
 Acceptance: Require password and authenticator before operational use. Recovery codes are single-use; password resets do not remove the second factor. Expiration, suspension, and revocation are enforced during active sessions.
 
 For the fictional DOC exception in §5, demonstrate password sign-in and a facility-scoped queue. Deny the outside connection even with the same active session. Deny another facility’s queue and enforce the professional session limits.
+
+For the designated demo administrator extension in §5, show password-only sign-in, invitation, approval and reset. Show that a reset ends old sessions, the old password and a reused link, that outside access fails with a valid session, and that another administrator, providers and reviewers still require MFA. Show that browser-supplied roles, fields and headers do not qualify an account and that the exception is absent in production and database mode.
 
 ### AC10 Provider verification
 

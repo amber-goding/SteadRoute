@@ -1,0 +1,21 @@
+<%- include("../partials/top") %>
+<section class="measure">
+  <h1>Enrollment and account recovery</h1>
+  <p>Use a fictional address at fictional-demo.example. Messages go to private local demo mailboxes.</p>
+  <h2>Request provider access</h2>
+  <form method="post" action="/professional/access/register">
+    <input type="hidden" name="csrf" value="<%= formToken('register') %>">
+    <%- include("access-fields", { choices }) %>
+    <button class="button" type="submit">Request review</button>
+  </form>
+  <h2>Forgot your password?</h2>
+  <form method="post" action="/professional/access/reset">
+    <input type="hidden" name="csrf" value="<%= formToken('reset') %>">
+    <div class="field"><label>Account email <input class="input" type="email" name="email" required></label></div>
+    <button class="button" type="submit">Request password reset</button>
+  </form>
+  <p>Lost your email or authenticator? Contact your authorized verifier for independent identity and authority checks.</p>
+  <p><a href="/professional/access/redeem">Use a code from your fictional mailbox</a></p>
+  <p><a href="/professional/sign-in">Professional sign-in</a></p>
+</section>
+<%- include("../partials/bottom") %>

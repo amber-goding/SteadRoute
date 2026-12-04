@@ -4,9 +4,23 @@ Updated December 4, 2026.
 
 ## Current handoff
 
-Milestone 3 professional sign-in and authenticator MFA are implemented and unstaged on `codex/professional-sign-in-mfa`, based on activation and reset checkpoint `42e30d6`. Amber selected Wayfinder and deferred design implementation. Codex remains the implementation writer, and Amber runs Git checkpoints.
+Professional MFA and fictional DOC workstation sign-in merged in `c900664`. Professional enrollment and recovery are on `codex/professional-enrollment-recovery` for owner review. Amber selected Wayfinder and deferred styling. Codex implements and Amber runs Git checkpoints.
 
 Amber approved a password-only exception for fictional DOC staff at the simulated facility workstation. Real DOC access policy, managed devices and network controls require agency approval. See [the access decision](DECISIONS.md#doc-facing-capstone-access---december-4-2026).
+
+Amber extended that exception to the one server-designated fictional administrator in the local enrollment demo, so invitations, approval and resets can be tested without an authenticator. See [the decision](DECISIONS.md#designated-demo-administrator-password-only-exception---december-4-2026).
+
+## Professional enrollment and recovery
+
+Codex independently reviewed the administrator exception and reran `npm run check` in PowerShell (108 syntax checks, valid schema, 634/634 tests) and `npm run test:browser` (109/109). Both passed with zero skipped. The designated account, workstation boundary, other-account MFA and reset protections passed. No blocking finding for this fictional-demo checkpoint. Changes remain unstaged for Amber’s checkpoint.
+
+- `npm run demo:professionals` opens the [fictional enrollment walkthrough](../README.md#try-professional-enrollment-and-recovery). It uses the same Express app, Prisma models and migrations with a disposable PGlite database. The separate local entry keeps the existing COIII demo intact. Controlled messages are written to a private per-run mailbox folder.
+- Invitation or provider registration → email proof → pending review → explicit scoped grant. Provider authority and legitimacy checks apply to both routes. Exceptions require two different reviewers. Verified intake staff and editors still require the scoped manager’s grant.
+- **Designated demo administrator.** The demo script designates the seeded fictional administrator ID. That account signs in with email and password only at the approved local demo workstation. The server requires the exact ID, a fictional account and platform-administrator-only current assignments, at sign-in, on each session read and on each enrollment action. Role alone, a second administrator, the independent operator, providers, reviewers, browser-supplied roles, fields or headers never qualify. `createProfessionalAuth` refuses the exception outside the demo, and normal database mode and production never wire it. Because it has no authenticator, factor recovery is refused for that account. Email recovery by the operator still works.
+- Password resets are rate-limited, replace prior links, expire at 15 minutes and revoke sessions while preserving MFA for accounts that have it. Lost authenticator and lost email require independent scoped re-verification. Administrator recovery requires the separately configured operator. Invitation lifetime is a 24-hour demo default.
+- Ran `npm run check` (PowerShell) after the administrator change: 108/108 syntax checks, valid schema, 634/634 tests, zero skipped. The same command under Git Bash fails two path-case assertions (`C:` versus `c:`) unrelated to this work. New cases cover the designated administrator: password-only sign-in and enrollment management, MFA retained for a second administrator, the operator, a reviewer and a provider manager, rejection of a forged password-only session row, exception loss when another role is added, supervisor and administrator resets (old sessions, old password and reused link rejected), form fields and headers that do not qualify an account, outside-listener denial with a valid administrator session, and absence in production, database mode, database-mode authentication and the production script start. A mutation that matched any administrator failed two of them. Earlier cases exercised matching authority at issue and redemption, cross-facility denial, simultaneous redemption, suspension, single-use proofs, conditional role grants, no public staff registration, and sensitive changes across active sessions.
+- Live email, a real PostgreSQL server, independent verification of real organizations and DOC workstation infrastructure remain untested. The pinned development adapter is `pglite-prisma-adapter@0.7.2`. Registry audit reported three high advisories and one critical advisory in the existing Prisma CLI dependency tree, including `cross-spawn@7.0.6`.
+- `npm run test:browser` passed 109/109, zero skipped. Chrome launched `scripts/professional-demo.js`, signed in the designated administrator by password with no authenticator step, invited and approved a fictional supervisor through the private mail preview (pending access blocked first), redeemed a reset with JavaScript off, confirmed the old password and a reused link failed, and confirmed the operator was still sent to authenticator setup. One preceding full run hit an intermittent error-summary focus assertion in housing search; it passed on the full rerun.
 
 ## Fictional DOC workstation
 
@@ -149,8 +163,8 @@ Database checks on a freshly started stand-in, stopped afterwards (PGlite 0.4.3 
 
 ## Next task
 
-1. Amber reviews the phone-free sign-in and same-session outside denial before the professional access checkpoint.
-2. Continue milestone 3 in bounded slices with professional enrollment and recovery, scoped staff workspaces, and personal saved programs.
+1. Amber reviews the fictional invitation, independent decision and recovery flows before checkpointing this branch.
+2. Continue milestone 3 with scoped staff workspaces and personal saved programs.
 3. Verify the migration and database-backed flows on an authorized PostgreSQL test database when available.
 
 Not authorized by this slice: staging, commits, pushes, deployment, service provisioning, paid calls, approving npm install scripts, and contact with real providers.

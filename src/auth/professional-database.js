@@ -2,7 +2,7 @@ import { PROFESSIONAL_IDLE_MS, PROFESSIONAL_ABSOLUTE_MS } from "./professional-a
 
 function accountFields(now) {
   return {
-    id: true, category: true, status: true, activatedAt: true, emailVerifiedAt: true, displayName: true,
+    id: true, category: true, status: true, activatedAt: true, emailVerifiedAt: true, displayName: true, isFictional: true,
     accessAssignments: {
       where: {
         status: "ACTIVE", grantedAt: { lte: now },
@@ -39,6 +39,13 @@ function accountInclude(now) {
 export function createProfessionalDatabaseStore(getClient, consumeAttempt) {
   return {
     consumeAttempt,
+    async startWorkstationSession(session, previousHash) {
+      const db = await getClient();
+      await db.$transaction(async (tx) => {
+        if (previousHash) await tx.professionalSession.deleteMany({ where: { tokenHash: previousHash } });
+        await tx.professionalSession.create({ data: session });
+      });
+    },
     async findAccount(email, now) {
       const db = await getClient();
       const row = await db.account.findUnique({
