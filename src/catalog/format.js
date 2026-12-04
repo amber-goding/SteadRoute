@@ -5,6 +5,7 @@ import { SORT_LABELS, AUTOMATIC_SORT_LABELS } from "./search.js";
 import { EVIDENCE_FIELDS, FACT_TOPICS } from "./profile.js";
 import { WAIT_ACTIVITIES, appliedWaitActivities } from "./waits.js";
 import { EMPLOYMENT_NOUNS, SHIFT_DEFS, SUPPORT_DEFS, ENTRY_DEF, SHIFT_TOPICS, hasEmploymentRequest } from "./employment.js";
+import { TRANSPORT_NOUNS, TRANSPORT_TOPIC_DEFS, hasTransportRequest } from "./transportation.js";
 import { CHILD_BANDS, SUPPORT_TOPICS, FAMILY_NOUNS, childCount, hasHousehold, hasFamilyRequest, requestedSupports } from "./family.js";
 
 const DATE_FORMAT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/Phoenix" });
@@ -211,6 +212,37 @@ export function employmentNouns(topics) {
   return listAnd(topics.map((topic) => EMPLOYMENT_NOUNS[topic]));
 }
 
+const CHARGE_BASIS = { PER_RIDE: "per ride", PER_WEEK: "per week", PER_MONTH: "per month" };
+
+// The optional charge for a ride or pass, which is separate from the weekly
+// housing cost: a confirmed amount, a charge whose amount is not yet confirmed
+// (never shown as free), no extra charge, or not yet confirmed.
+export function transportCharge(charge) {
+  if (charge?.state === "CHARGED") {
+    return charge.cents === null ? "Optional charge, not in the weekly cost: amount not yet confirmed." : `Optional charge, not in the weekly cost: ${money(charge.cents)} ${CHARGE_BASIS[charge.basis]}.`;
+  }
+  if (charge?.state === "NONE") return "No extra charge.";
+  return "Charge not yet confirmed.";
+}
+
+// A typed transportation fact for cards and profiles: { text, detail }. Built
+// from the state, charge, destinations and reviewed note only. Nearby transit
+// says nothing about a pass or a route, so it never shows a charge.
+export function transportFactValue(topic, fact) {
+  const nearby = topic === "NEARBY_TRANSIT";
+  const parts = (charged) => [charged && fact.state !== "NOT_AVAILABLE" ? transportCharge(fact.charge) : null, fact?.destinations ? `Destinations served: ${fact.destinations}` : null, fact?.note ?? null].filter(Boolean);
+  const detail = (charged) => parts(charged).join(" ") || null;
+  if (fact?.state === "AVAILABLE") return { text: nearby ? "Stops nearby" : "Available", detail: detail(!nearby) };
+  if (fact?.state === "NOT_AVAILABLE") return { text: nearby ? "No stops nearby" : "Not available", detail: detail(false) };
+  if (fact?.state === "CONDITIONAL") return { text: "Depends on conditions", detail: detail(!nearby) };
+  return { text: INTAKE.UNKNOWN, detail: null };
+}
+
+// "work rides and a transit pass" for an unconfirmed-transportation flag.
+export function transportNouns(topics) {
+  return listAnd(topics.map((topic) => TRANSPORT_NOUNS[topic]));
+}
+
 // The household part of the applied summary, from counts and age bands only.
 export function householdCriterion(family) {
   if (!hasHousehold(family)) return null;
@@ -258,6 +290,9 @@ export function appliedCriteria(criteria) {
   const services = SUPPORT_DEFS.filter((def) => employment?.[def.topic]);
   if (services.length > 0) items.push(`Employment support: ${listAnd(services.map((def) => def.summary))}`);
   if (hasEmploymentRequest(employment) && criteria.includeUnknownEmployment) items.push("Unconfirmed employment details included");
+  const rides = TRANSPORT_TOPIC_DEFS.filter((def) => criteria.transport?.[def.topic]);
+  if (rides.length > 0) items.push(`Transportation needed: ${listAnd(rides.map((def) => def.summary))}`);
+  if (hasTransportRequest(criteria.transport) && criteria.includeUnknownTransport) items.push("Unconfirmed transportation details included");
   return items;
 }
 

@@ -47,6 +47,9 @@ const family = (vals, factId = id("ca1")) =>
 // A typed employment fact row (topic, state, note) on its own draft listing version.
 const employment = (vals, factId = id("cb1")) =>
   `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_employment_facts (id, listing_version_id, topic, state, note, updated_at) VALUES ('${factId}', '${factVersion}', ${vals}, now())`;
+// A typed transportation fact row (topic, state, charge_state, charge_cents, charge_basis, destinations, note) on its own draft listing version.
+const transport = (vals, factId = id("cd1")) =>
+  `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_transport_facts (id, listing_version_id, topic, state, charge_state, charge_cents, charge_basis, destinations, note, updated_at) VALUES ('${factId}', '${factVersion}', ${vals}, now())`;
 const wait = (vals, waitId = id("da1")) =>
   `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_wait_periods (id, listing_version_id, activity, state, days, note, updated_at) VALUES ('${waitId}', '${factVersion}', ${vals}, now())`;
 const profile = `INSERT INTO participant_profiles (id, account_id, current_facility_id, updated_at) VALUES ('${id("d1")}', '${P1}', '${F1}', now())`;
@@ -219,6 +222,37 @@ const GROUPS = {
     ["the same topic twice for one version", `${employment("'JOB_TRAINING','NOT_AVAILABLE',NULL")}; ${employment("'JOB_TRAINING','UNKNOWN',NULL", id("cb2"))}`, "listing_employment_facts_listing_version_id_topic_key"],
     ["an employment fact for a missing listing version", `INSERT INTO listing_employment_facts (id, listing_version_id, topic, state, updated_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'JOB_TRAINING', 'UNKNOWN', now())`, "listing_employment_facts_listing_version_id_fkey"],
   ],
+  "typed transportation facts": [
+    ["a charged ride with an amount but no basis", transport("'WORK_RIDES','AVAILABLE','CHARGED',500,NULL,NULL,NULL"), "listing_transport_facts_charge_check"],
+    ["a charged ride with a basis but no amount", transport("'WORK_RIDES','AVAILABLE','CHARGED',NULL,'PER_RIDE',NULL,NULL"), "listing_transport_facts_charge_check"],
+    ["a charged ride of zero cents", transport("'WORK_RIDES','AVAILABLE','CHARGED',0,'PER_RIDE',NULL,NULL"), "listing_transport_facts_charge_check"],
+    ["a charged ride of a negative amount", transport("'WORK_RIDES','AVAILABLE','CHARGED',-5,'PER_RIDE',NULL,NULL"), "listing_transport_facts_charge_check"],
+    ["no extra charge with an amount", transport("'TRANSIT_PASS','AVAILABLE','NONE',500,'PER_RIDE',NULL,NULL"), "listing_transport_facts_charge_check"],
+    ["an unknown charge with an amount", transport("'TRANSIT_PASS','AVAILABLE','UNKNOWN',500,'PER_RIDE',NULL,NULL"), "listing_transport_facts_charge_check"],
+    ["a charge on nearby transit", transport("'NEARBY_TRANSIT','AVAILABLE','CHARGED',NULL,NULL,NULL,NULL"), "listing_transport_facts_charge_check"],
+    ["no extra charge on nearby transit", transport("'NEARBY_TRANSIT','AVAILABLE','NONE',NULL,NULL,NULL,NULL"), "listing_transport_facts_charge_check"],
+    ["a charge on a refused ride", transport("'WORK_RIDES','NOT_AVAILABLE','CHARGED',NULL,NULL,NULL,NULL"), "listing_transport_facts_charge_check"],
+    ["a charge on an unknown pass", transport("'TRANSIT_PASS','UNKNOWN','NONE',NULL,NULL,NULL,NULL"), "listing_transport_facts_charge_check"],
+    ["destinations on a refused ride", transport("'WORK_RIDES','NOT_AVAILABLE','UNKNOWN',NULL,NULL,'Anywhere',NULL"), "listing_transport_facts_destinations_check"],
+    ["destinations on an unknown pass", transport("'TRANSIT_PASS','UNKNOWN','UNKNOWN',NULL,NULL,'Anywhere',NULL"), "listing_transport_facts_destinations_check"],
+    ["blank destinations on an available ride", transport("'WORK_RIDES','AVAILABLE','UNKNOWN',NULL,NULL,'   ',NULL"), "listing_transport_facts_destinations_check"],
+    ["tab and newline destinations on an available ride", transport(String.raw`'WORK_RIDES','AVAILABLE','UNKNOWN',NULL,NULL,E'\t\n',NULL`), "listing_transport_facts_destinations_check"],
+    ["a conditional ride without a note", transport("'APPOINTMENT_RIDES','CONDITIONAL','UNKNOWN',NULL,NULL,NULL,NULL"), "listing_transport_facts_note_check"],
+    ["a conditional ride with a blank note", transport("'APPOINTMENT_RIDES','CONDITIONAL','UNKNOWN',NULL,NULL,NULL,'   '"), "listing_transport_facts_note_check"],
+    ["an unknown pass with a note", transport("'TRANSIT_PASS','UNKNOWN','UNKNOWN',NULL,NULL,NULL,'Source is silent'"), "listing_transport_facts_note_check"],
+    ["an available ride with an empty note", transport("'WORK_RIDES','AVAILABLE','UNKNOWN',NULL,NULL,NULL,''"), "listing_transport_facts_note_check"],
+    ["a paid ride whose amount is not confirmed", transport("'WORK_RIDES','AVAILABLE','CHARGED',NULL,NULL,NULL,NULL"), null],
+    ["a $5 ride and a $25 monthly pass", `${transport("'WORK_RIDES','AVAILABLE','CHARGED',500,'PER_RIDE','Work sites within 10 miles',NULL")}; ${transport("'TRANSIT_PASS','AVAILABLE','CHARGED',2500,'PER_MONTH',NULL,'Pass issued after 30 days.'", id("cd2"))}`, null],
+    ["a free pass and a weekly charge", `${transport("'TRANSIT_PASS','AVAILABLE','NONE',NULL,NULL,NULL,NULL")}; ${transport("'APPOINTMENT_RIDES','AVAILABLE','CHARGED',1250,'PER_WEEK','Medical offices',NULL", id("cd2"))}`, null],
+    ["appointment rides by arrangement, charge unknown", transport("'APPOINTMENT_RIDES','CONDITIONAL','UNKNOWN',NULL,NULL,NULL,'Rides to appointments by arrangement with staff.'"), null],
+    ["a conditional charged ride with its condition", transport("'WORK_RIDES','CONDITIONAL','CHARGED',NULL,NULL,'Work sites','By arrangement with staff.'"), null],
+    ["nearby transit with a note", transport("'NEARBY_TRANSIT','AVAILABLE','UNKNOWN',NULL,NULL,'Bus stops on the main road','Routes were not checked.'"), null],
+    ["a refused ride with a note and no charge", transport("'WORK_RIDES','NOT_AVAILABLE','UNKNOWN',NULL,NULL,NULL,'Residents use the bus.'"), null],
+    ["the largest database amount", transport("'WORK_RIDES','AVAILABLE','CHARGED',2147483647,'PER_RIDE',NULL,NULL"), null],
+    ["every topic once for one version", ["WORK_RIDES", "APPOINTMENT_RIDES", "TRANSIT_PASS", "NEARBY_TRANSIT"].map((topic, i) => transport(`'${topic}','AVAILABLE','UNKNOWN',NULL,NULL,NULL,NULL`, id(`ce${i}`))).join("; "), null],
+    ["the same topic twice for one version", `${transport("'TRANSIT_PASS','NOT_AVAILABLE','UNKNOWN',NULL,NULL,NULL,NULL")}; ${transport("'TRANSIT_PASS','UNKNOWN','UNKNOWN',NULL,NULL,NULL,NULL", id("cd2"))}`, "listing_transport_facts_listing_version_id_topic_key"],
+    ["a transportation fact for a missing listing version", `INSERT INTO listing_transport_facts (id, listing_version_id, topic, state, updated_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'TRANSIT_PASS', 'UNKNOWN', now())`, "listing_transport_facts_listing_version_id_fkey"],
+  ],
 };
 
 describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
@@ -254,7 +288,7 @@ describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
     const tables = (await db.query("select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")).rows[0].n;
     const checks = (await db.query("select count(*)::int as n from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace")).rows[0].n;
     t.diagnostic(`engine: PGlite 0.4.3 (${version}, WebAssembly, in-process); ${tables} tables; ${checks} CHECK constraints`);
-    assert.equal(tables, 18);
+    assert.equal(tables, 19);
     assert.ok(checks >= 30);
   });
 

@@ -733,6 +733,108 @@ describe("database integrity", () => {
     });
   });
 
+  describe("typed transportation facts", () => {
+    const NOW = DEMO_AS_OF;
+    const pls = seedData.ids.programLocations;
+    const fixtureVersionIds = new Set(seedData.listingVersions.map((v) => v.id));
+    const versionOf = (id) => seedData.listingVersions.find((v) => v.programLocationId === id && v.status === "PUBLISHED").id;
+    const noTransport = { WORK_RIDES: false, APPOINTMENT_RIDES: false, TRANSIT_PASS: false, NEARBY_TRANSIT: false };
+    const noFamily = { alone: false, under5: 0, age5to12: 0, age13to17: 0, partner: false, otherMembers: 0, CHILDCARE: false, PARENTING_SUPPORT: false, REUNIFICATION_SUPPORT: false };
+    const base = { place: null, placeInput: null, radiusMiles: null, maxWeeklyCents: null, includeUnknownCost: false, maxWaitDays: { WORK_START: null, PERSONAL_OUTINGS: null, VISITORS: null, PHONE_USE: null }, includeUnknownWaits: false, acceptingOnly: false, family: noFamily, includeUnknownFamily: false, transport: noTransport, includeUnknownTransport: false, sortChoice: null };
+    const withTransport = (transport, extra = {}) => ({ ...base, transport: { ...noTransport, ...transport }, ...extra });
+    const results = (listings, criteria) => searchListings(listings, criteria, { now: NOW }).results.map((r) => [r.listing.programName, r.unconfirmedTransport]);
+    const fixtures = async (tx) => (await createDatabaseCatalog(async () => tx).listPublished({ now: NOW })).filter((l) => fixtureVersionIds.has(l.listingVersionId));
+
+    it("loads the same transportation facts and gives the same filter results as the demo catalog", async () => {
+      const demo = await createDemoCatalog().listPublished();
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const fromDatabase = await fixtures(tx);
+        const transport = (listings) => Object.fromEntries(listings.map((l) => [l.programName, l.transport]));
+        assert.deepEqual(transport(fromDatabase), transport(demo));
+        for (const [label, criteria] of [
+          ["work rides", withTransport({ WORK_RIDES: true })],
+          ["appointment rides", withTransport({ APPOINTMENT_RIDES: true })],
+          ["appointment rides, unconfirmed included", withTransport({ APPOINTMENT_RIDES: true }, { includeUnknownTransport: true })],
+          ["nearby transit", withTransport({ NEARBY_TRANSIT: true })],
+          ["nearby transit and a pass, unconfirmed included", withTransport({ NEARBY_TRANSIT: true, TRANSIT_PASS: true }, { includeUnknownTransport: true })],
+        ]) {
+          assert.deepEqual(results(fromDatabase, criteria), results(demo, criteria), label);
+        }
+        const desert = fromDatabase.find((l) => l.programName === "Desert Crossing Living");
+        assert.deepEqual(desert.transport.WORK_RIDES, { state: "AVAILABLE", charge: { state: "CHARGED", cents: null, basis: null }, destinations: null, note: null }, "a paid ride with an unknown amount, read from the database");
+        assert.deepEqual(results(fromDatabase, withTransport({ WORK_RIDES: true })), [["Desert Crossing Living", []]]);
+        assert.deepEqual(results(fromDatabase, withTransport({ NEARBY_TRANSIT: true, TRANSIT_PASS: true }, { includeUnknownTransport: true })).find(([name]) => name === "Riverbend Transition House"), ["Riverbend Transition House", ["TRANSIT_PASS"]], "nearby transit leaves the pass unconfirmed");
+      });
+    });
+
+    it("stores and matches passes, prices and combined requirements written through Prisma (fictional test rows)", async () => {
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const riverbend = versionOf(pls.riverbend);
+        const desert = versionOf(pls.desert);
+        await tx.listingTransportFact.createMany({
+          data: [
+            { listingVersionId: riverbend, topic: "TRANSIT_PASS", state: "AVAILABLE", chargeState: "CHARGED", chargeCents: 2500, chargeBasis: "PER_MONTH", destinations: "Mohave County bus routes", note: "Pass issued after 30 days." },
+            { listingVersionId: riverbend, topic: "WORK_RIDES", state: "NOT_AVAILABLE", note: "Residents use the bus." },
+            { listingVersionId: desert, topic: "APPOINTMENT_RIDES", state: "AVAILABLE", chargeState: "NONE", destinations: "Medical offices in Fort Mohave" },
+            { listingVersionId: desert, topic: "NEARBY_TRANSIT", state: "AVAILABLE" },
+            { listingVersionId: desert, topic: "TRANSIT_PASS", state: "NOT_AVAILABLE" },
+          ],
+        });
+        const listings = await fixtures(tx);
+        assert.deepEqual(listings.find((l) => l.programLocationId === pls.riverbend).transport.TRANSIT_PASS, { state: "AVAILABLE", charge: { state: "CHARGED", cents: 2500, basis: "PER_MONTH" }, destinations: "Mohave County bus routes", note: "Pass issued after 30 days." });
+        assert.deepEqual(listings.find((l) => l.programLocationId === pls.desert).transport.APPOINTMENT_RIDES.charge, { state: "NONE", cents: null, basis: null });
+        const names = (criteria) => results(listings, criteria).map(([name]) => name);
+        assert.deepEqual(names(withTransport({ TRANSIT_PASS: true })), ["Riverbend Transition House"]);
+        assert.deepEqual(names(withTransport({ TRANSIT_PASS: true, NEARBY_TRANSIT: true })), ["Riverbend Transition House"], "a confirmed pass beside confirmed nearby transit");
+        assert.deepEqual(names(withTransport({ WORK_RIDES: true, APPOINTMENT_RIDES: true, NEARBY_TRANSIT: true })), ["Desert Crossing Living"], "a combined requirement: only Desert Crossing confirms all three");
+        assert.deepEqual(names(withTransport({ TRANSIT_PASS: true }, { includeUnknownTransport: true })), ["Canyon Path Residence", "Riverbend Transition House", "Mesa Grove House"].sort(), "Desert Crossing's confirmed refusal is never included");
+        assert.deepEqual(names(withTransport({ WORK_RIDES: true, TRANSIT_PASS: true }, { includeUnknownTransport: true })), ["Canyon Path Residence", "Mesa Grove House"].sort(), "Riverbend has no work rides and Desert Crossing no pass");
+      });
+    });
+
+    it("uses only the displayed version's transportation facts", async () => {
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const superseded = seedData.listingVersions.find((v) => v.programLocationId === pls.canyon && v.status === "SUPERSEDED");
+        await tx.listingTransportFact.create({ data: { listingVersionId: superseded.id, topic: "TRANSIT_PASS", state: "AVAILABLE" } });
+        const canyon = (await fixtures(tx)).find((l) => l.programLocationId === pls.canyon);
+        assert.equal(canyon.transport.TRANSIT_PASS.state, "UNKNOWN");
+        const profile = await createDatabaseCatalog(async () => tx).getProfile(pls.canyon, { now: NOW });
+        assert.deepEqual(profile.listing.transport, canyon.transport, "the profile carries the same typed transportation facts");
+      });
+    });
+
+    it("enforces charge, destination and note rules, and one row per topic", async () => {
+      const version = versionOf(pls.canyon);
+      const rejected = [
+        ["listing_transport_facts_charge_check", { topic: "WORK_RIDES", state: "AVAILABLE", chargeState: "CHARGED", chargeCents: 500 }],
+        ["listing_transport_facts_charge_check", { topic: "WORK_RIDES", state: "AVAILABLE", chargeState: "CHARGED", chargeBasis: "PER_RIDE" }],
+        ["listing_transport_facts_charge_check", { topic: "WORK_RIDES", state: "AVAILABLE", chargeState: "CHARGED", chargeCents: 0, chargeBasis: "PER_RIDE" }],
+        ["listing_transport_facts_charge_check", { topic: "TRANSIT_PASS", state: "AVAILABLE", chargeState: "NONE", chargeCents: 500, chargeBasis: "PER_RIDE" }],
+        ["listing_transport_facts_charge_check", { topic: "NEARBY_TRANSIT", state: "AVAILABLE", chargeState: "CHARGED" }],
+        ["listing_transport_facts_charge_check", { topic: "WORK_RIDES", state: "NOT_AVAILABLE", chargeState: "NONE" }],
+        ["listing_transport_facts_destinations_check", { topic: "WORK_RIDES", state: "NOT_AVAILABLE", destinations: "Anywhere" }],
+        ["listing_transport_facts_destinations_check", { topic: "WORK_RIDES", state: "AVAILABLE", destinations: "   " }],
+        ["listing_transport_facts_note_check", { topic: "APPOINTMENT_RIDES", state: "CONDITIONAL" }],
+        ["listing_transport_facts_note_check", { topic: "APPOINTMENT_RIDES", state: "CONDITIONAL", note: "\t\n" }],
+        ["listing_transport_facts_note_check", { topic: "TRANSIT_PASS", state: "UNKNOWN", note: "Source is silent" }],
+        ["listing_transport_facts_note_check", { topic: "WORK_RIDES", state: "AVAILABLE", note: "" }],
+      ];
+      for (const [constraint, row] of rejected) {
+        await expectRejectedFresh(constraint, async (tx) => {
+          await applyFixtures(tx, seedData);
+          await tx.listingTransportFact.create({ data: { listingVersionId: version, ...row } });
+        });
+      }
+      await expectRejectedFresh("listing_transport_facts_listing_version_id_topic_key", async (tx) => {
+        await applyFixtures(tx, seedData);
+        await tx.listingTransportFact.create({ data: { listingVersionId: versionOf(pls.desert), topic: "WORK_RIDES", state: "UNKNOWN" } });
+      });
+    });
+  });
+
   describe("seed verification report", () => {
     it("never prints a non-fictional person, only counts", async () => {
       await inRollback(async (tx, f) => {

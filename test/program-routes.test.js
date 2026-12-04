@@ -170,7 +170,7 @@ describe("program profiles", () => {
     assert.equal(backForm(direct.html), null);
     assert.match(direct.html, /<a class="button button--secondary" href="\/search">Browse all programs<\/a>/);
     assert.match(direct.html, /Accepting applications does not mean a bed is available\./);
-    for (const applied of ["place=Atlantis", "sort=nearest", `place=86442&x=${"y".repeat(1100)}`]) {
+    for (const applied of ["place=Atlantis", "sort=nearest", `place=86442&x=${"y".repeat(1600)}`]) {
       const tampered = await post(server, `/programs/${pl.canyon}`, { applied });
       assert.equal(tampered.res.status, 200);
       assert.equal(backForm(tampered.html), null, applied);

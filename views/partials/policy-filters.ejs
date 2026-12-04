@@ -143,3 +143,27 @@
             <p class="field__hint" id="employmentUnknown-hint">Used with an employment choice. Includes details that are unknown or depend on conditions, marked so they are not mistaken for confirmed matches. A program that confirms it cannot meet your choice is never shown.</p>
           </div>
         </details>
+<%
+  // Transportation: independent yes/no needs, all of which must match. Nearby
+  // public transit says nothing about a transit pass or a route to a
+  // destination. Open whenever something is chosen.
+  const transportOpen = values.transportUnknown || transportChoices.some(({ field }) => values[field]);
+%>
+        <details class="filter-details" data-transport-filters<% if (transportOpen) { %> open<% } %>>
+          <summary class="filter-details__summary">Transportation</summary>
+          <p class="field__hint" id="transport-hint">Choose what you need. A program matches only when its reviewed listing has confirmed information for every choice. Each choice stands alone: public transit nearby does not mean a transit pass, and does not mean a route to where you need to go. Optional ride charges are shown beside the ride and are not part of the weekly cost. These choices stay in this search and are never sent to a program.</p>
+          <fieldset class="filter-group">
+            <legend class="filter-group__legend">Transportation you need</legend>
+<% for (const { field, choice } of transportChoices) { %>
+            <div class="field field--check">
+              <input class="checkbox" type="checkbox" id="<%= field %>" name="<%= field %>" value="1"<% if (values[field]) { %> checked<% } %>>
+              <label class="checkbox-label" for="<%= field %>"><%= choice %></label>
+            </div>
+<% } %>
+          </fieldset>
+          <div class="field field--check">
+            <input class="checkbox" type="checkbox" id="transportUnknown" name="transportUnknown" value="1"<% if (values.transportUnknown) { %> checked<% } %> aria-describedby="transportUnknown-hint">
+            <label class="checkbox-label" for="transportUnknown">Also show programs whose transportation details are not confirmed</label>
+            <p class="field__hint" id="transportUnknown-hint">Used with a transportation choice. Includes details that are unknown or depend on conditions, such as rides by arrangement, marked so they are not mistaken for confirmed matches. A program that confirms it cannot meet your choice is never shown.</p>
+          </div>
+        </details>

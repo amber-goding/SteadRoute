@@ -14,6 +14,7 @@ import { findVisibleProfile, interactionAvailability, PROFILE_SECTIONS, FACT_TOP
 import { parseAppliedCriteria, toQueryString } from "../catalog/search.js";
 import { recurringCostSummary, upfrontCostSummary } from "../catalog/costs.js";
 import { readForm } from "./search.js";
+import { TRANSPORT_LABELS, TRANSPORT_TOPICS } from "../catalog/transportation.js";
 import { EMPLOYMENT_LABELS, ENTRY_DEF, SHIFT_DEFS, SUPPORT_DEFS } from "../catalog/employment.js";
 import { FAMILY_LABELS, HOUSEHOLD_TOPICS, SUPPORT_TOPICS } from "../catalog/family.js";
 
@@ -48,6 +49,8 @@ export function programRouter({ catalog, placeIndex }) {
       householdTopics: HOUSEHOLD_TOPICS,
       supportTopics: SUPPORT_TOPICS,
       employmentLabels: EMPLOYMENT_LABELS,
+      transportLabels: TRANSPORT_LABELS,
+      transportTopics: TRANSPORT_TOPICS,
       employmentWorkTopics: [ENTRY_DEF.topic, ...SHIFT_DEFS.map((def) => def.topic)],
       employmentSupportTopics: SUPPORT_DEFS.map((def) => def.topic),
     });

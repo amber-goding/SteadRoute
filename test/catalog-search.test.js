@@ -396,7 +396,7 @@ describe("sorting", () => {
     assert.equal(query, "place=86442&radius=10&maxWeekly=140&sort=cost");
     assert.deepEqual(parseAppliedCriteria(query, places), applied);
     assert.deepEqual(parseAppliedCriteria([query, "place=Phoenix"], places), applied, "the first value of a repeated field");
-    for (const bad of [undefined, null, 7, { x: 1 }, "sort=nearest", "sort=bogus", `sort=cost&x=${"y".repeat(1100)}`]) assert.equal(parseAppliedCriteria(bad, places), null, String(bad));
+    for (const bad of [undefined, null, 7, { x: 1 }, "sort=nearest", "sort=bogus", `sort=cost&x=${"y".repeat(1600)}`]) assert.equal(parseAppliedCriteria(bad, places), null, String(bad));
     assert.deepEqual(parseAppliedCriteria("", places), readSearchForm({}, places).criteria, "empty is an applied all-of-Arizona search");
 
     const options = broadeningOptions(demoListings, applied, { now: NOW });

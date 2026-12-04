@@ -27,6 +27,11 @@
 //   all have to match confirmed typed facts; a confirmed "no" always excludes,
 //   and unknown or conditional facts need explicit inclusion and are marked.
 //   When work may start is the separate Work waiting period;
+// - transportation needs (work rides, appointment rides, a transit pass,
+//   nearby public transit) are independent and all have to match confirmed
+//   typed facts, with the same rules as employment. Optional transport
+//   charges are shown beside the fact and never change the weekly cost or the
+//   budget match;
 // - nothing is relaxed silently: broadening is offered as explicit choices.
 
 import { canonicalPlaceInput } from "./reference-points.js";
@@ -35,6 +40,7 @@ import { distanceMiles, hasCoordinates } from "./geo.js";
 import { recurringCostSummary, upfrontCostSummary, budgetOutcome, comparableWeeklyCents } from "./costs.js";
 import { isFresh, reviewDate } from "./freshness.js";
 import { EMPLOYMENT_TOPIC_DEFS, noEmploymentRequest, hasEmploymentRequest, employmentOutcome } from "./employment.js";
+import { TRANSPORT_TOPIC_DEFS, noTransportRequest, hasTransportRequest, transportOutcome } from "./transportation.js";
 import { CHILD_BANDS, SUPPORT_CHOICES, FAMILY_NOUNS, MAX_HOUSEHOLD_COUNT, parseHouseholdCount, familyOutcome, hasFamilyRequest, hasHousehold, requestedSupports, noFamilyRequest } from "./family.js";
 
 export const RADIUS_OPTIONS = Object.freeze([5, 10, 25, 50]);
@@ -44,7 +50,7 @@ export const MAX_WEEKLY_CENTS = 1_000_000; // $10,000 a week
 // The hidden applied-search field. The longest valid applied search (every
 // filter at its largest value, with an 80-character place fully percent-
 // encoded) is well under this; a test computes it.
-export const MAX_APPLIED_LENGTH = 1000;
+export const MAX_APPLIED_LENGTH = 1500;
 
 export const SORT_LABELS = Object.freeze({
   nearest: "Nearest first",
@@ -144,6 +150,8 @@ export function readSearchForm(query, placeIndex) {
     familyUnknown: isChecked(query.familyUnknown),
     employment: Object.fromEntries(EMPLOYMENT_TOPIC_DEFS.map(({ topic, field }) => [topic, isChecked(query[field])])),
     employmentUnknown: isChecked(query.employmentUnknown),
+    transport: Object.fromEntries(TRANSPORT_TOPIC_DEFS.map(({ topic, field }) => [topic, isChecked(query[field])])),
+    transportUnknown: isChecked(query.transportUnknown),
     sort: text(query.sort).trim(),
   };
   const errors = [];
@@ -230,6 +238,8 @@ export function readSearchForm(query, placeIndex) {
     familyUnknown: raw.familyUnknown,
     ...Object.fromEntries(EMPLOYMENT_TOPIC_DEFS.map(({ topic, field }) => [field, raw.employment[topic]])),
     employmentUnknown: raw.employmentUnknown,
+    ...Object.fromEntries(TRANSPORT_TOPIC_DEFS.map(({ topic, field }) => [field, raw.transport[topic]])),
+    transportUnknown: raw.transportUnknown,
     sort: errors.some((e) => e.field === "sort") ? "" : raw.sort,
   };
 
@@ -237,6 +247,7 @@ export function readSearchForm(query, placeIndex) {
 
   // Employment needs are plain yes/no choices, so there is nothing to reject.
   const employment = Object.freeze({ ...noEmploymentRequest(), ...raw.employment });
+  const transport = Object.freeze({ ...noTransportRequest(), ...raw.transport });
 
   const criteria = Object.freeze({
     place,
@@ -251,6 +262,8 @@ export function readSearchForm(query, placeIndex) {
     includeUnknownFamily: hasFamilyRequest(family) && raw.familyUnknown,
     employment,
     includeUnknownEmployment: hasEmploymentRequest(employment) && raw.employmentUnknown,
+    transport,
+    includeUnknownTransport: hasTransportRequest(transport) && raw.transportUnknown,
     sortChoice,
   });
   // After a successful search the form shows the applied criteria.
@@ -274,6 +287,8 @@ export function formValuesFor(criteria) {
     familyUnknown: criteria?.includeUnknownFamily === true,
     ...Object.fromEntries(EMPLOYMENT_TOPIC_DEFS.map(({ topic, field }) => [field, criteria?.employment?.[topic] === true])),
     employmentUnknown: criteria?.includeUnknownEmployment === true,
+    ...Object.fromEntries(TRANSPORT_TOPIC_DEFS.map(({ topic, field }) => [field, criteria?.transport?.[topic] === true])),
+    transportUnknown: criteria?.includeUnknownTransport === true,
     sort: criteria?.sortChoice ?? "",
   };
 }
@@ -308,6 +323,11 @@ export function formFields(criteria) {
     for (const { topic, field } of EMPLOYMENT_TOPIC_DEFS) if (employment[topic]) fields.push([field, "1"]);
     if (criteria.includeUnknownEmployment) fields.push(["employmentUnknown", "1"]);
   }
+  const transport = criteria.transport;
+  if (hasTransportRequest(transport)) {
+    for (const { topic, field } of TRANSPORT_TOPIC_DEFS) if (transport[topic]) fields.push([field, "1"]);
+    if (criteria.includeUnknownTransport) fields.push(["transportUnknown", "1"]);
+  }
   if (criteria.sortChoice) fields.push(["sort", criteria.sortChoice]);
   return fields;
 }
@@ -337,7 +357,7 @@ export function parseAppliedCriteria(value, placeIndex) {
       ...Object.fromEntries(WAIT_ACTIVITIES.map(({ field }) => [field, params.get(field) ?? ""])),
       waitUnknown: params.get("waitUnknown") ?? "",
       accepting: params.get("accepting") ?? "",
-      ...Object.fromEntries(["householdAlone", "partner", ...CHILD_BANDS.map(({ field }) => field), "otherMembers", ...SUPPORT_CHOICES.map(({ field }) => field), "familyUnknown", ...EMPLOYMENT_TOPIC_DEFS.map(({ field }) => field), "employmentUnknown"].map((field) => [field, params.get(field) ?? ""])),
+      ...Object.fromEntries(["householdAlone", "partner", ...CHILD_BANDS.map(({ field }) => field), "otherMembers", ...SUPPORT_CHOICES.map(({ field }) => field), "familyUnknown", ...EMPLOYMENT_TOPIC_DEFS.map(({ field }) => field), "employmentUnknown", ...TRANSPORT_TOPIC_DEFS.map(({ field }) => field), "transportUnknown"].map((field) => [field, params.get(field) ?? ""])),
       sort: params.get("sort") ?? "",
     },
     placeIndex,
@@ -396,6 +416,15 @@ function evaluate(listing, criteria) {
     if (outcome.unconfirmed.length > 0 && !criteria.includeUnknownEmployment) return null;
     unconfirmedEmployment = outcome.unconfirmed;
   }
+  // Transportation: every selected need must be a confirmed fact, with the
+  // same rules as employment. Charges are never part of the match or the budget.
+  let unconfirmedTransport = [];
+  if (hasTransportRequest(criteria.transport)) {
+    const outcome = transportOutcome(listing.transport, criteria.transport);
+    if (outcome.excluded) return null;
+    if (outcome.unconfirmed.length > 0 && !criteria.includeUnknownTransport) return null;
+    unconfirmedTransport = outcome.unconfirmed;
+  }
   return {
     listing,
     distanceMiles: miles,
@@ -406,6 +435,7 @@ function evaluate(listing, criteria) {
     unconfirmedWaits: Object.freeze(unconfirmedWaits),
     unconfirmedFamily: Object.freeze(unconfirmedFamily),
     unconfirmedEmployment: Object.freeze(unconfirmedEmployment),
+    unconfirmedTransport: Object.freeze(unconfirmedTransport),
   };
 }
 
@@ -455,6 +485,7 @@ export function searchListings(listings, criteria, { now } = {}) {
       unconfirmedWait: results.filter((r) => r.unconfirmedWaits.length > 0).length,
       unconfirmedFamily: results.filter((r) => r.unconfirmedFamily.length > 0).length,
       unconfirmedEmployment: results.filter((r) => r.unconfirmedEmployment.length > 0).length,
+      unconfirmedTransport: results.filter((r) => r.unconfirmedTransport.length > 0).length,
       fictional: results.filter((r) => r.listing.isFictional).length,
     },
   };
@@ -513,6 +544,16 @@ export function broadeningOptions(listings, criteria, { now } = {}) {
     for (const { topic, remove } of EMPLOYMENT_TOPIC_DEFS.filter((def) => employment[def.topic])) {
       const next = Object.freeze({ ...employment, [topic]: false });
       options.push({ kind: `any-employment-${topic}`, label: remove, criteria: { ...criteria, employment: next, includeUnknownEmployment: hasEmploymentRequest(next) && criteria.includeUnknownEmployment === true } });
+    }
+  }
+  const transport = criteria.transport;
+  if (hasTransportRequest(transport)) {
+    if (!criteria.includeUnknownTransport) {
+      options.push({ kind: "unknown-transport", label: "Also show programs whose transportation details are not confirmed", criteria: { ...criteria, includeUnknownTransport: true } });
+    }
+    for (const { topic, remove } of TRANSPORT_TOPIC_DEFS.filter((def) => transport[def.topic])) {
+      const next = Object.freeze({ ...transport, [topic]: false });
+      options.push({ kind: `any-transport-${topic}`, label: remove, criteria: { ...criteria, transport: next, includeUnknownTransport: hasTransportRequest(next) && criteria.includeUnknownTransport === true } });
     }
   }
   if (criteria.place) {

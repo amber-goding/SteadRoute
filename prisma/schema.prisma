@@ -273,6 +273,43 @@ enum EmploymentFactState {
   CONDITIONAL
 }
 
+/// Transportation topics (PRD section 10, transportation). Each is independent:
+/// nearby public transit establishes neither a transit pass nor a usable route
+/// to any destination.
+enum TransportTopic {
+  WORK_RIDES
+  APPOINTMENT_RIDES
+  TRANSIT_PASS
+  NEARBY_TRANSIT
+}
+
+/// State of a transportation fact. AVAILABLE and NOT_AVAILABLE are confirmed;
+/// NOT_AVAILABLE always excludes a program from a request that needs it.
+/// CONDITIONAL depends on stated conditions (for example, by arrangement with
+/// staff); UNKNOWN is not confirmed (a missing row means the same).
+enum TransportFactState {
+  UNKNOWN
+  AVAILABLE
+  NOT_AVAILABLE
+  CONDITIONAL
+}
+
+/// Whether using a ride or pass costs extra, separate from the weekly housing
+/// cost. UNKNOWN is never read as free; NONE is a confirmed "no extra charge";
+/// CHARGED means a charge applies, with its amount and basis when confirmed.
+enum TransportChargeState {
+  UNKNOWN
+  NONE
+  CHARGED
+}
+
+/// How a confirmed optional transport charge is billed.
+enum TransportChargeBasis {
+  PER_RIDE
+  PER_WEEK
+  PER_MONTH
+}
+
 // ---------------------------------------------------------------------------
 // People and scoped access
 // ---------------------------------------------------------------------------
@@ -677,6 +714,7 @@ model ListingVersion {
   waitPeriods     ListingWaitPeriod[]
   familyFacts     ListingFamilyFact[]
   employmentFacts ListingEmploymentFact[]
+  transportFacts  ListingTransportFact[]
 
   @@unique([programLocationId, versionNumber])
   @@unique([programLocationId], map: "listing_versions_one_published_per_program_location", where: raw("status = 'PUBLISHED'"))
@@ -830,4 +868,42 @@ model ListingEmploymentFact {
 
   @@unique([listingVersionId, topic])
   @@map("listing_employment_facts")
+}
+
+/// Typed transportation facts (milestone 2, transportation filters): one row
+/// per listing version and topic, the queryable values behind the work ride,
+/// appointment ride, transit pass and nearby transit filters. Rows belong to
+/// the version, so a superseded version's facts never apply, and a missing
+/// row means unknown. Matching uses state only; the charge, destinations and
+/// note are shown beside the fact and never matched. The optional charge is
+/// separate from the weekly housing cost and never changes it; an unconfirmed
+/// amount stays unknown. Destinations and notes are public or generalized text
+/// only: never a confidential address or coordinate.
+///
+/// CHECK: a charge (CHARGED, with an optional amount and basis together) is
+///        stored only for an AVAILABLE or CONDITIONAL ride or pass; every
+///        other row has an UNKNOWN charge and no amount or basis. A charged
+///        amount is 1 cent or more.
+/// CHECK: destinations are stored only for an AVAILABLE or CONDITIONAL fact and
+///        need a visible character.
+/// CHECK: UNKNOWN stores no note; CONDITIONAL needs a note explaining the
+///        condition; other notes are optional. A note always has a visible
+///        character, by the same rule as listing_facts.
+model ListingTransportFact {
+  id               String                @id @default(uuid(7)) @db.Uuid
+  listingVersionId String                @map("listing_version_id") @db.Uuid
+  topic            TransportTopic
+  state            TransportFactState    @default(UNKNOWN)
+  chargeState      TransportChargeState  @default(UNKNOWN) @map("charge_state")
+  chargeCents      Int?                  @map("charge_cents")
+  chargeBasis      TransportChargeBasis? @map("charge_basis")
+  destinations     String?               @db.VarChar(300)
+  note             String?               @db.VarChar(300)
+  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  listingVersion ListingVersion @relation(fields: [listingVersionId], references: [id], onDelete: Restrict)
+
+  @@unique([listingVersionId, topic])
+  @@map("listing_transport_facts")
 }

@@ -4,15 +4,16 @@ import { DEMO_REFERENCE_POINTS_NOTICE } from "../catalog/reference-points.js";
 import { hasCoordinates } from "../catalog/geo.js";
 import { plural } from "../catalog/format.js";
 import { WAIT_ACTIVITIES, appliedWaitActivities } from "../catalog/waits.js";
+import { TRANSPORT_TOPIC_DEFS, TRANSPORT_LABELS, requestedTransportTopics } from "../catalog/transportation.js";
 import { ENTRY_DEF, SHIFT_DEFS, SUPPORT_DEFS, EMPLOYMENT_LABELS, requestedEmploymentTopics } from "../catalog/employment.js";
 import { CHILD_BANDS, SUPPORT_CHOICES, FAMILY_LABELS, MAX_HOUSEHOLD_COUNT, requestedTopics } from "../catalog/family.js";
 
 // Search criteria travel only in POST bodies, never in URLs, so a
 // destination or budget is not left in a shared device's browser history.
-// The largest valid form has 30 fields (every filter, the hidden applied
+// The largest valid form has 35 fields (every filter, the hidden applied
 // search and the intent) and stays well under 4 KB even with the longest
 // values; a test posts it. The limits stay small so oversized bodies fail.
-export const MAX_FORM_FIELDS = 32;
+export const MAX_FORM_FIELDS = 48;
 export const readForm = express.urlencoded({ extended: false, limit: "4kb", parameterLimit: MAX_FORM_FIELDS });
 
 export const firstText = (value) => {
@@ -74,6 +75,9 @@ export function searchRouter({ catalog, placeIndex }) {
       employmentSupportChoices: SUPPORT_DEFS,
       employmentLabels: EMPLOYMENT_LABELS,
       appliedEmploymentTopics: applied ? requestedEmploymentTopics(applied.employment) : [],
+      transportChoices: TRANSPORT_TOPIC_DEFS,
+      transportLabels: TRANSPORT_LABELS,
+      appliedTransportTopics: applied ? requestedTransportTopics(applied.transport) : [],
       appliedQuery: applied ? toQueryString(applied) : null,
       showingPrevious,
       search,

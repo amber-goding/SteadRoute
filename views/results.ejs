@@ -42,7 +42,7 @@
           <button class="button button--secondary" type="submit" name="intent" value="cancel">Cancel changes</button>
 <% } %>
         </div>
-        <p class="field__hint search-form__later">Filters for eligibility, transportation, accessibility and financial assistance are planned for a later version.</p>
+        <p class="field__hint search-form__later">Filters for eligibility, accessibility and financial assistance are planned for a later version.</p>
       </form>
 
       <section class="results" aria-labelledby="results-heading">
@@ -96,6 +96,12 @@
 <% } %>
 <% if (appliedEmploymentTopics.length > 0) { %>
         <p class="results__note">An employment match needs confirmed information in the reviewed listing for every choice you made. When work may begin after arrival is the separate Work waiting period. Your employment choices stay in this search and are not sent to any program.</p>
+<% } %>
+<% if (search.counts.unconfirmedTransport > 0) { %>
+        <p class="results__note"><%= fmt.plural(search.counts.unconfirmedTransport, "program has", "programs have") %> transportation details that are not confirmed and <%= search.counts.unconfirmedTransport === 1 ? "is" : "are" %> marked below.</p>
+<% } %>
+<% if (appliedTransportTopics.length > 0) { %>
+        <p class="results__note">A transportation match needs confirmed information in the reviewed listing for every choice you made. Each choice stands alone: public transit nearby is not a transit pass or a route to your destination. Optional ride charges are not part of the weekly cost. Your transportation choices stay in this search and are not sent to any program.</p>
 <% } %>
 <% if (appliedWaits.length > 0) { %>
         <p class="results__note">Waiting periods count from arrival. Only a confirmed number of days matches a limit; waits that depend on conditions or have no set end do not.</p>

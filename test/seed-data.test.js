@@ -205,3 +205,41 @@ describe("seeded employment facts", () => {
     }
   });
 });
+
+describe("seeded transportation facts", () => {
+  // Typed transportation facts drive filters, cards and profile rows; reviewed
+  // statements drive the profile wording. A stated fact must have a
+  // non-unknown reviewed TRANSPORTATION statement behind it for the same version.
+  const versionIds = new Set(data.listingVersions.map((v) => v.id));
+  const stated = data.listingTransportFacts.filter((f) => f.state !== "UNKNOWN");
+
+  it("records at most one fact per version and topic, on existing versions", () => {
+    const keys = data.listingTransportFacts.map((f) => `${f.listingVersionId}:${f.topic}`);
+    assert.equal(new Set(keys).size, keys.length);
+    for (const f of data.listingTransportFacts) assert.ok(versionIds.has(f.listingVersionId), f.id);
+  });
+
+  it("backs every stated transportation fact with the same version's reviewed wording, and never invents a pass or a price", () => {
+    for (const f of stated) {
+      const statement = data.listingFacts.find((s) => s.listingVersionId === f.listingVersionId && s.factKey === "TRANSPORTATION");
+      assert.ok(statement && statement.state !== "UNKNOWN", `${f.id} (${f.topic}) has a reviewed TRANSPORTATION statement`);
+    }
+    assert.ok(!data.listingTransportFacts.some((f) => f.topic === "TRANSIT_PASS" && f.state !== "UNKNOWN"), "nearby transit and ride statements never state a pass");
+    for (const f of data.listingTransportFacts) assert.equal(f.chargeCents, null, "no reviewed statement confirms a transport price");
+    const desert = data.listingTransportFacts.find((f) => f.topic === "WORK_RIDES");
+    assert.equal(desert.chargeState, "CHARGED", "Desert Crossing's reviewed rides carry an additional charge");
+    const charges = data.listingFacts.find((s) => s.listingVersionId === desert.listingVersionId && s.factKey === "ADDITIONAL_CHARGES");
+    assert.match(charges.statement, /amount is not confirmed/);
+  });
+
+  it("follows the database rules for charges, destinations and notes", () => {
+    for (const f of data.listingTransportFacts) {
+      const rideOrPass = f.topic !== "NEARBY_TRANSIT" && (f.state === "AVAILABLE" || f.state === "CONDITIONAL");
+      if (!rideOrPass) assert.deepEqual([f.chargeState, f.chargeCents, f.chargeBasis], ["UNKNOWN", null, null], f.id);
+      assert.equal(f.chargeCents === null, f.chargeBasis === null, f.id);
+      if (f.destinations !== null) assert.ok(f.state === "AVAILABLE" || f.state === "CONDITIONAL", f.id);
+      if (f.state === "UNKNOWN") assert.equal(f.note, null, f.id);
+      if (f.state === "CONDITIONAL") assert.ok(typeof f.note === "string" && f.note.trim() !== "", f.id);
+    }
+  });
+});

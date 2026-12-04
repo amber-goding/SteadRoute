@@ -4,88 +4,86 @@ Updated December 3, 2026.
 
 ## Current handoff
 
-Milestone 2, slice 5 (employment filters) is ready for the owner checkpoint on `codex/policy-filters-employment`, based on `d4f527f`. The unrelated `outputs/` folder is outside the checkpoint.
+Milestone 2, slice 6 (transportation filters) is ready for the owner checkpoint on `codex/policy-filters-transportation`, based on `34f73e1`. The unrelated `outputs/` folder is outside the checkpoint.
 
-**Independent verification after the wording fix.** Codex checked the filter hint and results note against the reviewed research listings. All 28 focused employment unit and HTTP tests and 8 focused browser tests passed. The broader suite and local database results below predate the wording fix.
-
-**Independent Codex review.** `npm run check` passed 408/408 (58 syntax checks and valid schema). `npm run test:browser` passed 71/71. On disposable PGlite all five migrations applied, 23/23 targeted Prisma tests passed, and two seed runs passed verification. Eight additional HTTP searches agreed across the demo and migrated database. Real PostgreSQL remains unverified.
-
-**Results-page wording repaired (December 3).** The note and the panel hint no longer say a choice is “confirmed by the program”, which a reviewed research listing does not imply (PRD section 8). The results note now reads “An employment match needs confirmed information in the reviewed listing for every choice you made.” and the panel hint “A program matches only when its reviewed listing has confirmed information for every choice.” Checked by filtering for Employment assistance on the demo catalog: Riverbend Transition House and Mesa Grove House both appear, both marked “Reviewed research listing”, each showing “Available Employment referrals.”, and the page contains no “confirmed by the program”. `node --test test/employment-filter-routes.test.js` (PowerShell): 12/12 pass, with the new assertions. The full suite, browser tests and stand-in checks were not rerun after this wording change; the earlier results above predate it. Changes are unstaged.
+**Independent Codex verification.** `npm run check` passed 469/469 (62 syntax checks and valid schema). `npm run test:browser` passed 79/79. All six migrations applied on fresh PGlite, 27/27 targeted Prisma tests passed, and verification passed after two seed runs. Eight HTTP searches agreed across the demo and the migrated database, including the optional charge, the strict weekly budget, conditional appointment rides and transit-pass independence. Real PostgreSQL remains unverified.
 
 Existing milestone 0 previews are preserved for the later visual selection. Open [the local review page](design-concepts/index.html).
 
 ## A walkthrough to try (one browser walkthrough)
 
-Run `npm run dev` and open `http://127.0.0.1:3000`. If a dev server is already running there, restart it; the code changed. The same journey is automated in `test/browser/employment-filters.test.js` (keyboard only, desktop and 390 px, JavaScript on and off).
+Run `npm run dev` and open `http://127.0.0.1:3000`. If a dev server is already running there, restart it; the code changed. The same journey is automated in `test/browser/transport-filters.test.js` (keyboard only, desktop and 390 px, JavaScript on and off).
 
 1. Enter **86442**, choose **Within 25 miles** and select **Search programs**. Four fictional programs appear.
-2. Type **0** in **Work, in days** and select **Apply filters**. Canyon Path and Desert Crossing remain: work may begin immediately at both. Desert Crossing's card shows "May begin immediately" with "Overnight shifts require staff approval." beside it, and no flag.
-3. Open **Employment** (Tab to its summary, press Enter), tick **Overnight shifts** and apply. Nothing matches, because no program has confirmed overnight shifts. The counted choices include "Also show programs whose employment details are not confirmed (2 published programs)".
-4. Tick **Also show programs whose employment details are not confirmed** and apply. Canyon Path and Desert Crossing appear, each flagged "Employment details not confirmed for overnight shifts." Desert Crossing's "Overnight shifts" row reads "Depends on conditions" with its approval note; its work start is confirmed and unflagged.
-5. Select **View program** on Desert Crossing. Under **Daily rules**, "Entry and work shifts" lists the job-required rule, evening, overnight, weekend and variable shifts; **Services and accessibility** lists "Employment support". The page never shows your choices. Select **Back to results**: the same two programs, the work wait, the shift choice, the inclusion box and the open disclosure return, and focus lands on Desert Crossing's card.
-6. Optional: clear **Work, in days** and untick **Overnight shifts**. Tick **Employment assistance** and apply. Mesa Grove and Riverbend match because their reviewed listings show employment referrals. For the job-training check, clear employment assistance, tick **Job training** and apply. No programs match.
+2. Open **Transportation** (Tab to its summary, press Enter), tick **Rides to work** and apply. Only Desert Crossing remains. Its card reads "Rides to work: Available. Optional charge, not in the weekly cost: amount not yet confirmed." with no flag, and its weekly cost is still $210 a week.
+3. Untick **Rides to work**, tick **Rides to appointments** and apply. Nothing matches: Canyon Path offers appointment rides only by arrangement. The counted choices include "Also show programs whose transportation details are not confirmed (4 published programs)".
+4. Tick **Also show programs whose transportation details are not confirmed** and apply. All four appear, each flagged "Transportation details not confirmed for appointment rides." Canyon Path's row reads "Depends on conditions. Charge not yet confirmed. Rides to appointments by arrangement with staff."
+5. Untick appointment rides, tick **A transit pass** and **Public transit stops nearby**, and apply. Riverbend's card shows "Public transit nearby: Stops nearby. Routes to specific destinations were not checked." and "Transit pass: Not yet confirmed", and its flag names only a transit pass.
+6. Select **View program** on Riverbend. Under **Services and accessibility**, "Transportation details" lists the four rows, and the page never shows your choices. Select **Back to results**: the same four programs, the pass and nearby-transit choices, the inclusion box and the open disclosure return, and focus lands on Riverbend's card.
 
-Manual: I inspected the rendered desktop results page and the 320 px panel screenshots (`test-results/browser/`, untracked): the panel, hints, flags, card rows and applied summary read correctly and nothing overflows. No screen reader, physical tablet or volunteer test was run.
+Manual: I inspected the rendered desktop results page (`test-results/browser/transport-filters-desktop.png`, untracked): the panel, flags, card rows and applied summary read correctly and nothing overflows. No screen reader, physical tablet or volunteer test was run.
 
-## Slice 5 outcome
+## Slice 6 outcome
 
-- **Typed, version-scoped employment facts** (PRD sections 10 and 16). The additive migration `20261203210000_listing_employment_facts` holds one row per listing version and topic, each AVAILABLE, NOT_AVAILABLE, CONDITIONAL (with a note) or UNKNOWN (a missing row is unknown):
-  - entry: `ENTRY_WITHOUT_JOB` (AVAILABLE: a job is not required before entry; NOT_AVAILABLE: a job is required);
-  - shifts: evening, overnight, weekend and variable;
-  - services: employment assistance and job training.
+- **Typed, version-scoped transportation facts** (PRD sections 10 and 16). The additive migration `20261203230000_listing_transport_facts` holds one row per listing version and topic: work rides, appointment rides, a transit pass, and public transit nearby. Each is AVAILABLE, NOT_AVAILABLE, CONDITIONAL (with a note) or UNKNOWN (a missing row is unknown). A row may also carry:
+  - an **optional charge** for a ride or pass (not for nearby transit): none, charged with a confirmed amount and basis (per ride, week or month), charged with the amount not yet confirmed, or unknown;
+  - **destinations served**, as public or generalized text;
+  - a **restriction note**.
 
-  When work may begin is **not** a new topic: the existing Work waiting period keeps that rule and its filter. The only constraint is the note rule (unknown rows have none, conditional rows need a visible one). Committed migrations, reviewed statements and fictional labels are unchanged.
-- **The request.** Eight checkboxes in a collapsible **Employment** section: enter without a job; evening, overnight, weekend and variable shifts; employment assistance; job training; and **Also show programs whose employment details are not confirmed**. Nothing is typed, so there is nothing to mistype.
-- **Matching uses typed values only.** Every selected choice needs a confirmed AVAILABLE fact. A confirmed NOT_AVAILABLE always excludes, even with unconfirmed details included. Unknown or conditional facts need the inclusion box, and each included card is flagged naming only what remains unconfirmed ("overnight shifts"). Notes (conditions, exceptions) are shown beside the fact and never matched. Entry, shifts and the Work wait are independent; assistance and training are independent.
-- **Integration.** Apply, Cancel, validation (typed choices and last results kept beside any other field's error), counted broadening (include unconfirmed details, and remove each requirement separately), sorting and the profile round trip carry the choices. Cards show a row for each selected topic; profiles gain "Entry and work shifts" (Daily rules) and "Employment support" (Services) beside the preserved reviewed wording. The applied summary reads "Employment: entry without a job", "Shifts needed: …", "Employment support: …".
-- **Temporary.** Choices live only in the POST body and the hidden applied field. They are not in URLs or logs (tested), searching only reads (tested with a read-only stand-in), and profiles render program facts only. No saved profile, application or provider message exists to receive them.
+  Three CHECK constraints keep the charge consistent (an amount and basis together, 1 cent or more, only on an available or conditional ride or pass), destinations only on available or conditional facts, and notes as in the other typed tables. Committed migrations, reviewed statements and fictional labels are unchanged.
+- **The request.** Four checkboxes in a collapsible **Transportation** section, plus **Also show programs whose transportation details are not confirmed**. Nothing is typed: no address, destination or route is asked for.
+- **Matching uses typed values only.** Every selected choice needs a confirmed AVAILABLE fact. A confirmed NOT_AVAILABLE always excludes, even with unconfirmed details included. Unknown or conditional facts need the inclusion box, and each included card is flagged naming only what remains unconfirmed. The charge, destinations and note are shown, never matched. **The four topics are independent:** nearby transit never establishes a pass or a route, and a ride never implies another.
+- **Charges stay separate from housing cost.** The weekly cost, the budget match and the cost sort never include a transport charge (tested: Desert Crossing matches a $210 budget with paid work rides, and fails $209.99). An unknown or unconfirmed price is never shown as free: "Charge not yet confirmed." for no information, "Optional charge, not in the weekly cost: amount not yet confirmed." for a charge without an amount, and "No extra charge." only when confirmed.
+- **Integration.** Apply, Cancel, validation (typed choices and last results kept beside another field's error), counted broadening (include unconfirmed details, and remove each requirement separately), sorting and the profile round trip carry the choices. Cards show a row for each selected topic; profiles gain "Transportation details" (Services and accessibility) beside the preserved reviewed wording, with a note that charges are separate and that nearby transit is not a pass or a route.
+- **Temporary and protected.** Choices live only in the POST body and the hidden applied field. They are not in URLs or logs (tested), searching only reads (tested with a read-only stand-in), and no page shows a confidential address or coordinate (tested against the seeded confidential detail).
 
 ## Implementation choices in this slice (for review)
 
-1. **Entry is stored as what the program accepts** (`ENTRY_WITHOUT_JOB`), so every topic reads the same way (AVAILABLE meets a need, NOT_AVAILABLE confirms it cannot). The card and profile label it "Job required before entry": "Not required: you can enter without a job" or "Required before entry".
-2. **No numeric limits**, so the table needs no limits CHECK. Exceptions live in notes, which are displayed but never matched. An AVAILABLE fact with an exception note therefore matches; the exception is visible on the card.
-3. **Seed rows only where a reviewed statement supports them** (four rows): Desert Crossing's overnight shifts are CONDITIONAL ("Overnight shifts require staff approval."); Riverbend's and Mesa Grove's "Employment referrals" are stated as EMPLOYMENT_ASSISTANCE. Treating referrals as assistance is a judgment for review. Referrals are not training, so no listing states training (Mesa Grove has one explicit UNKNOWN row). The seed test ties each stated row to the same version's reviewed wording.
-4. **Request limits re-measured, unchanged.** The largest valid form is 30 fields (31 with an invalid Just me; limit 32); the saved search is 512 characters, or 976 in the worst case of an 80-character two-byte place (limit 1,000); the body is 1,163 bytes, or 2,407 worst case (limit 4 KB). It fits, but the margins are thin: the next filter group will need the limits raised deliberately.
-5. **The employment section is a native disclosure**, closed until used and opened when it holds a choice, like the household section.
-6. **Existing tests changed only where they hard-coded the old shapes:** the profile row shape, the form values, the table count (18), and the family browser test's disclosure locator (now excludes the employment disclosure).
+1. **Charge columns on the fact row, not in housing cost.** `charge_state`, `charge_cents` and `charge_basis` keep optional transport prices apart from the listing's mandatory recurring cost, so nothing can add them to a budget by accident. Unknown stays a distinct state.
+2. **A paid ride with no known amount is a confirmed ride.** Desert Crossing's reviewed wording says rides to work cost extra and the amount is not confirmed, so the seed stores AVAILABLE with a CHARGED charge and no amount.
+3. **Seed rows only where a reviewed statement supports them** (four rows): Desert Crossing's paid work rides; Canyon Path's appointment rides by arrangement (CONDITIONAL); Riverbend's nearby transit (its wording says routes to specific destinations were not checked, so no pass or route is stated); and one explicit UNKNOWN pass row for Mesa Grove. The seed test checks that no pass or price is invented.
+4. **Request limits raised, measured.** The largest valid form is now 35 fields (36 with an invalid Just me), and its worst-case saved search is **1,072 characters**, over the old limit of 1,000, so `MAX_APPLIED_LENGTH` rose to **1,500** and `MAX_FORM_FIELDS` to **48**. The body is 1,375 bytes (2,619 worst case) against the unchanged 4 KB limit. Measured: saved search 608 characters with real place names; 428 characters and 12 fields remain. The unit test requires that headroom, and the old "oversized" examples now use 1,600 characters and 60 fields.
+5. **The transportation section is a native disclosure**, like the other two, closed until used and opened when it holds a choice.
+6. **Existing tests changed only where they hard-coded old shapes or limits:** the profile row shape, the form values, the table count (19), the oversize examples, and the family browser test's disclosure locator (now excludes the transportation disclosure too).
 
-## Changed paths since `d4f527f`
+## Changed paths since `34f73e1`
 
-- **New:** `prisma/migrations/20261203210000_listing_employment_facts/migration.sql`, `src/catalog/employment.js`, `test/catalog-employment.test.js`, `test/employment-filter-routes.test.js`, `test/browser/employment-filters.test.js`.
-- **Modified:** `prisma/schema.prisma`, `prisma/seed-data.js`, `prisma/seed-apply.js`, `scripts/lib/seed-report.js`; `src/catalog/search.js`, `format.js`, `listing-record.js`, `profile.js`, `demo-catalog.js`, `database-catalog.js`; `src/routes/search.js` and `programs.js`; `views/partials/policy-filters.ejs`, `result-card.ejs`, `views/results.ejs`, `views/program.ejs`; `README.md` and this file; tests `catalog-profile`, `catalog-waits`, `migration-constraints`, `seed-data`, `seed-report`, `db/foundation` and `browser/family-filters`.
+- **New:** `prisma/migrations/20261203230000_listing_transport_facts/migration.sql`, `src/catalog/transportation.js`, `test/catalog-transportation.test.js`, `test/transport-filter-routes.test.js`, `test/browser/transport-filters.test.js`.
+- **Modified:** `prisma/schema.prisma`, `prisma/seed-data.js`, `prisma/seed-apply.js`, `scripts/lib/seed-report.js`; `src/catalog/search.js`, `format.js`, `listing-record.js`, `profile.js`, `demo-catalog.js`, `database-catalog.js`; `src/routes/search.js` and `programs.js`; `views/partials/policy-filters.ejs`, `result-card.ejs`, `views/results.ejs`, `views/program.ejs`; `README.md` and this file; tests `catalog-profile`, `catalog-waits`, `catalog-search`, `program-routes`, `search-routes`, `migration-constraints`, `seed-data`, `seed-report`, `db/foundation` and `browser/family-filters`.
 
 ## Verification (commands actually run on the final code)
 
-All runs used PowerShell from `C:\Users\amber\Desktop\Projects\SteadRoute`, after `npx prisma generate` (the generated client was stale until then, and every Prisma test failed against it).
+All runs used PowerShell from `C:\Users\amber\Desktop\Projects\SteadRoute`, after `npx prisma generate`.
 
-- **`npm run check`:** 58/58 files pass syntax checking, the schema is valid, and `npm test` passes **408/408** (0 failed, 0 skipped), up from 365:
-  - 16 unit tests (`catalog-employment`): normalization and unknown handling; conditions kept beside facts; every choice needed; inclusion and flags naming only the unconfirmed part; **Desert Crossing's immediate work with approval-only overnight shifts unconfirmed**; entry independent of work start; several required shifts; assistance versus training; typed facts only; parsing; the applied round trip; the largest combined form; broadening; wording;
-  - 12 HTTP tests (`employment-filter-routes`) on the demo and on fictional test records, including the largest form through a profile and back, and no choices in logs;
-  - 11 migration rules for the note rule, duplicates and missing versions;
-  - 3 seed consistency tests; the older tests above were adjusted.
-- **Mutation check (scratchpad, not committed):** 15 deliberate defects (conditional or unknown counted as a match, a refusal not excluding, the inclusion box ignored or not carried, entry tied to the Work wait, assistance satisfied by training, flags without names, notes dropped, superseded rows used and others) were each caught by the new tests; none survived.
-- **`npm run test:browser`:** **71/71** in headless Chrome, up from 63. Four keyboard-only journeys (1280 and 390 px, JavaScript on and off) follow the walkthrough, including opening the disclosure with Enter, the pending-change status only with JavaScript, the profile not echoing the choices, and Back to results restoring them with focus on the card. Layout checks of the open section at 320 and 1280 px (no overflow, targets at least 44 px), a navigation audit with no choices in any URL, and no external requests or console errors.
-- **Database tests without a database:** `node --test "test/db/*.test.js"` skipped **45** (4 new). `npm run test:db` still cancels because the local `.env` holds a placeholder `TEST_DATABASE_URL` (see Known gaps).
+- **`npm run check`:** 62/62 files pass syntax checking, the schema is valid, and `npm test` passes **469/469** (0 failed, 0 skipped), up from 408:
+  - 16 unit tests (`catalog-transportation`): unknown handling; charge normalization (never free, never half-known); destinations and notes; **Desert Crossing's paid work rides matching with the amount unknown and the weekly cost unchanged**; **Canyon Path's appointment rides by arrangement needing inclusion**; **Riverbend's nearby transit leaving a pass unconfirmed**; a confirmed pass with its charge, destinations and restriction; every combined requirement; typed facts only; parsing; the applied round trip; the largest combined form with headroom; broadening; wording;
+  - 13 HTTP tests (`transport-filter-routes`) on the demo and on fictional test records, including combined requirements, the largest form through a profile and back, confidential details absent, and no choices in logs;
+  - 29 migration rules for the charge, destination and note rules, duplicates and missing versions;
+  - 3 seed consistency tests; the older tests listed above were adjusted.
+- **Mutation check (scratchpad, not committed):** 19 deliberate defects (conditional or unknown counted as a match, a refusal not excluding, nearby transit implying a pass, an unknown or unconfirmed price shown as free, a half-known charge trusted, a paid ride failing to match, destinations dropped, the inclusion box ignored or not carried, superseded rows used, and either request limit reverted) were each caught by the tests; none survived.
+- **`npm run test:browser`:** **79/79** in headless Chrome, up from 71. Four keyboard-only journeys (1280 and 390 px, JavaScript on and off) follow the walkthrough, including opening the disclosure with Enter, the pending-change status only with JavaScript, the profile not echoing the choices, and Back to results restoring them with focus on the card. Layout checks of the open section at 320 and 1280 px (no overflow, targets at least 44 px, five checkboxes and nothing typed), a navigation audit with no choices in any URL, and no external requests or console errors.
+- **Database tests without a database:** `node --test "test/db/*.test.js"` skipped **49** (4 new). `npm run test:db` still cancels because the local `.env` holds a placeholder `TEST_DATABASE_URL` (see Known gaps).
 
 Database checks on a freshly started stand-in, stopped afterwards (PGlite 0.4.3 over `pglite-socket`, Prisma 7.10.1, two new in-memory databases on localhost ports 55432 and 55433, one pg connection per pool):
-- `prisma migrate deploy` applied all five migrations to both.
-- **23/23 affected Prisma tests pass** (search catalog, profiles, waits, family, employment and seed report), including 4 new: database and demo give identical employment facts and results for five requests; fictional rows written through Prisma prove entry independent of start timing, several shifts, assistance versus training and refusals that exclude even with unconfirmed included; only the displayed version's facts apply; five invalid notes and a duplicate topic each fail the named constraint.
-- `prisma db seed` twice, then `scripts/verify-seed.js` (with the one-connection preload): idempotent (4/4 employment rows, 4 in the table; 8 family facts and 10 waits unchanged) and verification passed.
-- **Demo and database parity over HTTP:** with `CATALOG_SOURCE=database` on port 3126, **36 of 36** searches were identical card by card to the in-memory demo (the earlier 24 plus 12 employment cases, including the largest combined form).
+- `prisma migrate deploy` applied all six migrations to both.
+- **27/27 affected Prisma tests pass** (search catalog, profiles, waits, family, employment, transportation and seed report), including 4 new: database and demo give identical transportation facts and results for five requests; fictional rows written through Prisma prove a confirmed pass with its price, destinations and restriction, a combined requirement, and refusals that exclude even with unconfirmed included; only the displayed version's facts apply; twelve invalid rows and a duplicate topic each fail the named constraint.
+- `prisma db seed` twice, then `scripts/verify-seed.js` (with the one-connection preload): idempotent (4/4 transportation rows, 4 in the table; employment, family and wait counts unchanged) and verification passed.
+- **Demo and database parity over HTTP:** with `CATALOG_SOURCE=database` on port 3126, **47 of 47** searches were identical card by card to the in-memory demo (the earlier 36 plus 11 transportation cases, including the largest combined form).
 
 ## Known gaps and limitations
 
 - **Pre-existing test sensitivity.** Two `test/config.test.js` cases fail when Node starts with a lowercase drive letter in the working directory (`c:\…`, as the Bash tool does). They pass from PowerShell (`C:\…`). Unrelated and unchanged.
 - **No real PostgreSQL run.** Nothing has run against real PostgreSQL or Neon. The older constraint tests in `npm run test:db` still share one client and have not run on the stand-in.
 - **`npm run test:db` and the local `.env`.** The untracked `.env` holds a placeholder `TEST_DATABASE_URL`, so `npm run test:db` cancels rather than skips. Remove that line or point it at a disposable database. The untracked file was not edited.
-- **Thin request-limit margins.** 976 of 1,000 saved-search characters and 31 of 32 fields in the worst case; the next filter group must raise the limits, and the tests that use 1,100 characters and 40 fields as "oversized" examples with them.
-- **No positive entry, evening, weekend, variable or training match in the demo.** The seed states only what its reviewed wording supports; fictional test records cover the rest.
-- **Exceptions are notes.** A confirmed fact with an exception note matches; the exception is shown but not evaluated. Provider and reviewer editing (milestone 4) must decide when an exception should be CONDITIONAL instead.
-- **Typed facts and reviewed statements are entered separately.** The seed test keeps fixtures aligned; milestone 4 editing must keep them consistent.
-- **Remaining policy groups:** transportation, accessibility and financial assistance; then comparison and saves.
-- **Family limits carried forward:** combined-household facts must be entered explicitly, and a program covering only part of a child age band is only ever unconfirmed.
+- **Request-limit headroom is finite.** 428 characters and 12 fields remain at the largest valid form; the next filter groups (accessibility, financial assistance) add checkboxes, and must re-measure.
+- **No confirmed pass, priced ride or refusal in the demo.** The seed states only what its reviewed wording supports; fictional test records cover the rest.
+- **Routes are never evaluated.** Destinations and restrictions are shown as reviewed text. The filter never claims a route suits a destination, and nearby transit is not a pass.
+- **Charges are displayed, not compared.** There is no transport-cost filter or sort; optional charges stay beside the fact.
+- **Typed facts and reviewed statements are entered separately.** The seed test keeps fixtures aligned; milestone 4 editing must keep them consistent, and must keep destinations to public or generalized text.
+- **Remaining policy groups:** accessibility and financial assistance; then comparison and saves.
+- **Carried forward:** exceptions in employment and family notes are displayed, not evaluated; combined-household facts must be entered explicitly; a program covering only part of a child age band is only ever unconfirmed.
 - **No SQL push-down.** Filters run in the application after the publication query.
-- **A long filter panel.** Both sections are collapsible, but the panel is still long on narrow screens; provisional styling.
+- **A long filter panel.** All three sections are collapsible, but the panel is still long on narrow screens; provisional styling.
 - **Workflows not built:** questions, applications, saves, reporting and sign-in.
 - **POST trade-offs.** Results and profiles opened from results cannot be bookmarked, and reloading asks to resend the form.
 - **Seeded fixtures expire in a database** on January 18, 2027 at 17:00 UTC; the in-memory demo is unaffected.
@@ -96,11 +94,15 @@ Database checks on a freshly started stand-in, stopped afterwards (PGlite 0.4.3 
 
 ## Next task
 
-1. Owner checkpoints the reviewed changes on `codex/policy-filters-employment`. Suggested commit message: `Add employment filters`.
-2. Next milestone 2 slices: transportation, accessibility and financial assistance (raise the request limits deliberately), then comparison of up to three programs. Saves depend on sign-in (milestone 3).
-3. Real database evidence: configure an authorized development database and a disposable test database, then run `db:migrate`, `db:seed` twice, `db:verify`, `npm run test:db` (45 tests) and the app with `CATALOG_SOURCE=database`.
+1. Owner checkpoints the reviewed transportation slice on `codex/policy-filters-transportation`. Suggested commit message: `Add transportation filters`.
+2. Next milestone 2 slices: accessibility and financial assistance (re-measure the request limits), then comparison of up to three programs. Saves depend on sign-in (milestone 3).
+3. Real database evidence: configure an authorized development database and a disposable test database, then run `db:migrate`, `db:seed` twice, `db:verify`, `npm run test:db` (49 tests) and the app with `CATALOG_SOURCE=database`.
 
 Not authorized by this slice: staging, commits, pushes, deployment, service provisioning, paid calls, approving npm install scripts, and contact with real providers.
+
+## Milestone 2, slice 5 (committed as `34f73e1`)
+
+Employment filters: typed, version-scoped employment facts (`listing_employment_facts`) for entry without a job, evening, overnight, weekend and variable shifts, employment assistance and job training, each a yes/no choice that must match a confirmed fact; a confirmed "no" always excludes; unknown or conditional facts only by explicit, marked inclusion; entry and shifts independent of the Work waiting period; Desert Crossing's immediate work matching while its approval-only overnight shifts stay unconfirmed. The results-page wording was corrected to "confirmed information in the reviewed listing" after review. Verified before the checkpoint: 408/408 tests, 71/71 browser checks, 23/23 Prisma tests on fresh PGlite, 36 parity searches. The full record is in this file as committed in `34f73e1`.
 
 ## Milestone 2, slice 4 (committed as `d4f527f`)
 

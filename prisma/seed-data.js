@@ -35,6 +35,7 @@ const T = {
   wait: 16,
   familyFact: 17,
   employmentFact: 18,
+  transportFact: 19,
 };
 
 const REVIEWED = new Date("2026-11-19T17:00:00.000Z");
@@ -376,6 +377,36 @@ export const listingEmploymentFacts = [
 
   employmentFact("mesa", "EMPLOYMENT_ASSISTANCE", "AVAILABLE", "Employment referrals."),
   employmentFact("mesa", "JOB_TRAINING", "UNKNOWN"),
+];
+
+// Typed transportation facts behind the transportation filters, one per
+// version and topic, consistent with the reviewed statements above. Only what
+// a reviewed statement supports is stated:
+// - Desert Crossing: rides to work for an additional charge. The reviewed
+//   additional-charges statement says the amount is not confirmed, so the
+//   charge is CHARGED with no amount, and it stays unknown;
+// - Canyon Path: rides to appointments by arrangement with staff, which is
+//   CONDITIONAL (never a confirmed match);
+// - Riverbend: public transit stops nearby. Its statement says routes to
+//   specific destinations were not checked, so no transit pass and no route
+//   is stated;
+// - Mesa Grove has one explicit UNKNOWN transit pass row.
+// Nothing here is a confirmed transit pass; positive passes and combined
+// requirements are covered by fictional test records.
+let transportNumber = 0;
+const transportFact = (version, topic, state, extra = {}) => {
+  transportNumber += 1;
+  return { id: seedId(T.transportFact, transportNumber), listingVersionId: listingVersionIds[version], topic, state, chargeState: extra.chargeState ?? "UNKNOWN", chargeCents: extra.chargeCents ?? null, chargeBasis: extra.chargeBasis ?? null, destinations: extra.destinations ?? null, note: extra.note ?? null };
+};
+
+export const listingTransportFacts = [
+  transportFact("canyon", "APPOINTMENT_RIDES", "CONDITIONAL", { note: "Rides to appointments by arrangement with staff." }),
+
+  transportFact("riverbend", "NEARBY_TRANSIT", "AVAILABLE", { note: "Routes to specific destinations were not checked." }),
+
+  transportFact("desert", "WORK_RIDES", "AVAILABLE", { chargeState: "CHARGED" }),
+
+  transportFact("mesa", "TRANSIT_PASS", "UNKNOWN"),
 ];
 
 // Every grant is attributed and follows a plausible authority chain:
