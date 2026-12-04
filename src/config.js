@@ -3,6 +3,7 @@
 import { lstatSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { validParticipantPassword } from "./auth/secrets.js";
 
 export const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const PUBLIC_DIR = path.join(PROJECT_ROOT, "public");
@@ -177,6 +178,20 @@ export function loadConfig(env = process.env) {
     problems.push("CATALOG_SOURCE=database requires DATABASE_URL.");
   }
 
+  const demoPasswordKeys = ["DEMO_SAGUARO_PASSWORD", "DEMO_JUNIPER_PASSWORD"];
+  const demoPasswords = demoPasswordKeys.map((key) => present(env[key]) ? env[key] : null);
+  if (demoPasswords.some((password) => password !== null) && (isProduction || catalogSource !== "demo")) {
+    problems.push("Demo participant passwords may only be set with the local demo catalog.");
+  }
+  demoPasswords.forEach((password, index) => {
+    if (password !== null && !validParticipantPassword(password)) {
+      problems.push(`${demoPasswordKeys[index]} must contain 8 to 64 characters.`);
+    }
+  });
+  if (demoPasswords[0] !== null && demoPasswords[0] === demoPasswords[1]) {
+    problems.push("The two demo participant passwords must be different.");
+  }
+
   const requestedStorageDir = path.resolve(PROJECT_ROOT, present(env.PRIVATE_STORAGE_DIR) ? env.PRIVATE_STORAGE_DIR : "private-storage");
   const storageProblem = privateStorageProblem(requestedStorageDir);
   if (storageProblem) problems.push(storageProblem);
@@ -201,5 +216,6 @@ export function loadConfig(env = process.env) {
   };
   // Non-enumerable so that logging or serializing the config never prints it.
   Object.defineProperty(config, "databaseUrl", { value: databaseUrl, enumerable: false });
+  Object.defineProperty(config, "demoPasswords", { value: Object.freeze(demoPasswords), enumerable: false });
   return Object.freeze(config);
 }

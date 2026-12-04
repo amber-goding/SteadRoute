@@ -25,8 +25,8 @@ If switching tools mid-task, stop the old writer, preserve uncommitted work and 
 
 1. Foundation: bounded prompts/01-foundation.md; no final visual selection required.
 2. Core research: search, results, program details and comparison up to three programs, initially fictional records, with tested filtering/unknown/cost/distance rules and accessible responsive provisional UI. Break into manageable implementation prompts; a preview alone is not the working application.
-3. Review existing Desert Almanac, Wayfinder and Courtyard concepts under design-concepts. Record Amber's selection and tokens, reconcile core styling, then extend the remaining role workspaces.
-4. Continue BUILD_PLAN.md milestones 3-8 for the complete approved permissions, provider/catalog/form workflows, consent/documents/submissions, offers/placements/transfers and operations. No implied feature cuts.
+3. Amber selected Wayfinder. Preserve the three previews and the decision in `docs/DECISIONS.md`. Detailed design and restyling resume at Amber's direction.
+4. Continue BUILD_PLAN.md milestones 3–8 with accessible provisional styling. The full scope covers permissions, provider/catalog/form workflows, consent/documents/submissions, offers/placements/transfers, and operations.
 
 The design previews are already created. BUILD_STATUS.md records the originating chat's checks; the receiving agent must not imply it independently ran them. Preserve previews and accepted wireframes. There is no need to redo concepts or re-plan the PRD before foundation coding.
 

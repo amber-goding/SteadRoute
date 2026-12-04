@@ -6,6 +6,8 @@ import { loadConfig, ConfigError, privateStorageProblem } from "./config.js";
 import { createLogger } from "./logger.js";
 import { createDatabase } from "./db.js";
 import { createApp } from "./app.js";
+import { createParticipantAuth } from "./auth/participant-auth.js";
+import { createDatabaseParticipantStore } from "./auth/database-store.js";
 
 let config;
 try {
@@ -35,7 +37,11 @@ const catalog =
   config.catalogSource === "demo"
     ? (await import("./catalog/demo-catalog.js")).createDemoCatalog()
     : (await import("./catalog/database-catalog.js")).createDatabaseCatalog(database.getClient);
-const app = createApp({ config, logger, checkDatabase: database.check, catalog });
+const participantStore = config.catalogSource === "demo"
+  ? await (await import("./auth/demo-store.js")).createDemoParticipantStore(config.demoPasswords)
+  : createDatabaseParticipantStore(database.getClient);
+const participantAuth = createParticipantAuth(participantStore, { isDemo: config.catalogSource === "demo" });
+const app = createApp({ config, logger, checkDatabase: database.check, catalog, participantAuth });
 const server = createServer(app);
 
 server.on("error", (error) => {

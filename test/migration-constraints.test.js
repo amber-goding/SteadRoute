@@ -60,6 +60,11 @@ const wait = (vals, waitId = id("da1")) =>
   `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_wait_periods (id, listing_version_id, activity, state, days, note, updated_at) VALUES ('${waitId}', '${factVersion}', ${vals}, now())`;
 const profile = `INSERT INTO participant_profiles (id, account_id, current_facility_id, updated_at) VALUES ('${id("d1")}', '${P1}', '${F1}', now())`;
 const capability = (cols, vals) => `${profile}; INSERT INTO participant_capabilities (id, participant_profile_id, facility_id, updated_at, ${cols}) VALUES ('${id("d2")}', '${id("d1")}', '${F1}', now(), ${vals})`;
+const validPasswordHash = `scrypt-v1$${"a".repeat(32)}$${"b".repeat(64)}`;
+const credential = (account = P1, category = "PARTICIPANT", hash = validPasswordHash) =>
+  `INSERT INTO participant_credentials (account_id, account_category, password_hash) VALUES ('${account}','${category}','${hash}')`;
+const storedSession = (hash = "c".repeat(64), lastActivity = "now()") =>
+  `INSERT INTO participant_sessions (token_hash, account_id, facility_id, created_at, last_activity_at) VALUES ('${hash}','${P1}','${F1}',now(),${lastActivity})`;
 
 // PostgreSQL evaluates CHECK constraints in alphabetical order by name, so
 // each rejected case breaks exactly one rule.
@@ -76,6 +81,15 @@ const GROUPS = {
     ["profile for a professional account", `INSERT INTO participant_profiles (id, account_id, current_facility_id, updated_at) VALUES (gen_random_uuid(), '${S1}', '${F1}', now())`, "participant_profiles_account_id_account_category_fkey"],
     ["second profile for one participant", `${profile}; INSERT INTO participant_profiles (id, account_id, current_facility_id, updated_at) VALUES (gen_random_uuid(), '${P1}', '${F1}', now())`, "participant_profiles_account_id_key"],
     ["unknown release certainty with a date", `INSERT INTO participant_profiles (id, account_id, current_facility_id, release_date, updated_at) VALUES (gen_random_uuid(), '${P1}', '${F1}', '2027-01-01', now())`, "participant_profiles_release_date_check"],
+  ],
+  "participant access storage": [
+    ["credential and token digest for a participant", `${credential()}; ${storedSession()}`, null],
+    ["a credential claiming professional category", credential(S1, "PROFESSIONAL"), "participant_credentials_category_check"],
+    ["a credential claiming a staff account is a participant", credential(S1), "participant_credentials_account_id_account_category_fkey"],
+    ["a plaintext password", credential(P1, "PARTICIPANT", "fake plaintext password"), "participant_credentials_hash_check"],
+    ["a session without a credential", storedSession(), "participant_sessions_account_id_fkey"],
+    ["a session bearer token instead of its digest", `${credential()}; ${storedSession("c".repeat(43))}`, "participant_sessions_token_hash_check"],
+    ["a session whose activity precedes creation", `${credential()}; ${storedSession(undefined, "now() - interval '1 millisecond'")}`, "participant_sessions_activity_check"],
   ],
   "role and scope": [
     ["role for a participant account", assign("account_id, permission_group, scope_type, facility_id", `'${P1}','COIII','FACILITY','${F1}'`), "access_assignments_account_id_account_category_fkey"],
@@ -341,7 +355,7 @@ describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
     const tables = (await db.query("select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")).rows[0].n;
     const checks = (await db.query("select count(*)::int as n from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace")).rows[0].n;
     t.diagnostic(`engine: PGlite 0.4.3 (${version}, WebAssembly, in-process); ${tables} tables; ${checks} CHECK constraints`);
-    assert.equal(tables, 21);
+    assert.equal(tables, 24);
     assert.ok(checks >= 30);
   });
 

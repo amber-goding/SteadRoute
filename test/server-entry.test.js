@@ -5,10 +5,12 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, existsSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { PROJECT_ROOT } from "../src/config.js";
+import { DEMO_DOC_NUMBER, DEMO_FACILITIES } from "../src/auth/demo-store.js";
 
 function baseEnv(extra) {
   const env = { PATH: process.env.PATH };
@@ -52,6 +54,7 @@ describe("entry point", () => {
 
       const home = await fetch(`${listening.url}/`);
       assert.equal(home.status, 200);
+      assert.match(await home.text(), /Participant access/);
       const health = await fetch(`${listening.url}/health`);
       assert.equal(health.status, 200);
       assert.deepEqual(await health.json(), { status: "ok", checks: { database: { status: "skipped", reason: "DATABASE_URL is not configured" } } });
@@ -64,6 +67,33 @@ describe("entry point", () => {
     } finally {
       child.kill();
       rmSync(path.dirname(storage), { recursive: true, force: true });
+    }
+  });
+
+  it("starts participant access through the normal server entry point with an optional demo passphrase", async () => {
+    const storage = mkdtempSync(path.join(os.tmpdir(), "steadroute-entry-"));
+    const secret = `demo ${randomBytes(16).toString("hex")}`;
+    const { child, output } = startEntry({ PORT: "0", PRIVATE_STORAGE_DIR: storage, DEMO_SAGUARO_PASSWORD: secret });
+    try {
+      const listening = await waitFor(() => output.stdout.split("\n").filter(Boolean)
+        .map((line) => JSON.parse(line)).find((entry) => entry.message === "SteadRoute listening"));
+      const url = `${listening.url}/participant/sign-in/${DEMO_FACILITIES[0].id}`;
+      const form = await fetch(url);
+      const csrf = (await form.text()).match(/name="csrf" value="([a-f0-9]{64})"/)?.[1];
+      assert.ok(csrf);
+      const response = await fetch(url, {
+        method: "POST", redirect: "manual", headers: { Cookie: form.headers.get("set-cookie").split(";")[0] },
+        body: new URLSearchParams({ csrf, docNumber: DEMO_DOC_NUMBER, password: secret }),
+      });
+      assert.equal(response.status, 303);
+      const session = response.headers.getSetCookie().find((cookie) => cookie.startsWith("steadroute-participant="));
+      const workspace = await fetch(`${listening.url}/participant`, { headers: { Cookie: session.split(";")[0] } });
+      assert.equal(workspace.status, 200);
+      assert.match(await workspace.text(), /My workspace/);
+      assert.ok(!(output.stdout + output.stderr).includes(secret));
+    } finally {
+      child.kill();
+      rmSync(storage, { recursive: true, force: true });
     }
   });
 

@@ -51,3 +51,8 @@ Date; source; fact or recommendation; evidence; affected PRD sections; proposed 
 - Both project chats are now set up according to Amber. Build & Prompts continues the build journey without requiring a return to setup. BUILD_HANDOFF.md carries the workflow and context.
 - Default roles: Codex generates prompts and reviews progress; Amber runs implementation prompts in Claude Code. Either tool may take over either role by explicit handoff for preference or token availability. One active implementation writer, shared AGENTS.md authority and compact status/decision evidence; no prompt history.
 - This task authorizes shared documentation/prompt updates only. No application code, staging, commit, push, service provisioning or deployment is authorized by the handoff itself. Inspect actual Git state rather than assuming Amber has committed.
+
+## Wayfinder selection and feature-first sequencing - December 3, 2026
+
+- Amber selected Wayfinder as the visual direction and wants to retain the desktop navigation rail, compact result cards, and easy-to-scan costs.
+- Amber deferred visual implementation and detailed design decisions. Continue functional milestones with accessible provisional styling. Resume design work when Amber requests it.

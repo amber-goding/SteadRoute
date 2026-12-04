@@ -16,6 +16,9 @@
       <a class="wordmark" href="/">SteadRoute</a>
       <nav class="site-nav" aria-label="Main">
         <a class="site-nav__link" href="/"<% if (locals.currentSection === "search") { %> aria-current="page"<% } %>>Find housing</a>
+        <% if (locals.participantAccess) { %>
+          <a class="site-nav__link" href="/participant"<% if (locals.currentSection === "participant") { %> aria-current="page"<% } %>>Participant access</a>
+        <% } %>
       </nav>
       <p class="build-label">Development build</p>
     </div>

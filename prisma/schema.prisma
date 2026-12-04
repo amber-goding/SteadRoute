@@ -407,14 +407,13 @@ model Facility {
   participants            ParticipantProfile[]
   accessAssignments       AccessAssignment[]
   participantCapabilities ParticipantCapability[]
+  participantSessions     ParticipantSession[]
 
   @@unique([agencyId, code])
   @@map("facilities")
 }
 
-/// PRD table 1. Credentials, sessions, activation/reset tokens and
-/// authenticator data are deliberately absent: milestone 3 adds them in
-/// separate protected tables, so accounts seeded here cannot sign in.
+/// PRD table 1. Sign-in data lives in separate protected tables.
 ///
 /// CHECK: participants have an issuing agency and DOC number; professionals
 ///        have neither. DOC number and agency are both present or both null.
@@ -438,6 +437,7 @@ model Account {
   issuingAgency Agency? @relation(fields: [issuingAgencyId], references: [id], onDelete: Restrict)
 
   participantProfile     ParticipantProfile?           @relation("ParticipantAccount")
+  participantCredential  ParticipantCredential?
   primaryCoiiiFor        ParticipantProfile[]          @relation("PrimaryCoiii")
   profileUpdates         ParticipantProfile[]          @relation("ProfileLastUpdatedBy")
   accessAssignments      AccessAssignment[]            @relation("AssignmentAccount")
@@ -458,6 +458,47 @@ model Account {
   /// Target for the category-bound foreign keys below.
   @@unique([id, category])
   @@map("accounts")
+}
+
+/// A password credential belongs to a participant account. The migration
+/// constrains the category and the format of the versioned scrypt hash.
+model ParticipantCredential {
+  accountId       String          @id @map("account_id") @db.Uuid
+  accountCategory AccountCategory @default(PARTICIPANT) @map("account_category")
+  passwordHash    String          @map("password_hash") @db.VarChar(107)
+
+  account  Account              @relation(fields: [accountId, accountCategory], references: [id, category], onDelete: Cascade, onUpdate: Restrict)
+  sessions ParticipantSession[]
+
+  @@unique([accountId, accountCategory])
+  @@map("participant_credentials")
+}
+
+/// The browser gets an opaque token. Only its digest is stored here.
+model ParticipantSession {
+  tokenHash      String   @id @map("token_hash") @db.Char(64)
+  accountId      String   @map("account_id") @db.Uuid
+  facilityId     String   @map("facility_id") @db.Uuid
+  createdAt      DateTime @map("created_at") @db.Timestamptz(3)
+  lastActivityAt DateTime @map("last_activity_at") @db.Timestamptz(3)
+
+  credential ParticipantCredential @relation(fields: [accountId], references: [accountId], onDelete: Cascade)
+  facility   Facility              @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+
+  @@index([accountId])
+  @@index([createdAt])
+  @@index([lastActivityAt])
+  @@map("participant_sessions")
+}
+
+model ParticipantSignInAttempt {
+  key         String   @db.Char(64)
+  windowStart DateTime @map("window_start") @db.Timestamptz(3)
+  attempts    Int
+
+  @@id([key, windowStart])
+  @@index([windowStart])
+  @@map("participant_sign_in_attempts")
 }
 
 /// PRD table 4. Every role-based action is controlled by an assignment with

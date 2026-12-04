@@ -1,0 +1,16 @@
+<%- include("../partials/top") %>
+<section class="measure">
+  <h1>Participant access</h1>
+  <% if (message) { %><p role="status"><%= message %></p><% } %>
+  <% if (isDemo) { %>
+    <p>These are fictional facilities for testing. Use a demo account.</p>
+    <ul>
+      <% for (const facility of facilities) { %>
+        <li><a href="/participant/sign-in/<%= facility.id %>"><%= facility.name %> sign-in</a></li>
+      <% } %>
+    </ul>
+  <% } else { %>
+    <p>Use the sign-in link provided by your facility. Ask facility staff if you need help signing in.</p>
+  <% } %>
+</section>
+<%- include("../partials/bottom") %>

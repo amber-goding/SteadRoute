@@ -30,7 +30,7 @@ describe("pages and assets", () => {
     assert.match(html, /<form class="search-form search-form--home" action="\/search" method="post"/);
     // Truthful status: fictional catalog, nothing confirmed, no sign-in.
     assert.match(html, /Fictional demonstration catalog\./);
-    assert.match(html, /Nothing here has been confirmed by a housing provider or a corrections agency, and sign-in is not available yet\./);
+    assert.match(html, /Nothing here has been confirmed by a housing provider or a corrections agency\./);
     assert.doesNotMatch(html, /<script/i, "the homepage needs no script");
   });
 

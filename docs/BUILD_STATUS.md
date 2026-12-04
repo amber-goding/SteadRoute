@@ -4,7 +4,17 @@ Updated December 3, 2026.
 
 ## Current handoff
 
-Milestone 2, slice 9 (compare two or three programs) is implemented on `codex/program-comparison`, based on financial assistance commit `b007b85`. Codex is the active implementation writer. Changes are unstaged for Amber's review. Amber runs Git checkpoints.
+Milestone 3 participant sign-in and sessions are implemented and unstaged on `codex/participant-access`, based on the comparison checkpoint `3459bff`. Amber selected Wayfinder and deferred design implementation. Codex continues as the implementation writer, and Amber runs Git checkpoints.
+
+## Participant sign-in and sessions
+
+- Facility links set the issuing agency. The server checks the current facility, participant account activation and status on sign-in, and checks current eligibility on workspace requests. The two fictional agencies share DOC number `0007A` and have different, optional local passphrases.
+- Participant sessions expire after 5 idle minutes or 2 elapsed hours. Chrome shows the one-minute warning with JavaScript. The Continue action renews only idle time. Sign-out revokes the server session, and replaying its cookie fails. The participant pages are uncached and sign-in and session actions carry form-specific request tokens.
+- Database mode stores password hashes, session digests and attempt counters using the additive participant-access migration. Demo mode keeps that state in memory and loses sessions on restart. The standard seed still grants no sign-in access. Guessing is limited per agency and DOC number and per network address in 15-minute windows. Revisit the network limit with trusted proxy settings before hosting.
+
+**Verification.** Ran `npm run prisma:generate`, checked the migration against Prisma's generated SQL, and ran `npm run check` (84 syntax checks, valid schema, 591/591 tests). Ran `npm run test:browser` (104/104), including keyboard sign-in and sign-out at 320 and 1280 px with JavaScript on and off, back navigation after sign-out, and the warning and timeout at 390 px with JavaScript. The targeted Prisma test passed on fresh disposable PGlite after applying all nine migrations. It verified agency and facility scope, stored session digests, attempt limits, idle and absolute deadlines, suspension, facility changes and sign-out. Its fixture transaction rolled back. No real PostgreSQL or Neon run.
+
+**Try it.** See [the fictional access walkthrough](../README.md#try-fictional-participant-access). Keep demo passphrases in local `.env`. Without JavaScript the server still enforces expiry and accepts form actions, while the timed on-page warning needs JavaScript.
 
 ## Program comparison
 
@@ -20,7 +30,7 @@ Milestone 2, slice 9 (compare two or three programs) is implemented on `codex/pr
 
 Committed as `b007b85`. Codex independently verified `npm run check` (571/571), `npm run test:browser` (95/95), and 35/35 targeted Prisma tests on fresh PGlite, with two seed runs and verification.
 
-Existing milestone 0 previews are preserved for the later visual selection. Open [the local review page](design-concepts/index.html).
+The three existing concepts remain available on [the local review page](design-concepts/index.html). The Wayfinder decision is recorded in `docs/DECISIONS.md`.
 
 ## A walkthrough to try (one browser walkthrough)
 
@@ -110,9 +120,9 @@ Database checks on a freshly started stand-in, stopped afterwards (PGlite 0.4.3 
 
 ## Next task
 
-1. Amber reviews program comparison on `codex/program-comparison`. Suggested commit message: `Add program comparison`.
-2. Review the three existing visual concepts with Amber and record her selection before extending the visual system. Saves depend on sign-in (milestone 3).
-3. Real database evidence: configure an authorized development database and a disposable test database, then run `db:migrate`, `db:seed` twice, `db:verify`, `npm run test:db` (57 tests) and the app with `CATALOG_SOURCE=database`.
+1. Review and checkpoint participant access on `codex/participant-access`.
+2. Build staff-assisted participant activation and password reset, scoped authorization, and personal saves in subsequent bounded slices. Password selection, including common or compromised password checks, belongs to activation and reset.
+3. Verify the migration and database-backed flows on an authorized PostgreSQL test database when available.
 
 Not authorized by this slice: staging, commits, pushes, deployment, service provisioning, paid calls, approving npm install scripts, and contact with real providers.
 
