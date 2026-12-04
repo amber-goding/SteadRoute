@@ -244,6 +244,35 @@ enum FamilySupportState {
   CONDITIONAL
 }
 
+/// Employment topics (PRD section 10, employment). Entry and work shifts are
+/// what a program permits; the last two are services. When work may start is
+/// not here: it is the WORK_START waiting period.
+///
+/// ENTRY_WITHOUT_JOB is stated as what the program accepts, so every topic reads
+/// the same way (AVAILABLE meets a need, NOT_AVAILABLE confirms it cannot):
+/// AVAILABLE means a resident may enter without a job (a job is not required
+/// before entry); NOT_AVAILABLE means a job is required before entry.
+enum EmploymentTopic {
+  ENTRY_WITHOUT_JOB
+  SHIFT_EVENING
+  SHIFT_OVERNIGHT
+  SHIFT_WEEKEND
+  SHIFT_VARIABLE
+  EMPLOYMENT_ASSISTANCE
+  JOB_TRAINING
+}
+
+/// State of an employment fact. AVAILABLE and NOT_AVAILABLE are confirmed;
+/// NOT_AVAILABLE always excludes a program from a request that needs it.
+/// CONDITIONAL depends on stated conditions or exceptions; UNKNOWN is not
+/// confirmed (a missing row means the same).
+enum EmploymentFactState {
+  UNKNOWN
+  AVAILABLE
+  NOT_AVAILABLE
+  CONDITIONAL
+}
+
 // ---------------------------------------------------------------------------
 // People and scoped access
 // ---------------------------------------------------------------------------
@@ -379,7 +408,7 @@ model AccessAssignment {
   grantedById           String?          @map("granted_by_id") @db.Uuid
   grantedAt             DateTime?        @map("granted_at") @db.Timestamptz(3)
   grantSource           GrantSource?     @map("grant_source")
-  suspendedById        String?          @map("suspended_by_id") @db.Uuid
+  suspendedById         String?          @map("suspended_by_id") @db.Uuid
   suspendedAt           DateTime?        @map("suspended_at") @db.Timestamptz(3)
   suspensionReason      String?          @map("suspension_reason") @db.VarChar(500)
   revokedById           String?          @map("revoked_by_id") @db.Uuid
@@ -639,14 +668,15 @@ model ListingVersion {
   createdAt               DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt               DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  programLocation ProgramLocation  @relation(fields: [programLocationId], references: [id], onDelete: Restrict)
-  createdBy       Account?         @relation("ListingCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  reviewedBy      Account?         @relation("ListingReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
-  publishedBy     Account?         @relation("ListingPublishedBy", fields: [publishedById], references: [id], onDelete: Restrict)
+  programLocation ProgramLocation         @relation(fields: [programLocationId], references: [id], onDelete: Restrict)
+  createdBy       Account?                @relation("ListingCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  reviewedBy      Account?                @relation("ListingReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
+  publishedBy     Account?                @relation("ListingPublishedBy", fields: [publishedById], references: [id], onDelete: Restrict)
   sourceEvidence  SourceEvidence[]
   facts           ListingFact[]
   waitPeriods     ListingWaitPeriod[]
   familyFacts     ListingFamilyFact[]
+  employmentFacts ListingEmploymentFact[]
 
   @@unique([programLocationId, versionNumber])
   @@unique([programLocationId], map: "listing_versions_one_published_per_program_location", where: raw("status = 'PUBLISHED'"))
@@ -774,4 +804,30 @@ model ListingFamilyFact {
 
   @@unique([listingVersionId, topic])
   @@map("listing_family_facts")
+}
+
+/// Typed employment facts (milestone 2, employment filters): one row per
+/// listing version and topic, the queryable values behind the employment
+/// filters. Rows belong to the version, so a superseded version's facts never
+/// apply, and a missing row means unknown. Matching uses state only, never the
+/// profile's display statements or the note; a note shows a condition or an
+/// exception (for example, overnight shifts need staff approval) beside the
+/// fact. When work may start is the separate WORK_START waiting period.
+///
+/// CHECK: UNKNOWN stores no note; CONDITIONAL needs a note explaining the
+///        condition; other notes are optional. A note always has a visible
+///        character, by the same rule as listing_facts.
+model ListingEmploymentFact {
+  id               String              @id @default(uuid(7)) @db.Uuid
+  listingVersionId String              @map("listing_version_id") @db.Uuid
+  topic            EmploymentTopic
+  state            EmploymentFactState @default(UNKNOWN)
+  note             String?             @db.VarChar(300)
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  listingVersion ListingVersion @relation(fields: [listingVersionId], references: [id], onDelete: Restrict)
+
+  @@unique([listingVersionId, topic])
+  @@map("listing_employment_facts")
 }

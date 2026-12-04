@@ -44,6 +44,9 @@ const fact = (vals, factId = id("fa1")) =>
 // A typed family fact row on its own draft listing version.
 const family = (vals, factId = id("ca1")) =>
   `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_family_facts (id, listing_version_id, topic, state, max_count, min_age_years, max_age_years, note, updated_at) VALUES ('${factId}', '${factVersion}', ${vals}, now())`;
+// A typed employment fact row (topic, state, note) on its own draft listing version.
+const employment = (vals, factId = id("cb1")) =>
+  `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_employment_facts (id, listing_version_id, topic, state, note, updated_at) VALUES ('${factId}', '${factVersion}', ${vals}, now())`;
 const wait = (vals, waitId = id("da1")) =>
   `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_wait_periods (id, listing_version_id, activity, state, days, note, updated_at) VALUES ('${waitId}', '${factVersion}', ${vals}, now())`;
 const profile = `INSERT INTO participant_profiles (id, account_id, current_facility_id, updated_at) VALUES ('${id("d1")}', '${P1}', '${F1}', now())`;
@@ -202,6 +205,20 @@ const GROUPS = {
     ["the same topic twice for one version", `${family("'CHILDREN','NOT_AVAILABLE',NULL,NULL,NULL,NULL")}; ${family("'CHILDREN','UNKNOWN',NULL,NULL,NULL,NULL", id("ca2"))}`, "listing_family_facts_listing_version_id_topic_key"],
     ["a family fact for a missing listing version", `INSERT INTO listing_family_facts (id, listing_version_id, topic, state, updated_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'CHILDCARE', 'UNKNOWN', now())`, "listing_family_facts_listing_version_id_fkey"],
   ],
+  "typed employment facts": [
+    ["conditional overnight shifts without a note", employment("'SHIFT_OVERNIGHT','CONDITIONAL',NULL"), "listing_employment_facts_note_check"],
+    ["conditional shifts with only a tab and a newline as the note", employment(String.raw`'SHIFT_EVENING','CONDITIONAL',E'\t\n'`), "listing_employment_facts_note_check"],
+    ["conditional shifts with only a no-break, em and ideographic space as the note", employment(String.raw`'SHIFT_WEEKEND','CONDITIONAL',E'\u00a0\u2003\u3000'`), "listing_employment_facts_note_check"],
+    ["unknown entry rule with a note", employment("'ENTRY_WITHOUT_JOB','UNKNOWN','Source is silent'"), "listing_employment_facts_note_check"],
+    ["available assistance with an empty note", employment("'EMPLOYMENT_ASSISTANCE','AVAILABLE',''"), "listing_employment_facts_note_check"],
+    ["not available training with a blank note", employment("'JOB_TRAINING','NOT_AVAILABLE','   '"), "listing_employment_facts_note_check"],
+    ["conditional overnight shifts with a condition", employment("'SHIFT_OVERNIGHT','CONDITIONAL','Overnight shifts require staff approval.'"), null],
+    ["available weekend shifts with an exception, and no job required, without notes", `${employment("'SHIFT_WEEKEND','AVAILABLE','Weekend shifts end by 10 p.m.'")}; ${employment("'ENTRY_WITHOUT_JOB','AVAILABLE',NULL", id("cb2"))}`, null],
+    ["a job required before entry, and unknown variable shifts", `${employment("'ENTRY_WITHOUT_JOB','NOT_AVAILABLE','A job offer is needed first.'")}; ${employment("'SHIFT_VARIABLE','UNKNOWN',NULL", id("cb2"))}`, null],
+    ["every topic once for one version", ["ENTRY_WITHOUT_JOB", "SHIFT_EVENING", "SHIFT_OVERNIGHT", "SHIFT_WEEKEND", "SHIFT_VARIABLE", "EMPLOYMENT_ASSISTANCE", "JOB_TRAINING"].map((topic, i) => employment(`'${topic}','AVAILABLE',NULL`, id(`cc${i}`))).join("; "), null],
+    ["the same topic twice for one version", `${employment("'JOB_TRAINING','NOT_AVAILABLE',NULL")}; ${employment("'JOB_TRAINING','UNKNOWN',NULL", id("cb2"))}`, "listing_employment_facts_listing_version_id_topic_key"],
+    ["an employment fact for a missing listing version", `INSERT INTO listing_employment_facts (id, listing_version_id, topic, state, updated_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'JOB_TRAINING', 'UNKNOWN', now())`, "listing_employment_facts_listing_version_id_fkey"],
+  ],
 };
 
 describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
@@ -237,7 +254,7 @@ describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
     const tables = (await db.query("select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")).rows[0].n;
     const checks = (await db.query("select count(*)::int as n from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace")).rows[0].n;
     t.diagnostic(`engine: PGlite 0.4.3 (${version}, WebAssembly, in-process); ${tables} tables; ${checks} CHECK constraints`);
-    assert.equal(tables, 17);
+    assert.equal(tables, 18);
     assert.ok(checks >= 30);
   });
 

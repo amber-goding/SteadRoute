@@ -4,6 +4,7 @@ import { reviewDate, confirmationDate } from "./freshness.js";
 import { SORT_LABELS, AUTOMATIC_SORT_LABELS } from "./search.js";
 import { EVIDENCE_FIELDS, FACT_TOPICS } from "./profile.js";
 import { WAIT_ACTIVITIES, appliedWaitActivities } from "./waits.js";
+import { EMPLOYMENT_NOUNS, SHIFT_DEFS, SUPPORT_DEFS, ENTRY_DEF, SHIFT_TOPICS, hasEmploymentRequest } from "./employment.js";
 import { CHILD_BANDS, SUPPORT_TOPICS, FAMILY_NOUNS, childCount, hasHousehold, hasFamilyRequest, requestedSupports } from "./family.js";
 
 const DATE_FORMAT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/Phoenix" });
@@ -187,6 +188,29 @@ export function familyFactValue(topic, fact) {
   return { text: INTAKE.UNKNOWN, detail: null };
 }
 
+// A typed employment fact for cards and profiles: { text, detail }. Built from
+// the state and reviewed note only. The note shows a condition or an
+// exception ("Overnight shifts require staff approval") beside the fact.
+// Entry reads as what a person needs to know: whether a job is required.
+export function employmentFactValue(topic, fact) {
+  const detail = fact?.note ?? null;
+  if (fact?.state === "AVAILABLE") {
+    if (topic === "ENTRY_WITHOUT_JOB") return { text: "Not required: you can enter without a job", detail };
+    return { text: SHIFT_TOPICS.includes(topic) ? "Allowed" : "Available", detail };
+  }
+  if (fact?.state === "NOT_AVAILABLE") {
+    if (topic === "ENTRY_WITHOUT_JOB") return { text: "Required before entry", detail };
+    return { text: SHIFT_TOPICS.includes(topic) ? "Not allowed" : "Not available", detail };
+  }
+  if (fact?.state === "CONDITIONAL") return { text: "Depends on conditions", detail };
+  return { text: INTAKE.UNKNOWN, detail: null };
+}
+
+// "overnight shifts and job training" for an unconfirmed-employment flag.
+export function employmentNouns(topics) {
+  return listAnd(topics.map((topic) => EMPLOYMENT_NOUNS[topic]));
+}
+
 // The household part of the applied summary, from counts and age bands only.
 export function householdCriterion(family) {
   if (!hasHousehold(family)) return null;
@@ -227,6 +251,13 @@ export function appliedCriteria(criteria) {
   const supports = requestedSupports(criteria.family);
   if (supports.length > 0) items.push(`Family support: ${listAnd(supports.map((topic) => FAMILY_NOUNS[topic]))}`);
   if (hasFamilyRequest(criteria.family) && criteria.includeUnknownFamily) items.push("Unconfirmed family details included");
+  const employment = criteria.employment;
+  if (employment?.[ENTRY_DEF.topic]) items.push("Employment: entry without a job");
+  const shifts = SHIFT_DEFS.filter((def) => employment?.[def.topic]);
+  if (shifts.length > 0) items.push(`Shifts needed: ${listAnd(shifts.map((def) => def.summary))}`);
+  const services = SUPPORT_DEFS.filter((def) => employment?.[def.topic]);
+  if (services.length > 0) items.push(`Employment support: ${listAnd(services.map((def) => def.summary))}`);
+  if (hasEmploymentRequest(employment) && criteria.includeUnknownEmployment) items.push("Unconfirmed employment details included");
   return items;
 }
 

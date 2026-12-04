@@ -98,3 +98,48 @@
             <p class="field__hint" id="familyUnknown-hint">Used with a household or support choice. Includes details that are unknown or depend on conditions, marked so they are not mistaken for confirmed matches. A program that confirms it cannot meet your request is never shown.</p>
           </div>
         </details>
+<%
+  // Employment: three independent groups of yes/no needs, all of which must
+  // match. Entry and shifts are separate from the Work waiting period above.
+  // Open whenever something is chosen.
+  const employmentChoices = [entryChoice, ...shiftChoices, ...employmentSupportChoices];
+  const employmentOpen = values.employmentUnknown || employmentChoices.some(({ field }) => values[field]);
+  const employmentBox = ({ field, choice }) => ({ field, choice, checked: Boolean(values[field]) });
+%>
+        <details class="filter-details" data-employment-filters<% if (employmentOpen) { %> open<% } %>>
+          <summary class="filter-details__summary">Employment</summary>
+          <p class="field__hint" id="employment-hint">Choose what you need. A program matches only when its reviewed listing has confirmed information for every choice. When work may begin after arrival is the separate Work wait above. These choices stay in this search and are never sent to a program.</p>
+          <fieldset class="filter-group">
+            <legend class="filter-group__legend">Entry</legend>
+<% { const box = employmentBox(entryChoice); %>
+            <div class="field field--check">
+              <input class="checkbox" type="checkbox" id="<%= box.field %>" name="<%= box.field %>" value="1"<% if (box.checked) { %> checked<% } %> aria-describedby="entry-hint">
+              <label class="checkbox-label" for="<%= box.field %>"><%= box.choice %></label>
+              <p class="field__hint" id="entry-hint">Leaves out programs that require a job before entry.</p>
+            </div>
+<% } %>
+          </fieldset>
+          <fieldset class="filter-group">
+            <legend class="filter-group__legend">Shifts you need to be allowed to work</legend>
+<% for (const def of shiftChoices) { const box = employmentBox(def); %>
+            <div class="field field--check">
+              <input class="checkbox" type="checkbox" id="<%= box.field %>" name="<%= box.field %>" value="1"<% if (box.checked) { %> checked<% } %>>
+              <label class="checkbox-label" for="<%= box.field %>"><%= box.choice %></label>
+            </div>
+<% } %>
+          </fieldset>
+          <fieldset class="filter-group">
+            <legend class="filter-group__legend">Employment support you want</legend>
+<% for (const def of employmentSupportChoices) { const box = employmentBox(def); %>
+            <div class="field field--check">
+              <input class="checkbox" type="checkbox" id="<%= box.field %>" name="<%= box.field %>" value="1"<% if (box.checked) { %> checked<% } %>>
+              <label class="checkbox-label" for="<%= box.field %>"><%= box.choice %></label>
+            </div>
+<% } %>
+          </fieldset>
+          <div class="field field--check">
+            <input class="checkbox" type="checkbox" id="employmentUnknown" name="employmentUnknown" value="1"<% if (values.employmentUnknown) { %> checked<% } %> aria-describedby="employmentUnknown-hint">
+            <label class="checkbox-label" for="employmentUnknown">Also show programs whose employment details are not confirmed</label>
+            <p class="field__hint" id="employmentUnknown-hint">Used with an employment choice. Includes details that are unknown or depend on conditions, marked so they are not mistaken for confirmed matches. A program that confirms it cannot meet your choice is never shown.</p>
+          </div>
+        </details>

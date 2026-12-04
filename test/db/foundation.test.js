@@ -629,6 +629,110 @@ describe("database integrity", () => {
     });
   });
 
+  describe("typed employment facts", () => {
+    const NOW = DEMO_AS_OF;
+    const pls = seedData.ids.programLocations;
+    const fixtureVersionIds = new Set(seedData.listingVersions.map((v) => v.id));
+    const versionOf = (id) => seedData.listingVersions.find((v) => v.programLocationId === id && v.status === "PUBLISHED").id;
+    const noEmployment = { ENTRY_WITHOUT_JOB: false, SHIFT_EVENING: false, SHIFT_OVERNIGHT: false, SHIFT_WEEKEND: false, SHIFT_VARIABLE: false, EMPLOYMENT_ASSISTANCE: false, JOB_TRAINING: false };
+    const noFamily = { alone: false, under5: 0, age5to12: 0, age13to17: 0, partner: false, otherMembers: 0, CHILDCARE: false, PARENTING_SUPPORT: false, REUNIFICATION_SUPPORT: false };
+    const base = { place: null, placeInput: null, radiusMiles: null, maxWeeklyCents: null, includeUnknownCost: false, maxWaitDays: { WORK_START: null, PERSONAL_OUTINGS: null, VISITORS: null, PHONE_USE: null }, includeUnknownWaits: false, acceptingOnly: false, family: noFamily, includeUnknownFamily: false, employment: noEmployment, includeUnknownEmployment: false, sortChoice: null };
+    const withEmployment = (employment, extra = {}) => ({ ...base, employment: { ...noEmployment, ...employment }, ...extra });
+    const results = (listings, criteria) => searchListings(listings, criteria, { now: NOW }).results.map((r) => [r.listing.programName, r.unconfirmedEmployment, r.unconfirmedWaits]);
+    const fixtures = async (tx) => (await createDatabaseCatalog(async () => tx).listPublished({ now: NOW })).filter((l) => fixtureVersionIds.has(l.listingVersionId));
+
+    it("loads the same employment facts and gives the same filter results as the demo catalog", async () => {
+      const demo = await createDemoCatalog().listPublished();
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const fromDatabase = await fixtures(tx);
+        const employment = (listings) => Object.fromEntries(listings.map((l) => [l.programName, l.employment]));
+        assert.deepEqual(employment(fromDatabase), employment(demo));
+        for (const [label, criteria] of [
+          ["overnight shifts", withEmployment({ SHIFT_OVERNIGHT: true })],
+          ["overnight shifts, unconfirmed included", withEmployment({ SHIFT_OVERNIGHT: true }, { includeUnknownEmployment: true })],
+          ["immediate work and overnight shifts, unconfirmed included", withEmployment({ SHIFT_OVERNIGHT: true }, { includeUnknownEmployment: true, maxWaitDays: { ...base.maxWaitDays, WORK_START: 0 } })],
+          ["employment assistance", withEmployment({ EMPLOYMENT_ASSISTANCE: true })],
+          ["assistance and training, unconfirmed included", withEmployment({ EMPLOYMENT_ASSISTANCE: true, JOB_TRAINING: true }, { includeUnknownEmployment: true })],
+        ]) {
+          assert.deepEqual(results(fromDatabase, criteria), results(demo, criteria), label);
+        }
+        const desert = fromDatabase.find((l) => l.programName === "Desert Crossing Living");
+        assert.deepEqual(desert.employment.SHIFT_OVERNIGHT, { state: "CONDITIONAL", note: "Overnight shifts require staff approval." });
+        assert.deepEqual(results(fromDatabase, withEmployment({ SHIFT_OVERNIGHT: true }, { includeUnknownEmployment: true, maxWaitDays: { ...base.maxWaitDays, WORK_START: 0 } })).find(([name]) => name === "Desert Crossing Living"), ["Desert Crossing Living", ["SHIFT_OVERNIGHT"], []], "immediate work confirmed, approval-only overnight work unconfirmed");
+      });
+    });
+
+    it("stores and matches confirmed facts and refusals written through Prisma (fictional test rows)", async () => {
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const riverbend = versionOf(pls.riverbend);
+        const canyon = versionOf(pls.canyon);
+        await tx.listingEmploymentFact.createMany({
+          data: [
+            { listingVersionId: riverbend, topic: "ENTRY_WITHOUT_JOB", state: "AVAILABLE" },
+            { listingVersionId: riverbend, topic: "SHIFT_EVENING", state: "AVAILABLE" },
+            { listingVersionId: riverbend, topic: "SHIFT_WEEKEND", state: "AVAILABLE", note: "Weekend shifts end by 10 p.m." },
+            { listingVersionId: riverbend, topic: "SHIFT_OVERNIGHT", state: "NOT_AVAILABLE" },
+            { listingVersionId: riverbend, topic: "JOB_TRAINING", state: "NOT_AVAILABLE" },
+            { listingVersionId: canyon, topic: "ENTRY_WITHOUT_JOB", state: "NOT_AVAILABLE", note: "A job offer is needed before the move-in date." },
+            { listingVersionId: canyon, topic: "JOB_TRAINING", state: "AVAILABLE", note: "Forklift certificate course." },
+          ],
+        });
+        const listings = await fixtures(tx);
+        assert.deepEqual(listings.find((l) => l.programLocationId === pls.riverbend).employment.SHIFT_WEEKEND, { state: "AVAILABLE", note: "Weekend shifts end by 10 p.m." });
+        const names = (criteria) => results(listings, criteria).map(([name]) => name);
+        // Entry requirements are independent of Work start timing.
+        const immediate = { ...base.maxWaitDays, WORK_START: 0 };
+        assert.deepEqual(names(withEmployment({}, { maxWaitDays: immediate })), ["Canyon Path Residence", "Desert Crossing Living"]);
+        assert.deepEqual(names(withEmployment({ ENTRY_WITHOUT_JOB: true })), ["Riverbend Transition House"]);
+        assert.deepEqual(names(withEmployment({ ENTRY_WITHOUT_JOB: true }, { maxWaitDays: immediate })), [], "no program confirms both");
+        assert.deepEqual(names(withEmployment({ ENTRY_WITHOUT_JOB: true }, { maxWaitDays: immediate, includeUnknownEmployment: true })), ["Desert Crossing Living"], "Canyon Path's required job is never included");
+        // Several required shifts; a refusal excludes even with unconfirmed included.
+        assert.deepEqual(names(withEmployment({ SHIFT_EVENING: true, SHIFT_WEEKEND: true })), ["Riverbend Transition House"]);
+        assert.deepEqual(names(withEmployment({ SHIFT_EVENING: true, SHIFT_OVERNIGHT: true }, { includeUnknownEmployment: true })), ["Canyon Path Residence", "Desert Crossing Living", "Mesa Grove House"]);
+        // Assistance and training are separate.
+        assert.deepEqual(names(withEmployment({ JOB_TRAINING: true })), ["Canyon Path Residence"]);
+        assert.deepEqual(names(withEmployment({ EMPLOYMENT_ASSISTANCE: true })), ["Riverbend Transition House", "Mesa Grove House"].sort());
+        assert.deepEqual(names(withEmployment({ EMPLOYMENT_ASSISTANCE: true, JOB_TRAINING: true })), []);
+        assert.deepEqual(results(listings, withEmployment({ EMPLOYMENT_ASSISTANCE: true, JOB_TRAINING: true }, { includeUnknownEmployment: true })).find(([name]) => name === "Canyon Path Residence"), ["Canyon Path Residence", ["EMPLOYMENT_ASSISTANCE"], []]);
+      });
+    });
+
+    it("uses only the displayed version's employment facts", async () => {
+      await inRollback(async (tx) => {
+        await applyFixtures(tx, seedData);
+        const superseded = seedData.listingVersions.find((v) => v.programLocationId === pls.canyon && v.status === "SUPERSEDED");
+        await tx.listingEmploymentFact.create({ data: { listingVersionId: superseded.id, topic: "JOB_TRAINING", state: "AVAILABLE" } });
+        const canyon = (await fixtures(tx)).find((l) => l.programLocationId === pls.canyon);
+        assert.equal(canyon.employment.JOB_TRAINING.state, "UNKNOWN");
+        const profile = await createDatabaseCatalog(async () => tx).getProfile(pls.canyon, { now: NOW });
+        assert.deepEqual(profile.listing.employment, canyon.employment, "the profile carries the same typed employment facts");
+      });
+    });
+
+    it("requires a visible explanation for conditional facts and none for unknown ones", async () => {
+      const version = versionOf(pls.canyon);
+      const rejected = [
+        { topic: "SHIFT_OVERNIGHT", state: "CONDITIONAL" },
+        { topic: "SHIFT_EVENING", state: "CONDITIONAL", note: "\t\n" },
+        { topic: "SHIFT_WEEKEND", state: "CONDITIONAL", note: "   " },
+        { topic: "ENTRY_WITHOUT_JOB", state: "UNKNOWN", note: "Source is silent" },
+        { topic: "JOB_TRAINING", state: "AVAILABLE", note: "" },
+      ];
+      for (const row of rejected) {
+        await expectRejectedFresh("listing_employment_facts_note_check", async (tx) => {
+          await applyFixtures(tx, seedData);
+          await tx.listingEmploymentFact.create({ data: { listingVersionId: version, ...row } });
+        });
+      }
+      await expectRejectedFresh("listing_employment_facts_listing_version_id_topic_key", async (tx) => {
+        await applyFixtures(tx, seedData);
+        await tx.listingEmploymentFact.create({ data: { listingVersionId: versionOf(pls.desert), topic: "SHIFT_OVERNIGHT", state: "UNKNOWN" } });
+      });
+    });
+  });
+
   describe("seed verification report", () => {
     it("never prints a non-fictional person, only counts", async () => {
       await inRollback(async (tx, f) => {

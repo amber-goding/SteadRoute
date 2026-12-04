@@ -23,6 +23,10 @@
 //   person explicitly includes them, and then they are marked;
 // - "accepting applications only" matches that intake status alone, and
 //   says nothing about vacancies;
+// - employment needs (entry without a job, work shifts, assistance, training)
+//   all have to match confirmed typed facts; a confirmed "no" always excludes,
+//   and unknown or conditional facts need explicit inclusion and are marked.
+//   When work may start is the separate Work waiting period;
 // - nothing is relaxed silently: broadening is offered as explicit choices.
 
 import { canonicalPlaceInput } from "./reference-points.js";
@@ -30,6 +34,7 @@ import { WAIT_ACTIVITIES, MAX_WAIT_DAYS, UNKNOWN_WAIT, parseWaitDays, waitOutcom
 import { distanceMiles, hasCoordinates } from "./geo.js";
 import { recurringCostSummary, upfrontCostSummary, budgetOutcome, comparableWeeklyCents } from "./costs.js";
 import { isFresh, reviewDate } from "./freshness.js";
+import { EMPLOYMENT_TOPIC_DEFS, noEmploymentRequest, hasEmploymentRequest, employmentOutcome } from "./employment.js";
 import { CHILD_BANDS, SUPPORT_CHOICES, FAMILY_NOUNS, MAX_HOUSEHOLD_COUNT, parseHouseholdCount, familyOutcome, hasFamilyRequest, hasHousehold, requestedSupports, noFamilyRequest } from "./family.js";
 
 export const RADIUS_OPTIONS = Object.freeze([5, 10, 25, 50]);
@@ -137,6 +142,8 @@ export function readSearchForm(query, placeIndex) {
     counts: Object.fromEntries([...CHILD_BANDS.map(({ field }) => field), "otherMembers"].map((field) => [field, text(query[field]).trim()])),
     supports: Object.fromEntries(SUPPORT_CHOICES.map(({ field }) => [field, isChecked(query[field])])),
     familyUnknown: isChecked(query.familyUnknown),
+    employment: Object.fromEntries(EMPLOYMENT_TOPIC_DEFS.map(({ topic, field }) => [topic, isChecked(query[field])])),
+    employmentUnknown: isChecked(query.employmentUnknown),
     sort: text(query.sort).trim(),
   };
   const errors = [];
@@ -221,10 +228,15 @@ export function readSearchForm(query, placeIndex) {
     ...raw.counts,
     ...raw.supports,
     familyUnknown: raw.familyUnknown,
+    ...Object.fromEntries(EMPLOYMENT_TOPIC_DEFS.map(({ topic, field }) => [field, raw.employment[topic]])),
+    employmentUnknown: raw.employmentUnknown,
     sort: errors.some((e) => e.field === "sort") ? "" : raw.sort,
   };
 
   if (errors.length > 0) return { values, criteria: null, errors };
+
+  // Employment needs are plain yes/no choices, so there is nothing to reject.
+  const employment = Object.freeze({ ...noEmploymentRequest(), ...raw.employment });
 
   const criteria = Object.freeze({
     place,
@@ -237,6 +249,8 @@ export function readSearchForm(query, placeIndex) {
     acceptingOnly: raw.accepting,
     family,
     includeUnknownFamily: hasFamilyRequest(family) && raw.familyUnknown,
+    employment,
+    includeUnknownEmployment: hasEmploymentRequest(employment) && raw.employmentUnknown,
     sortChoice,
   });
   // After a successful search the form shows the applied criteria.
@@ -258,6 +272,8 @@ export function formValuesFor(criteria) {
     otherMembers: criteria?.family?.otherMembers > 0 ? String(criteria.family.otherMembers) : "",
     ...Object.fromEntries(SUPPORT_CHOICES.map(({ topic, field }) => [field, criteria?.family?.[topic] === true])),
     familyUnknown: criteria?.includeUnknownFamily === true,
+    ...Object.fromEntries(EMPLOYMENT_TOPIC_DEFS.map(({ topic, field }) => [field, criteria?.employment?.[topic] === true])),
+    employmentUnknown: criteria?.includeUnknownEmployment === true,
     sort: criteria?.sortChoice ?? "",
   };
 }
@@ -286,6 +302,11 @@ export function formFields(criteria) {
     if (family.otherMembers > 0) fields.push(["otherMembers", String(family.otherMembers)]);
     for (const { topic, field } of SUPPORT_CHOICES) if (family[topic]) fields.push([field, "1"]);
     if (hasFamilyRequest(family) && criteria.includeUnknownFamily) fields.push(["familyUnknown", "1"]);
+  }
+  const employment = criteria.employment;
+  if (hasEmploymentRequest(employment)) {
+    for (const { topic, field } of EMPLOYMENT_TOPIC_DEFS) if (employment[topic]) fields.push([field, "1"]);
+    if (criteria.includeUnknownEmployment) fields.push(["employmentUnknown", "1"]);
   }
   if (criteria.sortChoice) fields.push(["sort", criteria.sortChoice]);
   return fields;
@@ -316,7 +337,7 @@ export function parseAppliedCriteria(value, placeIndex) {
       ...Object.fromEntries(WAIT_ACTIVITIES.map(({ field }) => [field, params.get(field) ?? ""])),
       waitUnknown: params.get("waitUnknown") ?? "",
       accepting: params.get("accepting") ?? "",
-      ...Object.fromEntries(["householdAlone", "partner", ...CHILD_BANDS.map(({ field }) => field), "otherMembers", ...SUPPORT_CHOICES.map(({ field }) => field), "familyUnknown"].map((field) => [field, params.get(field) ?? ""])),
+      ...Object.fromEntries(["householdAlone", "partner", ...CHILD_BANDS.map(({ field }) => field), "otherMembers", ...SUPPORT_CHOICES.map(({ field }) => field), "familyUnknown", ...EMPLOYMENT_TOPIC_DEFS.map(({ field }) => field), "employmentUnknown"].map((field) => [field, params.get(field) ?? ""])),
       sort: params.get("sort") ?? "",
     },
     placeIndex,
@@ -365,6 +386,16 @@ function evaluate(listing, criteria) {
     if (outcome.unconfirmed.length > 0 && !criteria.includeUnknownFamily) return null;
     unconfirmedFamily = outcome.unconfirmed;
   }
+  // Employment: every selected need must be a confirmed fact. As with family,
+  // a confirmed "no" excludes even when unconfirmed details are included.
+  // Entry requirements and shifts are separate from the Work waiting period.
+  let unconfirmedEmployment = [];
+  if (hasEmploymentRequest(criteria.employment)) {
+    const outcome = employmentOutcome(listing.employment, criteria.employment);
+    if (outcome.excluded) return null;
+    if (outcome.unconfirmed.length > 0 && !criteria.includeUnknownEmployment) return null;
+    unconfirmedEmployment = outcome.unconfirmed;
+  }
   return {
     listing,
     distanceMiles: miles,
@@ -374,6 +405,7 @@ function evaluate(listing, criteria) {
     costUnconfirmedIncluded: budget === "unknown",
     unconfirmedWaits: Object.freeze(unconfirmedWaits),
     unconfirmedFamily: Object.freeze(unconfirmedFamily),
+    unconfirmedEmployment: Object.freeze(unconfirmedEmployment),
   };
 }
 
@@ -422,6 +454,7 @@ export function searchListings(listings, criteria, { now } = {}) {
       unconfirmedCost: results.filter((r) => r.costUnconfirmedIncluded).length,
       unconfirmedWait: results.filter((r) => r.unconfirmedWaits.length > 0).length,
       unconfirmedFamily: results.filter((r) => r.unconfirmedFamily.length > 0).length,
+      unconfirmedEmployment: results.filter((r) => r.unconfirmedEmployment.length > 0).length,
       fictional: results.filter((r) => r.listing.isFictional).length,
     },
   };
@@ -470,6 +503,16 @@ export function broadeningOptions(listings, criteria, { now } = {}) {
     }
     for (const topic of requestedSupports(family)) {
       options.push({ kind: `any-support-${topic}`, label: `Remove the ${FAMILY_NOUNS[topic]} requirement`, criteria: withFamily({ ...family, [topic]: false }) });
+    }
+  }
+  const employment = criteria.employment;
+  if (hasEmploymentRequest(employment)) {
+    if (!criteria.includeUnknownEmployment) {
+      options.push({ kind: "unknown-employment", label: "Also show programs whose employment details are not confirmed", criteria: { ...criteria, includeUnknownEmployment: true } });
+    }
+    for (const { topic, remove } of EMPLOYMENT_TOPIC_DEFS.filter((def) => employment[def.topic])) {
+      const next = Object.freeze({ ...employment, [topic]: false });
+      options.push({ kind: `any-employment-${topic}`, label: remove, criteria: { ...criteria, employment: next, includeUnknownEmployment: hasEmploymentRequest(next) && criteria.includeUnknownEmployment === true } });
     }
   }
   if (criteria.place) {

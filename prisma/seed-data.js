@@ -34,6 +34,7 @@ const T = {
   fact: 15,
   wait: 16,
   familyFact: 17,
+  employmentFact: 18,
 };
 
 const REVIEWED = new Date("2026-11-19T17:00:00.000Z");
@@ -349,6 +350,32 @@ export const listingFamilyFacts = [
 
   familyFact("mesa", "PARTICIPANT_ALONE", "AVAILABLE"),
   familyFact("mesa", "CHILDREN", "UNKNOWN"),
+];
+
+// Typed employment facts behind the employment filters, one per version and
+// topic, consistent with the reviewed statements above. Only what a reviewed
+// statement supports is stated: Desert Crossing's overnight shifts need staff
+// approval (CONDITIONAL, so approval-only overnight work never counts as a
+// confirmed match, while its immediate work start stays in the Work wait), and
+// Riverbend and Mesa Grove's employment referrals are employment assistance.
+// Referrals are not job training, so no listing states training; Mesa Grove has
+// one explicit UNKNOWN training row to exercise that form. Nothing states
+// whether a job is required before entry or which shifts are allowed (beyond
+// Desert's overnight condition), so those stay unknown. Positive matches for
+// the other topics are covered by fictional test records.
+let employmentNumber = 0;
+const employmentFact = (version, topic, state, note = null) => {
+  employmentNumber += 1;
+  return { id: seedId(T.employmentFact, employmentNumber), listingVersionId: listingVersionIds[version], topic, state, note };
+};
+
+export const listingEmploymentFacts = [
+  employmentFact("riverbend", "EMPLOYMENT_ASSISTANCE", "AVAILABLE", "Employment referrals."),
+
+  employmentFact("desert", "SHIFT_OVERNIGHT", "CONDITIONAL", "Overnight shifts require staff approval."),
+
+  employmentFact("mesa", "EMPLOYMENT_ASSISTANCE", "AVAILABLE", "Employment referrals."),
+  employmentFact("mesa", "JOB_TRAINING", "UNKNOWN"),
 ];
 
 // Every grant is attributed and follows a plausible authority chain:

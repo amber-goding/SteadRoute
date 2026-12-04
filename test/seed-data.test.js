@@ -173,3 +173,35 @@ describe("seeded family facts", () => {
     }
   });
 });
+
+describe("seeded employment facts", () => {
+  // Typed employment facts drive filters, cards and profile rows; reviewed
+  // statements drive the profile wording. A stated fact must have a
+  // non-unknown reviewed statement behind it for the same version.
+  const statementFor = { ENTRY_WITHOUT_JOB: "EMPLOYMENT", SHIFT_EVENING: "EMPLOYMENT", SHIFT_OVERNIGHT: "EMPLOYMENT", SHIFT_WEEKEND: "EMPLOYMENT", SHIFT_VARIABLE: "EMPLOYMENT", EMPLOYMENT_ASSISTANCE: "SERVICES", JOB_TRAINING: "SERVICES" };
+  const versionIds = new Set(data.listingVersions.map((v) => v.id));
+
+  it("records at most one fact per version and topic, on existing versions", () => {
+    const keys = data.listingEmploymentFacts.map((f) => `${f.listingVersionId}:${f.topic}`);
+    assert.equal(new Set(keys).size, keys.length);
+    for (const f of data.listingEmploymentFacts) assert.ok(versionIds.has(f.listingVersionId), f.id);
+  });
+
+  it("backs every stated employment fact with the same version's reviewed wording", () => {
+    for (const f of data.listingEmploymentFacts.filter((x) => x.state !== "UNKNOWN")) {
+      const statement = data.listingFacts.find((s) => s.listingVersionId === f.listingVersionId && s.factKey === statementFor[f.topic]);
+      assert.ok(statement && statement.state !== "UNKNOWN", `${f.id} (${f.topic}) has a reviewed ${statementFor[f.topic]} statement`);
+    }
+    const referrals = data.listingFacts.filter((s) => s.factKey === "SERVICES" && /employment referrals/i.test(s.statement ?? "")).map((s) => s.listingVersionId).sort();
+    const assisted = data.listingEmploymentFacts.filter((f) => f.topic === "EMPLOYMENT_ASSISTANCE" && f.state === "AVAILABLE").map((f) => f.listingVersionId).sort();
+    assert.deepEqual(assisted, referrals, "employment assistance is stated exactly where the reviewed services mention employment referrals");
+    assert.ok(!data.listingEmploymentFacts.some((f) => f.topic === "JOB_TRAINING" && f.state !== "UNKNOWN"), "referrals are not job training");
+  });
+
+  it("follows the database rule for notes", () => {
+    for (const f of data.listingEmploymentFacts) {
+      if (f.state === "UNKNOWN") assert.equal(f.note, null, f.id);
+      if (f.state === "CONDITIONAL") assert.ok(typeof f.note === "string" && f.note.trim() !== "", f.id);
+    }
+  });
+});

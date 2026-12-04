@@ -90,6 +90,13 @@
 <% } %>
         </dl>
         <p class="profile-section__note measure">This is about who may live here overnight with you. Visits are covered above.</p>
+        <h3 class="profile-section__subheading" id="work-heading">Entry and work shifts</h3>
+        <dl class="profile-facts" aria-labelledby="work-heading" data-employment-group="work">
+<% for (const topic of employmentWorkTopics) { const value = fmt.employmentFactValue(topic, listing.employment[topic]); %>
+          <div class="profile-facts__row"><dt><%= employmentLabels[topic] %></dt><dd<% if (listing.employment[topic].state === "UNKNOWN") { %> class="profile-facts__unknown"<% } %>><%= value.text %><% if (value.detail) { %> <span class="profile-facts__detail"><%= value.detail %></span><% } %></dd></div>
+<% } %>
+        </dl>
+        <p class="profile-section__note measure">When work may begin after arrival is the Employment row above. Shifts and entry requirements are separate from it.</p>
       </section>
 
       <section class="profile-section" aria-labelledby="services">
@@ -103,6 +110,12 @@
         <dl class="profile-facts" aria-labelledby="family-support-heading" data-family-group="support">
 <% for (const topic of supportTopics) { const value = fmt.familyFactValue(topic, listing.family[topic]); %>
           <div class="profile-facts__row"><dt><%= familyLabels[topic] %></dt><dd<% if (listing.family[topic].state === "UNKNOWN") { %> class="profile-facts__unknown"<% } %>><%= value.text %><% if (value.detail) { %> <span class="profile-facts__detail"><%= value.detail %></span><% } %></dd></div>
+<% } %>
+        </dl>
+        <h3 class="profile-section__subheading" id="employment-support-heading">Employment support</h3>
+        <dl class="profile-facts" aria-labelledby="employment-support-heading" data-employment-group="support">
+<% for (const topic of employmentSupportTopics) { const value = fmt.employmentFactValue(topic, listing.employment[topic]); %>
+          <div class="profile-facts__row"><dt><%= employmentLabels[topic] %></dt><dd<% if (listing.employment[topic].state === "UNKNOWN") { %> class="profile-facts__unknown"<% } %>><%= value.text %><% if (value.detail) { %> <span class="profile-facts__detail"><%= value.detail %></span><% } %></dd></div>
 <% } %>
         </dl>
         <p class="profile-section__note measure">Accessibility details describe individual features only, not whether the whole program is accessible. Transportation details do not promise that a route suits your plans.</p>

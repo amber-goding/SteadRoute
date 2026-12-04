@@ -3,6 +3,7 @@
 // confidential addresses and coordinates are never loaded into it.
 import { waitsFrom } from "./waits.js";
 import { familyFrom } from "./family.js";
+import { employmentFrom } from "./employment.js";
 
 const toNumber = (value) => {
   if (value === null || value === undefined) return null;
@@ -12,9 +13,10 @@ const toNumber = (value) => {
 const toDate = (value) => (value ? new Date(value) : null);
 const orNull = (value) => (value === undefined ? null : value);
 
-// `waits` and `family` are this version's typed waiting-period and family
-// rows (any order); every activity or topic without a usable row is unknown.
-export function toListingRecord({ version, programLocationId, program, organization, location, waits = [], family = [] }) {
+// `waits`, `family` and `employment` are this version's typed waiting-period,
+// family and employment rows (any order); every activity or topic without a
+// usable row is unknown.
+export function toListingRecord({ version, programLocationId, program, organization, location, waits = [], family = [], employment = [] }) {
   return Object.freeze({
     listingVersionId: version.id,
     programLocationId,
@@ -46,6 +48,7 @@ export function toListingRecord({ version, programLocationId, program, organizat
     }),
     waits: waitsFrom(waits),
     family: familyFrom(family),
+    employment: employmentFrom(employment),
     lastValidConfirmationAt: toDate(version.lastValidConfirmationAt),
     reviewedAt: toDate(version.reviewedAt),
     publishedAt: toDate(version.publishedAt),

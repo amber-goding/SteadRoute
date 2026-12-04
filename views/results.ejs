@@ -42,7 +42,7 @@
           <button class="button button--secondary" type="submit" name="intent" value="cancel">Cancel changes</button>
 <% } %>
         </div>
-        <p class="field__hint search-form__later">Filters for eligibility, employment details, transportation, accessibility and financial assistance are planned for a later version.</p>
+        <p class="field__hint search-form__later">Filters for eligibility, transportation, accessibility and financial assistance are planned for a later version.</p>
       </form>
 
       <section class="results" aria-labelledby="results-heading">
@@ -90,6 +90,12 @@
 <% } %>
 <% if (appliedFamilyTopics.length > 0) { %>
         <p class="results__note">A household match needs confirmed support for everyone you listed, within the program's stated number and age limits. Visits are a separate rule. Your household details stay in this search and are not sent to any program.</p>
+<% } %>
+<% if (search.counts.unconfirmedEmployment > 0) { %>
+        <p class="results__note"><%= fmt.plural(search.counts.unconfirmedEmployment, "program has", "programs have") %> employment details that are not confirmed and <%= search.counts.unconfirmedEmployment === 1 ? "is" : "are" %> marked below.</p>
+<% } %>
+<% if (appliedEmploymentTopics.length > 0) { %>
+        <p class="results__note">An employment match needs confirmed information in the reviewed listing for every choice you made. When work may begin after arrival is the separate Work waiting period. Your employment choices stay in this search and are not sent to any program.</p>
 <% } %>
 <% if (appliedWaits.length > 0) { %>
         <p class="results__note">Waiting periods count from arrival. Only a confirmed number of days matches a limit; waits that depend on conditions or have no set end do not.</p>

@@ -19,6 +19,9 @@
 <% if (result.unconfirmedFamily.length > 0) { %>
               <p class="result-card__flag">Family details not confirmed for <%= fmt.familyNouns(result.unconfirmedFamily) %>. Shown because you chose to include unconfirmed family details. It is not a confirmed match for your household or support needs.</p>
 <% } %>
+<% if (result.unconfirmedEmployment.length > 0) { %>
+              <p class="result-card__flag">Employment details not confirmed for <%= fmt.employmentNouns(result.unconfirmedEmployment) %>. Shown because you chose to include unconfirmed employment details. It is not a confirmed match for your work needs.</p>
+<% } %>
 <% if (result.unconfirmedWaits.length > 0) { %>
               <p class="result-card__flag">Waiting period not confirmed for <%= fmt.waitNouns(result.unconfirmedWaits) %>. Shown because you chose to include unconfirmed waiting periods. It is not a confirmed match for your limit.</p>
 <% } %>
@@ -45,6 +48,13 @@
 <% for (const topic of appliedFamilyTopics) { const value = fmt.familyFactValue(topic, listing.family[topic]); %>
                 <div class="facts__item" data-family="<%= topic %>">
                   <dt><%= familyLabels[topic] %></dt>
+                  <dd><%= value.text %><% if (value.detail) { %> <span class="facts__detail"><%= value.detail %></span><% } %></dd>
+                </div>
+<% } %>
+<%# The employment facts for each requested topic, from typed facts only. %>
+<% for (const topic of appliedEmploymentTopics) { const value = fmt.employmentFactValue(topic, listing.employment[topic]); %>
+                <div class="facts__item" data-employment="<%= topic %>">
+                  <dt><%= employmentLabels[topic] %></dt>
                   <dd><%= value.text %><% if (value.detail) { %> <span class="facts__detail"><%= value.detail %></span><% } %></dd>
                 </div>
 <% } %>

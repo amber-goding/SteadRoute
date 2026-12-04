@@ -31,6 +31,7 @@ const TABLE_ROWS = {
   listingFact: data.listingFacts,
   listingWaitPeriod: data.listingWaitPeriods,
   listingFamilyFact: data.listingFamilyFacts,
+  listingEmploymentFact: data.listingEmploymentFacts,
   sourceEvidence: data.sourceEvidence,
 };
 

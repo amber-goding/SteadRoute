@@ -21,6 +21,8 @@ const VIEWPORTS = [
 ];
 const CRITERIA_IN_URL = /[?&](place|radius|applied|intent|sort|wait\w*|children\w*|partner|otherMembers|householdAlone|need\w+|familyUnknown)=|86442/i;
 const DESERT = ids.programLocations.desert;
+// The household disclosure; the employment disclosure has its own test.
+const HOUSEHOLD_DETAILS = "details.filter-details:not([data-employment-filters])";
 
 describe("browser: household and family filters", () => {
   let server;
@@ -123,11 +125,11 @@ describe("browser: household and family filters", () => {
           assert.deepEqual(await cardTitles(page), ["Canyon Path Residence"]);
 
           // Open the household disclosure by keyboard and add a child under 5.
-          assert.equal(await page.locator("details.filter-details").getAttribute("open"), null, "closed until used");
+          assert.equal(await page.locator(HOUSEHOLD_DETAILS).getAttribute("open"), null, "closed until used");
           const summary = await tabUntil(page, (s) => s.tag === "SUMMARY" && s.text === "Household and family support");
           assert.ok(summary.outline, "the disclosure summary shows a focus outline");
           await page.keyboard.press("Enter");
-          assert.equal(await page.locator("details.filter-details").getAttribute("open"), "");
+          assert.equal(await page.locator(HOUSEHOLD_DETAILS).getAttribute("open"), "");
           await typeInto(page, "childrenUnder5", "1");
           const pending = await page.locator("[data-pending-status]").textContent();
           if (javaScriptEnabled) assert.match(pending, /Changes waiting to be applied/);
@@ -135,7 +137,7 @@ describe("browser: household and family filters", () => {
           await applyFilters(page);
           assert.deepEqual(await cardTitles(page), [], "Canyon Path confirms it cannot house children");
           assert.ok((await appliedItems(page)).includes("Household: you, 1 child (1 under 5)"));
-          assert.equal(await page.locator("details.filter-details").getAttribute("open"), "", "open again because it holds a value");
+          assert.equal(await page.locator(HOUSEHOLD_DETAILS).getAttribute("open"), "", "open again because it holds a value");
 
           // Include unconfirmed family details and waits: Canyon Path stays out.
           await tick(page, "familyUnknown");
@@ -162,7 +164,7 @@ describe("browser: household and family filters", () => {
           assert.equal(await page.locator("#childrenUnder5").inputValue(), "1");
           assert.equal(await page.locator("#waitVisitors").inputValue(), "7");
           assert.equal(await page.locator("#familyUnknown").isChecked(), true);
-          assert.equal(await page.locator("details.filter-details").getAttribute("open"), "");
+          assert.equal(await page.locator(HOUSEHOLD_DETAILS).getAttribute("open"), "");
           if (javaScriptEnabled) assert.equal((await focused(page)).id, `result-${DESERT}`);
           await page.keyboard.press("Tab");
           assert.equal((await focused(page)).text, "View program: Desert Crossing Living");
@@ -191,7 +193,7 @@ describe("browser: household and family filters", () => {
         });
         assert.ok(!metrics.overflow, "no horizontal overflow");
         assert.deepEqual(metrics.small, [], "targets at least 44px high");
-        await page.locator("details.filter-details").screenshot({ path: path.join(SHOTS, `family-panel-${viewport.name}.png`) });
+        await page.locator(HOUSEHOLD_DETAILS).screenshot({ path: path.join(SHOTS, `family-panel-${viewport.name}.png`) });
       } finally {
         await context.close();
       }
