@@ -29,7 +29,7 @@ Participant influence and exact placement authority for the intended release pat
 
 - Omit prompt history. Do not create a transcript-style replacement or invoke a prompt-history skill for SteadRoute.
 - Earlier order, now superseded by the later November 24 sequence decision below: review three distinct visual concepts before application implementation.
-- Recommend tool, model and reasoning/effort level for every task prompt. Retain concise prompts, meaningful tests, evidence-based milestone reports and appropriately timed Git commands/checkpoints.
+- Amber clarified that tool, model and effort belong above the copyable prompt. For now Amber selects the model and effort and runs Git herself. Provide exact feature-branch and checkpoint commands outside the implementation prompt. Amber returns Claude’s report here for review against shared changes and focused verification before a checkpoint.
 - Codex and Claude use the same AGENTS.md and project status/decision records. CLAUDE.md imports the shared instructions. The owner can handle stakeholder outreach in parallel with the single active coding lane.
 - Extraction and shared instruction setup are authorized. Application implementation, package installation, cloud provisioning, commits, pushes and deployment are not authorized by this setup task.
 
@@ -51,3 +51,20 @@ Date; source; fact or recommendation; evidence; affected PRD sections; proposed 
 - Both project chats are now set up according to Amber. Build & Prompts continues the build journey without requiring a return to setup. BUILD_HANDOFF.md carries the workflow and context.
 - Default roles: Codex generates prompts and reviews progress; Amber runs implementation prompts in Claude Code. Either tool may take over either role by explicit handoff for preference or token availability. One active implementation writer, shared AGENTS.md authority and compact status/decision evidence; no prompt history.
 - This task authorizes shared documentation/prompt updates only. No application code, staging, commit, push, service provisioning or deployment is authorized by the handoff itself. Inspect actual Git state rather than assuming Amber has committed.
+
+## Wayfinder selection and feature-first sequencing - December 3, 2026
+
+- Amber selected Wayfinder as the visual direction and wants to retain the desktop navigation rail, compact result cards, and easy-to-scan costs.
+- Amber deferred visual implementation and detailed design decisions. Continue functional milestones with accessible provisional styling. Resume design work when Amber requests it.
+
+## DOC-facing capstone access - December 4, 2026
+
+- Amber ruled out personal-phone authenticator setup for the DOC-facing workflow and capstone demonstration. Model the fictional COIII working at a facility workstation. Treat home access to inmate records and ADCRR systems as unverified and outside the demonstration.
+- ADCRR restricts personal phones at security posts and workstations. Its telecommuting policy requires approved duties and a Remote Work Agreement, with prior supervisor authorization for restricted materials. Its IT policy requires role-based, least-privilege access to corrections systems. The public orders do not establish home access to ACIS for institutional COIIIs. [DO 513 §1.7.7](https://corrections.az.gov/sites/default/files/documents/policies/500/DO%20513%20-%20Eff.%209-1-25.pdf#page=4) · [DO 520 §§3.2–3.5](https://corrections.az.gov/sites/default/files/documents/policies/500/0520-alignment_08-23-23.pdf#page=5) · [DO 102 §6](https://corrections.az.gov/sites/default/files/documents/policies/100/0102.pdf#page=12)
+- Amber approved individual password sign-in for fictional DOC staff at the simulated approved workstation. PRD §5 and AC09 record this local-only exception. All other professional accounts and every database-backed account retain MFA. DOC must approve the actual workstation, network and authentication method before deployment.
+
+### Access design review for the capstone
+
+- The approved PRD separates workspace access by identity, role, record, and applicable facility or program. The participant approves an exact submission version for a named recipient. Authorized DOC staff act within the current facility and review workflow. Authorized provider intake staff receive the delivered version for their assigned program. Direct URLs and files require the same authorization as normal navigation.
+- Proposed DOC deployment boundary for review: make protected DOC routes available through an agency-controlled entry that verifies a managed workstation and a connection allowed for onsite use. Require an individual staff sign-in and an active, applicable assignment at the application. Apply the environment and record checks to every protected operation, including existing sessions. The agency must establish how its gateway distinguishes onsite access from remote routes, and approve the authentication method. [ADCRR DO 102 §6](https://corrections.az.gov/sites/default/files/documents/policies/100/0102.pdf#page=12) · [Arizona Access Control Standard §6.3](https://azdohs.gov/sites/default/files/s8320-access-control-standard_0.pdf#page=4)
+- Capstone evidence to build: an authorized fictional COIII opens their facility queue from a labeled demo workstation context. Valid staff credentials from the outside demo context, a direct request for another facility's record, and participant or provider credentials at the DOC entry are denied. After approved delivery, only the intended provider can open the fixed submission in the demo. A local authorized-context test can prove SteadRoute's response to that context. Real workstation enforcement and tablet/vendor access require separate validation.

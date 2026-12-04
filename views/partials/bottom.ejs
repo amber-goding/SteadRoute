@@ -1,0 +1,12 @@
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>Development build. Any program, person or facility shown here is fictional.</p>
+      <p>SteadRoute does not make admission, placement or release decisions.</p>
+    </div>
+  </footer>
+<% for (const src of (locals.scripts || [])) { %>
+  <script src="<%= src %>" defer></script>
+<% } %>
+</body>
+</html>

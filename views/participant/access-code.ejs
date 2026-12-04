@@ -1,0 +1,31 @@
+<%- include("../partials/top") %>
+<section class="measure">
+  <h1><%= pageTitle %></h1>
+  <p><strong><%= facility.name %></strong> · <%= facility.agency.name %></p>
+  <% if (isDemo) { %><p>Fictional demo. Enter only demo account details.</p><% } %>
+  <p>Ask facility staff to verify your identity and give you a <%= isReset ? "reset" : "one-time activation" %> code. Choose your own password and keep it private.</p>
+  <% if (error) { %><p class="error-summary" role="alert" tabindex="-1" autofocus><%= error %></p><% } %>
+  <form method="post" action="<%= action %>">
+    <input type="hidden" name="csrf" value="<%= csrf %>">
+    <div class="field">
+      <label for="access-doc">DOC number</label>
+      <input class="input" id="access-doc" name="docNumber" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" required>
+    </div>
+    <div class="field">
+      <label for="access-code"><%= isReset ? "Reset" : "Activation" %> code</label>
+      <input class="input" id="access-code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" required>
+    </div>
+    <div class="field">
+      <label for="access-password">New password</label>
+      <p id="access-password-hint">Use 8 to 64 characters. Spaces are allowed.</p>
+      <input class="input" type="password" id="access-password" name="password" autocomplete="new-password" aria-describedby="access-password-hint" required>
+    </div>
+    <div class="field">
+      <label for="access-confirmation">Confirm new password</label>
+      <input class="input" type="password" id="access-confirmation" name="confirmation" autocomplete="new-password" required>
+    </div>
+    <button class="button button--primary" type="submit"><%= isReset ? "Reset password" : "Activate account" %></button>
+  </form>
+  <p><a href="<%= signIn %>">Back to sign-in</a></p>
+</section>
+<%- include("../partials/bottom") %>

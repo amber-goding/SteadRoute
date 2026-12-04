@@ -1,24 +1,219 @@
 # Build status
 
-Updated November 24, 2026.
+Updated December 4, 2026.
 
 ## Current handoff
 
-Owner-approved next task: Codex prepares the bounded Claude Code foundation prompt; no visual-selection prerequisite. Then build the tested core research journey with provisional accessible UI and review the existing concepts before expanding the remaining workspaces. See BUILD_HANDOFF.md for the continuing workflow. Both project chats are set up. Starter checkpoint now exists: 3d467f9 (Add SteadRoute planning baseline and shared instructions). Local main and origin/main match (not freshly fetched). The instruction/handoff updates remain uncommitted; the index is empty. Inspect actual Git at the next handoff.
+Milestone 3 professional sign-in and authenticator MFA are implemented and unstaged on `codex/professional-sign-in-mfa`, based on activation and reset checkpoint `42e30d6`. Amber selected Wayfinder and deferred design implementation. Codex remains the implementation writer, and Amber runs Git checkpoints.
 
-Existing milestone 0 previews are preserved for later selection. Open [the local review page](design-concepts/index.html). Desert Almanac, Wayfinder and Courtyard use the same fictional search, result cards, comparisons and seven-section profiles. ZIP 86442 within 10 miles reproduces the three wireframe programs. A fourth fictional program at 16 illustrative miles exercises unknown costs and comparison replacement. Saves and selections are held in memory for one preview.
+Amber approved a password-only exception for fictional DOC staff at the simulated facility workstation. Real DOC access policy, managed devices and network controls require agency approval. See [the access decision](DECISIONS.md#doc-facing-capstone-access---december-4-2026).
 
-The Build & Prompts chat confirmed the repository at `C:\Users\amber\Desktop\Projects\SteadRoute`. The earlier preview milestone began before the first commit; that checkpoint now exists as recorded above. The planning packet, shared instructions, prompts, 15 accepted wireframes and docs/design-concepts remain in place. Preserve them and the uncommitted instruction/handoff updates at the next Codex–Claude handoff.
+## Fictional DOC workstation
 
-## Verification
+- With a local demo staff passphrase configured, the workstation listener (default port 3001) accepts the individual fictional Saguaro COIII password. The ordinary listener (default port 3000) refuses DOC sign-in, queue, console and session requests, including with the same valid session. Both listeners share the in-memory account and sessions. This models the agency access signal on one computer.
+- The read-only queue displays only the assigned facility’s example work. Activation/reset remains available in the authorized console. Other professional accounts and database-backed sign-in retain MFA. See [the browser walkthrough](../README.md#try-fictional-doc-workstation-sign-in).
+- `npm run check` passed 101 syntax checks, Prisma validation and 621/621 tests. The normal-startup test signed in on one listener and replayed that session on the outside listener. Tests covered direct cross-facility requests, assignment changes, protected actions, session expiry and provider MFA. No real DOC integration or database change in this slice.
+- `npm run test:browser` passed 108/108 on the full rerun. The workstation journey included same-browser outside denial at 320 px without JavaScript and 1280 px with JavaScript. The first run passed 107/108 with a timeout in the participant inactivity-message check.
+
+## Professional sign-in and MFA
+
+- A verified professional with an active assignment enters the organizational email and password. Confirming the manually entered authenticator setup key opens the workspace and shows eight single-use recovery codes once. Later sign-ins require the password plus an authenticator or unused recovery code. Challenges expire after five minutes or five failures. A successful authenticator step is accepted once per account.
+- Sessions expire after 15 idle minutes or eight elapsed hours, with a one-minute warning in browsers with JavaScript. The server rechecks current assignments, account status and credential revision. The fictional enrollment console uses the workstation session described above.
+- The additive migration stores encrypted authenticator secrets and digests for challenges, sessions and recovery codes. OTPAuth 9.6.0 is pinned. The local demo uses an in-memory credential and key. Database mode uses a separate stable encryption key. The seed still grants no professional sign-in credentials.
+
+**Verification.** Ran `npm run prisma:generate`, `npm run check` (100 syntax checks, valid schema, 616/616 tests) and `npm run test:browser` (108/108). Chrome exercised keyboard setup and sign-in, sign-out and back navigation at 320 and 1280 px, and the warning and expiry with JavaScript. The normal development entry point passed the fictional sign-in and gated console smoke check. All three targeted Prisma authentication tests passed after applying all eleven migrations to fresh disposable PGlite. Real PostgreSQL, physical authenticator-app testing, professional invitations, email resets, independently verified recovery and configurable timeouts remain pending.
+
+**Try DOC sign-in.** See [the fictional workstation walkthrough](../README.md#try-fictional-doc-workstation-sign-in).
+
+## Staff-assisted participant activation and reset
+
+- The local fictional Saguaro COIII console requires its own passphrase. The issuer checks the staffer's active facility assignment and recorded identity confirmation before issuing a code for a participant at that facility. `0010B` starts pending in the demo and chooses a password through the participant form.
+- Activation expires at 24 hours and reset at 15 minutes. Replacement cancels the previous code. Five wrong attempts close the code and preserve account access. Successful redemption consumes the code. Reset changes the password and ends existing sessions atomically. An in-progress sign-in with a retired password hash cannot create a new session.
+- The additive migration stores code digests, expiry, attempts, outcome and staff assignment attribution. Codes and passwords stay out of URLs and logs. The local blocklist covers a pinned snapshot of 9,916 public common and breached entries. No network lookup runs during password selection.
+
+**Verification.** Ran `npm run prisma:generate`, `npm run check` (92 syntax checks, valid Prisma schema, 604/604 tests), and `npm run test:browser` (106/106). Chrome covered activation and reset at 320 px with JavaScript off and 1280 px with JavaScript on. A separate smoke check started the normal development entry point and authenticated the fictional staff console. Both targeted Prisma authentication suites passed on fresh disposable PGlite after applying all ten migrations. Real PostgreSQL and Neon verification remain pending.
+
+**Try it.** Follow [the fictional activation and reset walkthrough](../README.md#try-fictional-staff-assisted-activation-and-reset). The staff console requires a signed-in fictional COIII at the approved demo workstation. Demo state resets when the server restarts.
+
+## Participant sign-in and sessions
+
+- Facility links set the issuing agency. The server checks the current facility, participant account activation and status on sign-in, and checks current eligibility on workspace requests. The two fictional agencies share DOC number `0007A` and have different, optional local passphrases.
+- Participant sessions expire after 5 idle minutes or 2 elapsed hours. Chrome shows the one-minute warning with JavaScript. The Continue action renews only idle time. Sign-out revokes the server session, and replaying its cookie fails. The participant pages are uncached and sign-in and session actions carry form-specific request tokens.
+- Database mode stores password hashes, session digests and attempt counters using the additive participant-access migration. Demo mode keeps that state in memory and loses sessions on restart. The standard seed still grants no sign-in access. Guessing is limited per agency and DOC number and per network address in 15-minute windows. Revisit the network limit with trusted proxy settings before hosting.
+
+**Verification.** Ran `npm run prisma:generate`, checked the migration against Prisma's generated SQL, and ran `npm run check` (84 syntax checks, valid schema, 591/591 tests). Ran `npm run test:browser` (104/104), including keyboard sign-in and sign-out at 320 and 1280 px with JavaScript on and off, back navigation after sign-out, and the warning and timeout at 390 px with JavaScript. The targeted Prisma test passed on fresh disposable PGlite after applying all nine migrations. It verified agency and facility scope, stored session digests, attempt limits, idle and absolute deadlines, suspension, facility changes and sign-out. Its fixture transaction rolled back. No real PostgreSQL or Neon run.
+
+**Try it.** See [the fictional access walkthrough](../README.md#try-fictional-participant-access). Keep demo passphrases in local `.env`. Without JavaScript the server still enforces expiry and accepts form actions, while the timed on-page warning needs JavaScript.
+
+## Program comparison
+
+- Results cards toggle comparison selections. Selecting a fourth opens a form with three explicit replacement choices and a cancel action. Selections keep their order, survive filter changes and remain removable when outside current filters.
+- The comparison shows costs, eligibility, rules, services, accessibility, financial assistance, intake and review provenance. It uses side-by-side columns on wide screens and stacks by topic on narrow screens. Program profiles are available from the comparison and return to it.
+- The server validates the current visibility of each listing, including the day-60 cutoff. An unavailable selection is dropped with a notice. Search criteria and selected IDs travel in form bodies. Navigation uses the applied search and selections remain temporary.
+
+**Verification.** `npm run check` passed 574/574 (75 syntax checks and a valid Prisma schema). `npm run test:browser` passed 99/99, including four comparison journeys at 320, 390 and 1280 px with JavaScript on and off. Checked keyboard focus on the replacement prompt and return to results, two and three columns, phone stacking, cancel and replace, and the profile round trip. Inspected the rendered desktop and phone comparison and the replacement prompt. A disposable database smoke test applied all eight migrations and seeded PGlite, matched comparison output to the demo, restored the selected programs and sort after replacement, and hid expired listings on day 60. Real PostgreSQL remains unverified.
+
+**Try it.** Run `npm run dev` and search **86442** within **25 miles**. Choose **Compare** on Canyon Path, Riverbend and Desert Crossing, then on Mesa Grove. Choose **Keep current selections** or replace one program. Select **Compare selected**, then **Back to results** to see the same filters, sort and selections.
+
+## Financial assistance checkpoint
+
+Committed as `b007b85`. Codex independently verified `npm run check` (571/571), `npm run test:browser` (95/95), and 35/35 targeted Prisma tests on fresh PGlite, with two seed runs and verification.
+
+The three existing concepts remain available on [the local review page](design-concepts/index.html). The Wayfinder decision is recorded in `docs/DECISIONS.md`.
+
+## A walkthrough to try (one browser walkthrough)
+
+Run `npm run dev` and open `http://127.0.0.1:3000`. If a dev server is already running there, restart it; the code changed. The same journey is automated in `test/browser/aid-filters.test.js` (keyboard only, desktop and 390 px, JavaScript on and off).
+
+1. Enter **86442**, choose **Within 25 miles** and select **Search programs**. Four fictional programs appear.
+2. Open **Financial assistance** (Tab to its summary, press Enter), tick **Insurance for counseling** and apply. Nothing matches: no reviewed listing confirms counseling coverage. The counted choices include "Also show programs whose financial assistance details are not confirmed (4 published programs)".
+3. Tick **Also show programs whose financial assistance details are not confirmed** and apply. All four appear, each flagged "Financial assistance details not confirmed for insurance for counseling." Canyon Path's and Desert Crossing's rows read "Insurance for counseling: Not yet confirmed", matching their reviewed wording.
+4. Untick counseling, tick **Housing-cost grant or assistance** and apply. Every card is flagged for housing-cost assistance, and each weekly cost is as listed (Desert Crossing still $210 a week).
+5. Select **View program** on Desert Crossing. Under **Costs**, "Financial assistance in the reviewed listing" lists the five options in two groups, all not yet confirmed, beside the reviewed Insurance and Housing-cost assistance rows, with a note that a documented option does not guarantee funding or coverage. The page never shows your choices. Select **Back to results**: the same four programs, the grant choice, the inclusion box and the open disclosure return, and focus lands on Desert Crossing's card.
+
+Positive cases (a documented grant, a payment plan, insurance for named services, and a documented grant that still cannot rescue an over-budget program) need facts the demo lacks. The tests show them on clearly fictional records.
+
+Manual: I inspected the rendered desktop results page and the 320 px panel (`test-results/browser/`, untracked): the panel, flags, card rows and applied summary read correctly and nothing overflows. No screen reader, physical tablet or volunteer test was run.
+
+## Slice 8 outcome
+
+- **Typed, version-scoped financial assistance facts** (PRD sections 8, 10 and 16). The additive migration `20261204030000_listing_aid_facts` holds one row per listing version and option, each AVAILABLE, NOT_AVAILABLE, CONDITIONAL (with a note) or UNKNOWN (a missing row is unknown). The five options are independently selectable:
+  - **Help with housing costs:** Housing-cost grant or assistance; Payment arrangement.
+  - **Insurance for named services:** Insurance for counseling; Insurance for substance use treatment; Insurance for medical care.
+
+  **Every AVAILABLE or CONDITIONAL fact must state what the reviewed listing documents** (the grant or arrangement, or what the insurance may cover), by a CHECK constraint, so an option is never shown without its documentation. A conditional fact also needs its condition. Committed migrations, reviewed statements and fictional labels are unchanged.
+- **The request.** Five checkboxes in a collapsible **Financial assistance** section, plus **Also show programs whose financial assistance details are not confirmed**. Nothing is typed: no income, plan or insurer is collected.
+- **Matching uses typed values only.** Every selected option needs a confirmed AVAILABLE fact. A confirmed NOT_AVAILABLE always excludes, even with unconfirmed details included. Unknown or conditional facts need the inclusion box, and each included card is flagged naming the options that remain unconfirmed. The documentation and note are shown, never matched.
+- **The options are independent**, each tested:
+  - a payment plan never satisfies a grant requirement;
+  - insurance for counseling never satisfies a housing-cost assistance requirement, a payment arrangement, or insurance for another service.
+- **Aid never touches cost or budget.** The weekly cost, the budget match and the cost sort ignore assistance. A program over budget stays out of strict results however much aid is documented, with or without the inclusion box (tested: a $210 Desert Crossing with a documented grant fails a $209.99 budget and matches $210 on housing cost alone).
+- **One attribution everywhere.** Results, profiles, the filter panel and the README all say the same thing: an option documented in the reviewed listing does not guarantee that a person would receive funding or coverage, and does not change the listed housing cost or the budget match. Cards say "Documented in the reviewed listing", never "covered" or "approved" (a test rejects those words, and a mutation that changed the wording was caught).
+- **Integration.** Apply, Cancel, validation (typed choices and last results kept beside another field's error), counted broadening (include unconfirmed details, and remove each option separately), sorting and the profile round trip carry the choices. Cards show a row per selected option; profiles gain "Financial assistance in the reviewed listing" in the Costs section, in two groups, beside the preserved reviewed wording.
+- **Temporary.** Choices live only in the POST body and the hidden applied field. They are not in URLs or logs (tested), searching only reads (tested with a read-only stand-in), and profiles render program facts only.
+
+## Implementation choices in this slice (for review)
+
+1. **The topic family is called "aid"** (`AidTopic`, `listing_aid_facts`), so it never collides with the existing employment assistance topic.
+2. **Insurance is one option per named service**, three of them (counseling, substance use treatment, medical care), because the PRD asks for insurance for specific services. The set is bounded and easy to extend with a migration.
+3. **Documentation is mandatory on a documented or conditional option.** The prompt asks that the specific services insurance may cover be shown, so the database refuses a documented option without a statement of what the reviewed listing documents.
+4. **No aid is stated in the seed.** The reviewed wording confirms none: Canyon Path's insurance statement says coverage for services is not confirmed and its housing-cost assistance is unknown, and Desert Crossing's says counseling coverage is not confirmed. The seed holds three explicit UNKNOWN rows for exactly those gaps, and the seed test fails if any seeded fact states an option.
+5. **Request limits re-measured, unchanged.** The largest valid form is 53 fields (54 with an invalid Just me, limit 64); the worst-case saved search is **1,337 characters** (limit 1,800, 463 spare); the body is 1,977 bytes, or **3,221 worst case**, against the unchanged 4 KB limit (875 spare). Nothing was raised, and the unit test still requires headroom. This is the last filter group, so later work should not need more.
+6. **The stale results hint now reads "Filters for eligibility are planned for a later version."** Two earlier route tests asserted the old sentence and were updated.
+7. **Existing tests changed only where they hard-coded old shapes or wording:** the profile row shape, the form values, the table count (21), the stale hint, and the family browser test's disclosure locator (now excludes the financial assistance disclosure too).
+
+## Changed paths since `6b7f386`
+
+- **New:** `prisma/migrations/20261204030000_listing_aid_facts/migration.sql`, `src/catalog/aid.js`, `test/catalog-aid.test.js`, `test/aid-filter-routes.test.js`, `test/browser/aid-filters.test.js`.
+- **Modified:** `prisma/schema.prisma`, `prisma/seed-data.js`, `prisma/seed-apply.js`, `scripts/lib/seed-report.js`; `src/catalog/search.js`, `format.js`, `listing-record.js`, `profile.js`, `demo-catalog.js`, `database-catalog.js`; `src/routes/search.js` and `programs.js`; `views/partials/policy-filters.ejs`, `result-card.ejs`, `views/results.ejs`, `views/program.ejs`; `README.md` and this file; tests `catalog-profile`, `catalog-waits`, `accessibility-filter-routes`, `transport-filter-routes`, `migration-constraints`, `seed-data`, `seed-report`, `db/foundation` and `browser/family-filters`.
+
+## Verification (commands actually run on the final code)
+
+All runs used PowerShell from `C:\Users\amber\Desktop\Projects\SteadRoute`, after `npx prisma generate`.
+
+- **`npm run check`:** 70/70 files pass syntax checking, the schema is valid, and `npm test` passes **571/571** (0 failed, 0 skipped), up from 519 at the accessibility checkpoint:
+  - 16 unit tests (`catalog-aid`): five options in two groups worded as documentation; unknown handling; documentation and condition kept and dropped correctly; **Canyon Path's and Desert Crossing's service coverage staying unknown**; **a payment plan never satisfying a grant requirement**; **insurance for counseling never satisfying housing-cost assistance**; **documented aid never bringing an over-budget program into strict results or changing a cost**; documented options from fictional records; every combined option and independence; typed facts only; parsing; the applied round trip; the largest combined form with headroom; broadening; wording;
+  - 11 HTTP tests (`aid-filter-routes`) on the demo and on fictional test records, including the three negative cases and the budget, the largest form through a profile and back, and no choices in logs;
+  - 22 migration rules for the documentation, note and duplicate rules;
+  - 3 seed consistency tests; the older tests listed above were adjusted.
+- **Mutation check (scratchpad, not committed):** 22 deliberate defects (a conditional or unknown option counted as confirmed, a refusal not excluding, an undocumented option trusted, a payment plan or counseling insurance satisfying a grant, counseling insurance satisfying treatment insurance, a documented grant or the inclusion box letting an over-budget program through, documentation dropped, an option worded as "Covered", flag names dropped, the inclusion box or an option not carried, superseded rows used, and either request limit reverted) were each caught by the tests; none survived.
+- **`npm run test:browser`:** **95/95** in headless Chrome, up from 87. Four keyboard-only journeys (1280 and 390 px, JavaScript on and off) follow the walkthrough, including opening the disclosure with Enter, the pending-change status only with JavaScript, the profile not echoing the choices, and Back to results restoring them with focus on the card. Layout checks of the open section at 320 and 1280 px (no overflow, targets at least 44 px, six checkboxes and nothing typed), a navigation audit with no choices in any URL, and no external requests or console errors.
+- **Database tests without a database:** `node --test "test/db/*.test.js"` (no `.env`) skipped all **57** (4 new). `npm run test:db` still cancels because the local `.env` holds a placeholder `TEST_DATABASE_URL` (see Known gaps).
+
+Database checks on a freshly started stand-in, stopped afterwards (PGlite 0.4.3 over `pglite-socket`, Prisma 7.10.1, two new in-memory databases on localhost ports 55432 and 55433, one pg connection per pool):
+- `prisma migrate deploy` applied all eight migrations to both.
+- **35/35 affected Prisma tests pass** (search catalog, profiles, waits, family, employment, transportation, accessibility, financial assistance and seed report), including 4 new: database and demo give identical financial assistance facts and results for four requests, with every seeded option unknown; fictional rows written through Prisma prove documented, conditional and refused options, the plan-versus-grant and counseling-versus-housing separations, and the budget; only the displayed version's facts apply; eight invalid rows and a duplicate option each fail the named constraint.
+- `prisma db seed` twice, then `scripts/verify-seed.js` (with the one-connection preload): idempotent (3/3 financial assistance rows, 3 in the table; the other fact counts unchanged) and verification passed.
+- **Demo and database parity over HTTP:** with `CATALOG_SOURCE=database` on port 3126, **66 of 66** searches were identical card by card to the in-memory demo (the earlier 57 plus 9 financial assistance cases, including a strict budget with a grant requirement and the largest combined form).
+
+## Known gaps and limitations
+
+- **Pre-existing test sensitivity.** Two `test/config.test.js` cases fail when Node starts with a lowercase drive letter in the working directory (`c:\…`, as the Bash tool does). They pass from PowerShell (`C:\…`). Unrelated and unchanged.
+- **No real PostgreSQL run.** Nothing has run against real PostgreSQL or Neon. The older constraint tests in `npm run test:db` still share one client and have not run on the stand-in.
+- **`npm run test:db` and the local `.env`.** The untracked `.env` holds a placeholder `TEST_DATABASE_URL`, so `npm run test:db` cancels rather than skips. Remove that line or point it at a disposable database. The untracked file was not edited.
+- **No aid or coverage is confirmed in the demo.** The seed states only what its reviewed wording supports, which is none; fictional test records cover every positive and refused case.
+- **Documentation is text.** What a listing documents is shown and never evaluated. The filters do not test eligibility, funding amounts, waitlists, income limits, or which insurers or plans are accepted, and they never estimate an out-of-pocket cost.
+- **Three named services only.** Insurance is limited to counseling, substance use treatment and medical care; adding a service needs a migration.
+- **Typed facts and reviewed statements are entered separately.** The seed test keeps fixtures aligned; milestone 4 editing must keep them consistent, and must keep documentation to what the source supports.
+- **All milestone 2 filter groups are built.** Remaining milestone 2 work: comparison of up to three programs, and saves (which depend on sign-in in milestone 3). Eligibility filters are still planned for later.
+- **Carried forward:** scopes and documentation are shown, not evaluated; accessibility is not a conformance claim; routes are never evaluated and transport charges are displayed, not compared; exceptions in employment and family notes are displayed, not evaluated; combined-household facts must be entered explicitly; a program covering only part of a child age band is only ever unconfirmed.
+- **No SQL push-down.** Filters run in the application after the publication query.
+- **A very long filter panel.** All five sections are collapsible, but the panel is long on narrow screens; provisional styling that the later visual selection should address.
+- **Workflows not built:** questions, applications, saves, reporting and sign-in.
+- **POST trade-offs.** Results and profiles opened from results cannot be bookmarked, and reloading asks to resend the form.
+- **Seeded fixtures expire in a database** on January 18, 2027 at 17:00 UTC; the in-memory demo is unaffected.
+- **Not rerun from milestone 1:** `npm audit` (3 high-severity advisories through the Prisma CLI).
+- **Browser coverage** is desktop Chrome emulation only.
+- **Local configuration.** The local `.env` still holds placeholder database URLs.
+- **Outdated AGENTS.md paragraph.** Its "Current state" paragraph still describes milestone 1 as awaiting a checkpoint.
+
+## Next task
+
+1. Amber reviews the phone-free sign-in and same-session outside denial before the professional access checkpoint.
+2. Continue milestone 3 in bounded slices with professional enrollment and recovery, scoped staff workspaces, and personal saved programs.
+3. Verify the migration and database-backed flows on an authorized PostgreSQL test database when available.
+
+Not authorized by this slice: staging, commits, pushes, deployment, service provisioning, paid calls, approving npm install scripts, and contact with real providers.
+
+## Milestone 2, slice 7 (committed as `6b7f386`)
+
+Accessibility filters: typed, version-scoped accessibility facts (`listing_accessibility_facts`) for step-free entry, ground-floor access, elevator access, four bathroom features and four communication accommodations, each an independent yes/no choice about a feature that must match a confirmed fact; every confirmed feature states its scope, attributed to the reviewed listing on results, profiles and in the README; a ground-floor room never implies a step-free route or an elevator, and step-free entry never implies a bathroom feature; no diagnoses or condition questions. Verified before the checkpoint: 519/519 tests, 87/87 browser checks, 31/31 Prisma tests on fresh PGlite, 57 parity searches, and the wording fixes. The full record is in this file as committed in `6b7f386`.
+
+## Milestone 2, slice 6 (committed as `72b8be4`)
+
+Transportation filters: typed, version-scoped transportation facts (`listing_transport_facts`) for work rides, appointment rides, a transit pass and nearby public transit, each an independent yes/no choice that must match a confirmed fact; reviewed optional charges, destinations and restrictions shown beside the fact and kept out of the weekly cost, with an unknown price never shown as free; Desert Crossing's paid work rides matching with an unknown amount, Canyon Path's rides by arrangement needing explicit inclusion, and Riverbend's nearby transit leaving a pass unconfirmed. Verified before the checkpoint: 469/469 tests, 79/79 browser checks, 27/27 Prisma tests on fresh PGlite, 47 parity searches. The full record is in this file as committed in `72b8be4`.
+
+## Milestone 2, slice 5 (committed as `34f73e1`)
+
+Employment filters: typed, version-scoped employment facts (`listing_employment_facts`) for entry without a job, evening, overnight, weekend and variable shifts, employment assistance and job training, each a yes/no choice that must match a confirmed fact; a confirmed "no" always excludes; unknown or conditional facts only by explicit, marked inclusion; entry and shifts independent of the Work waiting period; Desert Crossing's immediate work matching while its approval-only overnight shifts stay unconfirmed. The results-page wording was corrected to "confirmed information in the reviewed listing" after review. Verified before the checkpoint: 408/408 tests, 71/71 browser checks, 23/23 Prisma tests on fresh PGlite, 36 parity searches. The full record is in this file as committed in `34f73e1`.
+
+## Milestone 2, slice 4 (committed as `d4f527f`)
+
+Household and family support filters: typed, version-scoped family facts (`listing_family_facts`) for who may live with a resident overnight (alone, children by confirmed number and age range, a partner, other members, and a confirmed combined-household fact with a shared limit) and for childcare, parenting and reunification support. Counts use the database integer range; a child age band fully inside the range is confirmed, partly inside is unconfirmed and outside is excluded; separate permissions never confirm living together; a confirmed "no" always excludes. Codex's review findings were repaired and independently verified before the checkpoint (365/365 tests, 63/63 browser checks, 19/19 Prisma tests on fresh PGlite, 24 parity searches). The full record is in this file as committed in `d4f527f`.
+
+## Milestone 2, slice 3 (committed as `e01cfcc`)
+
+Waiting-period and intake filters: typed, version-scoped waits (`listing_wait_periods`) for work start, personal outings, visitors and phone use, each the person's own inclusive maximum in whole days (0 = immediately, blank = any wait, up to the PostgreSQL integer limit), matched only against confirmed days; unknown, conditional and indefinite waits only by explicit, marked inclusion; Desert Crossing's immediate work kept separate from its overnight-shift note; **Accepting applications only** matching that status alone. Codex independently verified the repaired state on December 3: 304/304 tests, 55/55 browser checks and 13/13 affected Prisma tests on fresh PGlite, with seed runs, verification and 14 HTTP cases on both catalog sources. The full record is in this file as committed in `e01cfcc`.
+
+## Milestone 2, slice 2 (committed as `644c1af`)
+
+Program profiles and sort choices (wireframes 02 and 04):
+- **Profiles.** One profile per program-location at `/programs/<program-location ID>`, with seven sections and section links, built from reviewed fictional facts (`listing_facts`) with explicit unknowns.
+  - Costs, the listing type, intake status, the recorded review date and the last confirmation are shown separately.
+  - Evidence is limited to the displayed version, with internal excerpts and confidential locations never loaded.
+  - External references appear as plain text.
+  - The questions, applications and reporting wording keeps the channel settings, intake and permissions independent.
+- **Visibility.** Direct requests use exactly the search visibility rule (published, Arizona, exact day 60), and everything else gets the same 404.
+- **Sort choices.** An automatic order (nearest first with a destination, otherwise program name), labeled as automatic. Explicit choices are program name, weekly cost (the budget's weekly amount, unknown last) and most recently reviewed (`reviewedAt`, unknown last). Ties break by name, then ID.
+- **Navigation.** View program and Back to results are POST forms that restore filters and sort without criteria in URLs.
+
+Codex independently verified the repaired state on December 3: 246/246 tests, 41/41 browser checks, and on a fresh PGlite database both migrations, eight targeted Prisma tests, two seed runs, seed verification and database/demo HTTP parity. The full slice record and repairs are in this file as committed in `644c1af`.
+
+## Milestone 2, slice 1 (committed as `d6282ca`)
+
+Public housing search and results (wireframes 01 and 02):
+- A search-first homepage and a results page, with city/ZIP reference points and a 5, 10, 25 or 50 mile radius (approximate straight-line distance).
+- A strict weekly budget using the PRD conversions; unknown and conditional costs are included only on request and are marked.
+- Explicit Apply and Cancel, preserved criteria on errors, and user-chosen broadening with counts.
+- Exact day-60 freshness at the search action for both listing types.
+- Criteria only in POST bodies, and demo and database catalog sources with the same public listing shape.
+
+Codex independently verified the repaired state: 192/192 tests, 25/25 browser checks, and 3/3 Prisma search tests on PGlite. The full slice record, review repairs and verification are in this file as committed in `d6282ca`.
+
+## Milestone 1 (committed as `0055b12`)
+
+Foundation:
+- Express 5.3/EJS 7 application with validated configuration, a truthful health check, and safe 404/403/500 pages.
+- Workspaces closed to every request.
+- Security headers, log privacy (no error messages or query strings), and private storage validated by its physical location.
+- Prisma 7.10.1 schema and migration for the people, scoped-access and catalog tables, with 35 CHECK constraints and partial unique indexes. These enforce DOC identity, role and scope validity, grant attribution with a single bootstrap grant, unknown values never becoming zero, research listings staying closed, and one published version per program-location.
+- A repeatable, fictional-only seed with a fixture-scoped verification report.
+
+Codex independently verified the final state: 130/130 tests, 9/9 browser checks, and Prisma migration plus seed repeatability on PGlite. The full review and repair record is in this file as committed in `0055b12`.
+
+## Verification recorded by the preview milestone
 
 - Ran `Get-Location`, `git status --short --branch`, `rg --files`, `node --check docs/design-concepts/catalog.js`, `node --check docs/design-concepts/preview.js` and `git diff --cached --name-only`. Both preview scripts passed syntax checking.
 - Ran temporary browser checks with `node $taskFile`, using installed Chrome and bundled Playwright to open the local HTML files directly. All three directions passed layout and interaction checks at 1440×900, 768×1024, 390×844 and 320×740. The inspected search, results, comparison, detail, saved, empty and replacement states had no horizontal overflow. No external resource requests or page errors were observed in the tested flows.
 - Exercised pending/apply/cancel, invalid destinations, strict budgets, explicit inclusion of unknowns, two- and three-program comparisons, fourth-choice cancellation/replacement, cost sorting, return navigation, temporary saves, source expansion and closed inquiry/application controls. Checked Tab, Enter, Space and Escape, skip navigation, visible focus and focus after closing a dialog. Sampled search text/background pairs met 4.5:1 and measured search/navigation controls were at least 44 CSS pixels high on desktop and phone.
 - Visually inspected rendered desktop and phone captures of search, results, comparison and detail for all three directions. At phone widths the extra filter panel collapses and comparisons stack by topic. These are browser-emulation and design checks. Volunteer usability, assistive-technology testing, physical tablets, server permissions and integrations remain unverified.
-
-## Next task (supersedes the earlier visual-first order)
-
-In Build & Prompts, Codex prepares prompts and Amber runs them in Claude Code by default. Prepare the foundation prompt from prompts/01-foundation.md, using Claude Sonnet 5.5 High if available. Codex fallback implementation is GPT-6.2 Sol High after an explicit handoff. This instruction update authorizes planning/document changes, not implementation. After the foundation and tested core research journey, Amber selects a direction and the selected design is applied before expanding the remaining workspaces. No need to recreate the existing previews. The receiving tool reads `AGENTS.md`, `docs/WORKFLOW.md`, decisions and this status, and checks Git before editing. Keep one active implementation writer. Suggested checkpoint if authorized separately: `Add SteadRoute planning baseline and three visual concepts`.
-
-This milestone covers local design previews only. No application implementation, dependency installation, staging, commit, push or deployment occurred. Outreach remains independent in `STAKEHOLDER_FEEDBACK.md`. Replies are not a prerequisite for the build.

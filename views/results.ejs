@@ -1,0 +1,136 @@
+<%- include("partials/top") %>
+    <h1>Housing search results</h1>
+<% if (errors.length > 0) { %>
+<%- include("partials/error-summary") %>
+<% } %>
+<% if (applied) { %>
+    <p class="applied-summary" id="applied-summary">
+      <span class="applied-summary__label">Applied search:</span>
+<% for (const item of fmt.appliedCriteria(applied)) { %>
+      <span class="applied-summary__item"><%= item %></span>
+<% } %>
+      <span class="applied-summary__item">Sort: <%= fmt.sortLabel(search.sort, search.sortAutomatic) %></span>
+    </p>
+    <p class="results-jump"><a class="action-link" href="#results-heading">Go to results</a></p>
+<% } %>
+<%- include("partials/demo-notice") %>
+<%- include("partials/comparison-picker") %>
+    <div class="results-layout">
+      <form class="search-form search-form--panel" action="/search" method="post" aria-labelledby="filters-heading" data-search-form>
+        <h2 class="search-form__heading" id="filters-heading">Search filters</h2>
+<%- include("partials/search-fields") %>
+<%- include("partials/policy-filters") %>
+<% const sortError = errors.find((e) => e.field === "sort")?.message; %>
+        <div class="field field--sort<%= sortError ? " field--error" : "" %>">
+          <label class="field__label" for="sort">Sort results by</label>
+          <p class="field__hint" id="sort-hint">Automatic order is nearest first with a city or ZIP code, and program name without one. Choose Program name (A to Z) to keep alphabetical order when you add a city or ZIP code.</p>
+<% if (sortError) { %>
+          <p class="field__error" id="sort-error"><span class="visually-hidden">Error: </span><%= sortError %></p>
+<% } %>
+          <select class="select" id="sort" name="sort" aria-describedby="sort-hint<%= sortError ? " sort-error" : "" %>"<% if (sortError) { %> aria-invalid="true"<% } %>>
+<% for (const option of sortOptions) { %>
+            <option value="<%= option.value %>"<% if (option.value === values.sort) { %> selected<% } %><% if (option.value === "") { %> data-automatic-with-destination="<%= automaticSortLabels.nearest %>" data-automatic-without-destination="<%= automaticSortLabels.name %>"<% } %>><%= option.label %></option>
+<% } %>
+          </select>
+        </div>
+<% if (appliedQuery !== null) { %>
+        <input type="hidden" name="applied" value="<%= appliedQuery %>">
+<% } %>
+<%- include("partials/comparison-state") %>
+        <p class="pending-status" role="status" data-pending-status><%= errors.length > 0 ? "Your changes were not applied. Fix the problem above, then select Apply filters." : "Showing your applied filters." %></p>
+        <div class="form-actions">
+          <button class="button button--primary" type="submit" name="intent" value="apply">Apply filters</button>
+<% if (appliedQuery !== null) { %>
+          <button class="button button--secondary" type="submit" name="intent" value="cancel">Cancel changes</button>
+<% } %>
+        </div>
+        <p class="field__hint search-form__later">Filters for eligibility are planned for a later version.</p>
+      </form>
+
+      <section class="results" aria-labelledby="results-heading">
+<% if (applied && (search.counts.total > 0 || comparisonListings.length > 0 || comparisonUnavailable)) { %>
+<%- include("partials/comparison-selection") %>
+<% } %>
+<% if (!applied) { %>
+        <h2 id="results-heading" tabindex="-1">No search applied yet</h2>
+        <p>Fix the highlighted field, then select Apply filters to see programs.</p>
+<% } else if (search.counts.total === 0 && broadening.length === 0) { %>
+        <h2 id="results-heading" tabindex="-1">No published programs to show</h2>
+        <p>There are no published programs available right now. Nothing has been counted from unpublished listings.</p>
+<% } else if (search.counts.total === 0) { %>
+        <h2 id="results-heading" tabindex="-1">No published programs match all of your criteria</h2>
+        <p>Your search is still applied exactly as shown above. Nothing has been relaxed or counted from unpublished listings. You can choose a broader search:</p>
+        <ul class="broaden">
+<% for (const option of broadening) { %>
+          <li>
+            <form class="broaden__form" action="/search" method="post">
+<%- include("partials/comparison-state") %>
+<% for (const [name, value] of option.fields) { %>
+              <input type="hidden" name="<%= name %>" value="<%= value %>">
+<% } %>
+              <button class="link-button" type="submit" name="intent" value="apply"><%= option.label %></button>
+              <span class="broaden__count">(<%= option.count === 0 ? "no published programs" : fmt.plural(option.count, "published program", "published programs") %>)</span>
+            </form>
+          </li>
+<% } %>
+        </ul>
+<% if (applied.place && unmappedCount > 0) { %>
+        <p class="results__note"><%= fmt.plural(unmappedCount, "published program has", "published programs have") %> no mapped location, so distance searches cannot include them. Searching all of Arizona does.</p>
+<% } %>
+<% } else { %>
+        <h2 id="results-heading" tabindex="-1"><%= showingPrevious ? "From your last applied search: " : "" %><%= fmt.plural(search.counts.total, search.counts.fictional === search.counts.total ? "fictional program" : "program", search.counts.fictional === search.counts.total ? "fictional programs" : "programs") %></h2>
+<% if (search.counts.unconfirmedCost > 0) { %>
+        <p class="results__note"><%= fmt.plural(search.counts.unconfirmedCost, "program has", "programs have") %> an unconfirmed weekly cost and <%= search.counts.unconfirmedCost === 1 ? "is" : "are" %> marked below.</p>
+<% } %>
+<% if (applied.place) { %>
+        <p class="results__note">Distances are approximate straight-line distances from <%= fmt.referencePoint(applied.place) %>, not driving distances or your device location.</p>
+<% } %>
+<% if (applied.maxWeeklyCents !== null) { %>
+        <p class="results__note">The budget compares required recurring housing charges converted to a weekly amount. Upfront charges are shown separately and are not included.</p>
+<% } %>
+<% if (search.counts.unconfirmedWait > 0) { %>
+        <p class="results__note"><%= fmt.plural(search.counts.unconfirmedWait, "program has", "programs have") %> a waiting period that is not confirmed and <%= search.counts.unconfirmedWait === 1 ? "is" : "are" %> marked below.</p>
+<% } %>
+<% if (search.counts.unconfirmedFamily > 0) { %>
+        <p class="results__note"><%= fmt.plural(search.counts.unconfirmedFamily, "program has", "programs have") %> family details that are not confirmed and <%= search.counts.unconfirmedFamily === 1 ? "is" : "are" %> marked below.</p>
+<% } %>
+<% if (appliedFamilyTopics.length > 0) { %>
+        <p class="results__note">A household match needs confirmed support for everyone you listed, within the program's stated number and age limits. Visits are a separate rule. Your household details stay in this search and are not sent to any program.</p>
+<% } %>
+<% if (search.counts.unconfirmedEmployment > 0) { %>
+        <p class="results__note"><%= fmt.plural(search.counts.unconfirmedEmployment, "program has", "programs have") %> employment details that are not confirmed and <%= search.counts.unconfirmedEmployment === 1 ? "is" : "are" %> marked below.</p>
+<% } %>
+<% if (appliedEmploymentTopics.length > 0) { %>
+        <p class="results__note">An employment match needs confirmed information in the reviewed listing for every choice you made. When work may begin after arrival is the separate Work waiting period. Your employment choices stay in this search and are not sent to any program.</p>
+<% } %>
+<% if (search.counts.unconfirmedTransport > 0) { %>
+        <p class="results__note"><%= fmt.plural(search.counts.unconfirmedTransport, "program has", "programs have") %> transportation details that are not confirmed and <%= search.counts.unconfirmedTransport === 1 ? "is" : "are" %> marked below.</p>
+<% } %>
+<% if (appliedTransportTopics.length > 0) { %>
+        <p class="results__note">A transportation match needs confirmed information in the reviewed listing for every choice you made. Each choice stands alone: public transit nearby is not a transit pass or a route to your destination. Optional ride charges are not part of the weekly cost. Your transportation choices stay in this search and are not sent to any program.</p>
+<% } %>
+<% if (search.counts.unconfirmedAccessibility > 0) { %>
+        <p class="results__note"><%= fmt.plural(search.counts.unconfirmedAccessibility, "program has", "programs have") %> accessibility details that are not confirmed and <%= search.counts.unconfirmedAccessibility === 1 ? "is" : "are" %> marked below.</p>
+<% } %>
+<% if (appliedAccessTopics.length > 0) { %>
+        <p class="results__note">An accessibility match needs confirmed information in the reviewed listing for every feature you chose, within the scope documented in the reviewed listing. Each feature stands alone, and a listed feature is not a statement that the whole program is accessible. Your accessibility choices stay in this search and are not sent to any program.</p>
+<% } %>
+<% if (search.counts.unconfirmedAid > 0) { %>
+        <p class="results__note"><%= fmt.plural(search.counts.unconfirmedAid, "program has", "programs have") %> financial assistance details that are not confirmed and <%= search.counts.unconfirmedAid === 1 ? "is" : "are" %> marked below.</p>
+<% } %>
+<% if (appliedAidTopics.length > 0) { %>
+        <p class="results__note">A financial assistance match needs confirmed information in the reviewed listing for every option you chose. An option documented in the reviewed listing does not guarantee that you would receive funding or coverage, and it does not change the listed housing cost or the weekly budget match. Your financial assistance choices stay in this search and are not sent to any program.</p>
+<% } %>
+<% if (appliedWaits.length > 0) { %>
+        <p class="results__note">Waiting periods count from arrival. Only a confirmed number of days matches a limit; waits that depend on conditions or have no set end do not.</p>
+<% } %>
+        <p class="results__note">Accepting applications does not mean a bed is available.</p>
+        <ol class="result-list">
+<% for (const result of search.results) { %>
+<%- include("partials/result-card", { result }) %>
+<% } %>
+        </ol>
+<% } %>
+      </section>
+    </div>
+<%- include("partials/bottom") %>

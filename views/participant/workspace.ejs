@@ -1,0 +1,20 @@
+<%- include("../partials/top") %>
+<section class="measure" data-participant-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>">
+  <h1>My workspace</h1>
+  <p>Signed in through <strong><%= facility.name %></strong>.</p>
+  <% if (isDemo) { %><p>Fictional demo account.</p><% } %>
+  <p>Your session ends after five minutes of inactivity or after two hours.</p>
+  <p role="status" data-session-warning data-warning-message="<%= warningMessage %>"><% if (expiresIn <= warningMs) { %><%= warningMessage %><% } %></p>
+  <% if (!absoluteFirst) { %>
+    <form method="post" action="/participant/continue">
+      <input type="hidden" name="csrf" value="<%= continueToken %>">
+      <button class="button button--secondary" type="submit">Continue session</button>
+    </form>
+  <% } %>
+  <form method="post" action="/participant/sign-out">
+    <input type="hidden" name="csrf" value="<%= signOutToken %>">
+    <button class="button button--primary" type="submit">Sign out</button>
+  </form>
+  <noscript><p>Automatic expiry warnings need JavaScript. The time limits still apply.</p></noscript>
+</section>
+<%- include("../partials/bottom") %>

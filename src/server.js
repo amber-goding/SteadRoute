@@ -1,0 +1,101 @@
+// Entry point: `npm start` (or `npm run dev`). Loads .env through Node's
+// --env-file-if-exists flag in the npm scripts; hosting variables win.
+import { createServer } from "node:http";
+import { mkdirSync } from "node:fs";
+import { loadConfig, ConfigError, privateStorageProblem } from "./config.js";
+import { createLogger } from "./logger.js";
+import { createDatabase } from "./db.js";
+import { createApp } from "./app.js";
+import { createParticipantAuth } from "./auth/participant-auth.js";
+import { createDatabaseParticipantStore } from "./auth/database-store.js";
+import { createParticipantEnrollment } from "./auth/participant-enrollment.js";
+import { createProfessionalAuth } from "./auth/professional-auth.js";
+import { createProfessionalDatabaseStore } from "./auth/professional-database.js";
+
+let config;
+try {
+  config = loadConfig(process.env);
+} catch (error) {
+  if (error instanceof ConfigError) {
+    process.stderr.write(`SteadRoute could not start.\n${error.message}\nSee .env.example for the expected variables.\n`);
+    process.exit(1);
+  }
+  throw error;
+}
+
+const logger = createLogger();
+mkdirSync(config.privateStorageDir, { recursive: true });
+// Re-check the physical location now that the directory exists, in case a
+// link or junction appeared between validation and creation.
+const storageProblem = privateStorageProblem(config.privateStorageDir);
+if (storageProblem) {
+  process.stderr.write(`SteadRoute could not start.\nInvalid configuration:\n  - ${storageProblem}\n`);
+  process.exit(1);
+}
+
+const database = createDatabase(config, logger);
+// The fictional demo catalog is loaded only when selected (never in
+// production; configuration refuses that combination).
+const catalog =
+  config.catalogSource === "demo"
+    ? (await import("./catalog/demo-catalog.js")).createDemoCatalog()
+    : (await import("./catalog/database-catalog.js")).createDatabaseCatalog(database.getClient);
+const participantStore = config.catalogSource === "demo"
+  ? await (await import("./auth/demo-store.js")).createDemoParticipantStore(config.demoPasswords)
+  : createDatabaseParticipantStore(database.getClient);
+const participantAuth = createParticipantAuth(participantStore, { isDemo: config.catalogSource === "demo" });
+const participantEnrollment = createParticipantEnrollment(participantStore);
+let professionalAuth = null;
+if (config.demoEnrollmentStaffPassword) {
+  const { createDemoProfessionalStore } = await import("./auth/professional-demo.js");
+  const store = await createDemoProfessionalStore(config.demoEnrollmentStaffPassword, participantStore.consumeAttempt);
+  professionalAuth = createProfessionalAuth(store, { isDemo: true, workstationOnly: true });
+} else if (config.professionalMfaKey) {
+  const store = createProfessionalDatabaseStore(database.getClient, participantStore.consumeAttempt);
+  professionalAuth = createProfessionalAuth(store, { key: Buffer.from(config.professionalMfaKey, "base64url") });
+}
+const services = { config, logger, checkDatabase: database.check, catalog, participantAuth, participantEnrollment, professionalAuth };
+const server = createServer(createApp(services));
+const workstation = professionalAuth?.workstationOnly
+  ? createServer(createApp({ ...services, approvedDemoWorkstation: true }))
+  : null;
+
+server.on("error", (error) => {
+  logger.error("Server could not start", { errorName: error.name, errorCode: error.code });
+  process.exit(1);
+});
+
+server.listen(config.port, config.host, () => {
+  const { port } = server.address();
+  logger.info("SteadRoute listening", {
+    url: `http://${config.host}:${port}`,
+    environment: config.nodeEnv,
+    database: database.configured ? "configured" : "not configured",
+    catalog: config.catalogSource === "demo" ? "fictional demo fixtures" : "database",
+  });
+});
+if (workstation) {
+  workstation.on("error", (error) => {
+    logger.error("Demo workstation could not start. Check DEMO_WORKSTATION_PORT.", { errorCode: error.code });
+    process.exit(1);
+  });
+  workstation.listen(config.demoWorkstationPort, "127.0.0.1", () => {
+    logger.info("Fictional DOC workstation listening", { url: `http://127.0.0.1:${workstation.address().port}/professional/sign-in` });
+  });
+}
+
+let shuttingDown = false;
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info("Shutting down", { signal });
+  const forceExit = setTimeout(() => process.exit(1), 10000);
+  forceExit.unref();
+  const listeners = workstation ? [server, workstation] : [server];
+  Promise.all(listeners.map((listener) => new Promise((resolve) => listener.close(resolve)))).then(async () => {
+    await database.disconnect();
+    process.exit(0);
+  });
+}
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));

@@ -1,0 +1,35 @@
+<%- include("../partials/top") %>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1>Fictional participant access console</h1>
+  <p><strong><%= facility.name %></strong> · Fictional COIII</p>
+  <% if (error) { %><p class="error-summary" role="alert" tabindex="-1" autofocus><%= error %></p><% } %>
+  <% if (result) { %>
+    <section class="notice" aria-labelledby="issued-heading">
+      <h2 id="issued-heading"><%= purpose === "ACTIVATION" ? "Activation" : "Reset" %> code issued</h2>
+      <p><code id="issued-code"><%= result.code %></code></p>
+      <p>Share this code privately with the fictional participant. It is shown only here and is valid for <%= purpose === "ACTIVATION" ? "24 hours" : "15 minutes" %>.</p>
+    </section>
+  <% } %>
+  <form method="post" action="/demo-staff/access-codes">
+    <input type="hidden" name="csrf" value="<%= issueToken %>">
+    <div class="field">
+      <label for="staff-doc">Participant DOC number</label>
+      <input class="input" id="staff-doc" name="docNumber" autocomplete="off" autocapitalize="none" maxlength="32" required>
+    </div>
+    <div class="field">
+      <label for="code-purpose">Code type</label>
+      <select class="select" id="code-purpose" name="purpose" required>
+        <option value="">Choose a code type</option>
+        <option value="ACTIVATION">Activate account</option>
+        <option value="RESET">Reset password</option>
+      </select>
+    </div>
+    <div class="field">
+      <label><input type="checkbox" name="identityVerified" value="yes" required> I verified this fictional participant’s identity using the facility process.</label>
+    </div>
+    <p>Issuing a new code cancels the previous one. The participant chooses their password privately.</p>
+    <button class="button button--primary" type="submit">Issue code</button>
+  </form>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

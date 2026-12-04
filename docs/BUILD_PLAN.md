@@ -6,6 +6,8 @@ The milestones sequence the approved scope. They do not defer features to an una
 
 The owner superseded the earlier design-first prerequisite: complete milestone 1 (foundation), then milestone 2 (tested core research journey with provisional accessible UI), then select a visual direction before expanding across remaining workspaces. All approved features remain in scope. Three interactive previews already exist under docs/design-concepts; preserve them and their recorded checks. After milestone 2, review these with the owner, record selected tokens and component rules, and reconcile the core screens before proceeding to the remaining workspaces. This is a sequence change, not a scope reduction.
 
+**December 3 update.** Amber selected Wayfinder and deferred detailed design and restyling. Continue milestone 3 and later features with accessible provisional styling. See `docs/DECISIONS.md` for the selected elements.
+
 ## 1 Dedicated project foundation
 
 Create the separate application, verified dependency versions, Express/EJS structure, styles/static assets, configuration validation, Prisma configuration and initial relational foundation. Add the first migration and fictional development seed where a database is available. Keep runtime secrets out of source and logs. Document install, development, start, database and validation commands.

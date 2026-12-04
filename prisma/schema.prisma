@@ -1,0 +1,1168 @@
+// SteadRoute relational foundation (milestone 1).
+//
+// Scope: people, scoped access and the reviewed catalog from PRD sections 16,
+// 17 and 23. Later milestones extend this schema with additive migrations:
+// credentials/sessions/tokens (3), saved programs (3), verification cases,
+// holds, reports and forms (4), applications and consent (5), and so on.
+//
+// Conventions
+// - Stable UUID primary keys. DOC numbers are never foreign keys.
+// - snake_case table and column names in PostgreSQL.
+// - Timestamps are timestamptz with millisecond precision.
+// - Unknown catalog facts are stored as NULL with an explicit UNKNOWN state,
+//   never as zero cost or "no restriction".
+// - Rules Prisma cannot express (CHECK constraints) are added in the
+//   migration SQL and listed beside each model.
+
+// prisma-client emits TypeScript; Node 24.11+ loads it through built-in type
+// stripping, so the application stays plain JavaScript without a build step.
+// partialIndexes (preview in Prisma 7.10) lets the schema own the
+// one-published-version index instead of hand-written SQL that would drift.
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "ts"
+  previewFeatures     = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum AccountCategory {
+  PARTICIPANT
+  PROFESSIONAL
+}
+
+enum AccountStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  CLOSED
+}
+
+enum ParticipantCodePurpose {
+  ACTIVATION
+  RESET
+}
+
+enum ParticipantCodeEnd {
+  USED
+  REPLACED
+  ATTEMPTS
+}
+
+enum RecordStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum OrganizationStatus {
+  ACTIVE
+  INACTIVE
+  CLOSED
+}
+
+enum OrganizationType {
+  NONPROFIT
+  FOR_PROFIT
+  GOVERNMENT
+  FAITH_BASED
+  OTHER
+  UNKNOWN
+}
+
+/// Permission groups from PRD section 3. Participants act on their own
+/// records through their account and profile, not through an assignment.
+enum PermissionGroup {
+  COIII
+  SUPERVISOR
+  PROVIDER_MANAGER
+  LISTING_EDITOR
+  INTAKE_STAFF
+  DESIGNATED_REVIEWER
+  SENSITIVE_QUESTION_REVIEWER
+  ADMINISTRATOR
+}
+
+enum ScopeType {
+  FACILITY
+  ORGANIZATION
+  PROGRAM
+  PLATFORM
+}
+
+enum AssignmentStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  REVOKED
+}
+
+/// How a grant was made. ACCOUNT: an attributable account granted it.
+/// SETUP_COMMAND: the controlled server-side setup command (PRD section 22),
+/// allowed only for an ADMINISTRATOR assignment, because the first
+/// administrator has no granting account.
+enum GrantSource {
+  ACCOUNT
+  SETUP_COMMAND
+}
+
+enum ReleaseDateCertainty {
+  CONFIRMED
+  ESTIMATED
+  UNKNOWN
+}
+
+enum ProgramCategory {
+  TRANSITIONAL_HOUSING
+  SOBER_LIVING
+}
+
+/// Precision of the public coordinates. Exact confidential coordinates are
+/// stored separately in location_confidential_details.
+enum CoordinatePrecision {
+  PUBLIC_ADDRESS
+  GENERALIZED
+}
+
+/// RESEARCH_ONLY: a reviewed research listing with no participating
+/// provider. It never permits in-app inquiries or applications.
+enum ParticipationStatus {
+  RESEARCH_ONLY
+  PARTICIPATING
+  PAUSED
+}
+
+enum ListingType {
+  PROVIDER_MANAGED
+  RESEARCH
+}
+
+enum ListingStatus {
+  DRAFT
+  IN_REVIEW
+  PUBLISHED
+  SUPERSEDED
+  UNPUBLISHED
+  REJECTED
+}
+
+/// Known/unknown state for a catalog fact. CONDITIONAL means confirmed but
+/// dependent on stated conditions; it never counts as a confirmed strict
+/// filter match on its own.
+enum FactState {
+  UNKNOWN
+  CONFIRMED
+  CONDITIONAL
+}
+
+/// Billing periods with the PRD weekly conversion: daily x 7, every two
+/// weeks / 2, every four weeks / 4, calendar month x 12 / 52.
+enum BillingPeriod {
+  DAILY
+  WEEKLY
+  EVERY_TWO_WEEKS
+  EVERY_FOUR_WEEKS
+  CALENDAR_MONTH
+}
+
+enum CostBasis {
+  PER_PERSON
+  PER_HOUSEHOLD
+}
+
+enum IntakeStatus {
+  ACCEPTING_APPLICATIONS
+  WAITLIST_ONLY
+  NOT_ACCEPTING
+  UNKNOWN
+}
+
+enum EvidenceSourceType {
+  PROVIDER_CONFIRMATION
+  PUBLIC_WEBPAGE
+  PUBLIC_DOCUMENT
+  REVIEWER_CONTACT
+}
+
+/// Program-profile topics recorded as reviewed facts for one listing version
+/// (PRD section 10, program profiles). Each maps to one profile row.
+enum ListingFactKey {
+  REENTRY_ACCEPTANCE
+  ADDITIONAL_CRITERIA
+  ADDITIONAL_CHARGES
+  INSURANCE
+  HOUSING_COST_ASSISTANCE
+  EMPLOYMENT
+  PERSONAL_OUTINGS
+  VISITORS
+  FAMILY_HOUSING
+  PHONE_USE
+  SERVICES
+  TRANSPORTATION
+  ACCESSIBILITY
+}
+
+/// Activities with a waiting period after arrival (PRD section 10,
+/// restrictions). WORK_START is when work may begin; shift limits are not a
+/// start delay and stay in the row's note.
+enum WaitActivity {
+  WORK_START
+  PERSONAL_OUTINGS
+  VISITORS
+  PHONE_USE
+}
+
+/// State of a typed waiting period. Only CONFIRMED carries a number of days
+/// (0 = confirmed immediate access) and only CONFIRMED can satisfy a strict
+/// maximum. CONDITIONAL depends on stated conditions; INDEFINITE has no set
+/// end; UNKNOWN is not confirmed (a missing row means the same).
+enum WaitPeriodState {
+  UNKNOWN
+  CONFIRMED
+  CONDITIONAL
+  INDEFINITE
+}
+
+/// Family topics (PRD section 10, family). The first four are overnight
+/// household accommodation (who may live with the resident), distinct from
+/// visits; the last three are support services.
+enum FamilyTopic {
+  PARTICIPANT_ALONE
+  CHILDREN
+  PARTNER
+  OTHER_MEMBERS
+  COMBINED_HOUSEHOLD
+  CHILDCARE
+  PARENTING_SUPPORT
+  REUNIFICATION_SUPPORT
+}
+
+/// State of a family fact. AVAILABLE and NOT_AVAILABLE are confirmed;
+/// NOT_AVAILABLE always excludes a program from a request that needs it.
+/// CONDITIONAL depends on stated conditions; UNKNOWN is not confirmed (a
+/// missing row means the same).
+enum FamilySupportState {
+  UNKNOWN
+  AVAILABLE
+  NOT_AVAILABLE
+  CONDITIONAL
+}
+
+/// Employment topics (PRD section 10, employment). Entry and work shifts are
+/// what a program permits; the last two are services. When work may start is
+/// not here: it is the WORK_START waiting period.
+///
+/// ENTRY_WITHOUT_JOB is stated as what the program accepts, so every topic reads
+/// the same way (AVAILABLE meets a need, NOT_AVAILABLE confirms it cannot):
+/// AVAILABLE means a resident may enter without a job (a job is not required
+/// before entry); NOT_AVAILABLE means a job is required before entry.
+enum EmploymentTopic {
+  ENTRY_WITHOUT_JOB
+  SHIFT_EVENING
+  SHIFT_OVERNIGHT
+  SHIFT_WEEKEND
+  SHIFT_VARIABLE
+  EMPLOYMENT_ASSISTANCE
+  JOB_TRAINING
+}
+
+/// State of an employment fact. AVAILABLE and NOT_AVAILABLE are confirmed;
+/// NOT_AVAILABLE always excludes a program from a request that needs it.
+/// CONDITIONAL depends on stated conditions or exceptions; UNKNOWN is not
+/// confirmed (a missing row means the same).
+enum EmploymentFactState {
+  UNKNOWN
+  AVAILABLE
+  NOT_AVAILABLE
+  CONDITIONAL
+}
+
+/// Transportation topics (PRD section 10, transportation). Each is independent:
+/// nearby public transit establishes neither a transit pass nor a usable route
+/// to any destination.
+enum TransportTopic {
+  WORK_RIDES
+  APPOINTMENT_RIDES
+  TRANSIT_PASS
+  NEARBY_TRANSIT
+}
+
+/// State of a transportation fact. AVAILABLE and NOT_AVAILABLE are confirmed;
+/// NOT_AVAILABLE always excludes a program from a request that needs it.
+/// CONDITIONAL depends on stated conditions (for example, by arrangement with
+/// staff); UNKNOWN is not confirmed (a missing row means the same).
+enum TransportFactState {
+  UNKNOWN
+  AVAILABLE
+  NOT_AVAILABLE
+  CONDITIONAL
+}
+
+/// Whether using a ride or pass costs extra, separate from the weekly housing
+/// cost. UNKNOWN is never read as free; NONE is a confirmed "no extra charge";
+/// CHARGED means a charge applies, with its amount and basis when confirmed.
+enum TransportChargeState {
+  UNKNOWN
+  NONE
+  CHARGED
+}
+
+/// How a confirmed optional transport charge is billed.
+enum TransportChargeBasis {
+  PER_RIDE
+  PER_WEEK
+  PER_MONTH
+}
+
+/// Accessibility features (PRD section 10, accessibility). Each is an
+/// individual, specific feature: step-free entry, ground-floor access, elevator
+/// access, individual bathroom features, and specific communication
+/// accommodations. None implies another, and none is a statement that the whole
+/// program is accessible or accommodates any person or condition.
+enum AccessibilityTopic {
+  STEP_FREE_ENTRY
+  GROUND_FLOOR_ACCESS
+  ELEVATOR_ACCESS
+  ROLL_IN_SHOWER
+  SHOWER_SEAT
+  GRAB_BARS
+  WIDE_BATHROOM_DOORWAY
+  WRITTEN_INSTRUCTIONS
+  LARGE_PRINT_MATERIALS
+  SIGN_LANGUAGE_INTERPRETER
+  TEXT_BASED_CONTACT
+}
+
+/// State of an accessibility fact. AVAILABLE and NOT_AVAILABLE are confirmed;
+/// NOT_AVAILABLE always excludes a program from a request that needs it.
+/// CONDITIONAL depends on stated conditions; UNKNOWN is not confirmed (a
+/// missing row means the same).
+enum AccessibilityFactState {
+  UNKNOWN
+  AVAILABLE
+  NOT_AVAILABLE
+  CONDITIONAL
+}
+
+/// Financial assistance topics (PRD section 10, financial assistance). Each is
+/// independent: a payment arrangement is not a grant, and insurance for a
+/// service is not housing-cost assistance. A documented option is what the
+/// reviewed listing records; it never guarantees individual funding or
+/// coverage, and never changes the listed housing cost or a weekly budget match.
+enum AidTopic {
+  HOUSING_COST_GRANT
+  PAYMENT_ARRANGEMENT
+  INSURANCE_COUNSELING
+  INSURANCE_SUBSTANCE_USE_TREATMENT
+  INSURANCE_MEDICAL_CARE
+}
+
+/// State of a financial assistance fact. AVAILABLE and NOT_AVAILABLE are
+/// confirmed by the reviewed listing; NOT_AVAILABLE always excludes a program
+/// from a request that needs it. CONDITIONAL depends on stated conditions;
+/// UNKNOWN is not confirmed (a missing row means the same).
+enum AidFactState {
+  UNKNOWN
+  AVAILABLE
+  NOT_AVAILABLE
+  CONDITIONAL
+}
+
+// ---------------------------------------------------------------------------
+// People and scoped access
+// ---------------------------------------------------------------------------
+
+/// Issuing agency. Supporting record beyond the PRD's 35-table map: it gives
+/// facility agency identifiers and agency-scoped DOC-number sign-in a real
+/// relationship instead of free text.
+model Agency {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  code        String       @unique @db.VarChar(32)
+  name        String       @db.VarChar(200)
+  status      RecordStatus @default(ACTIVE)
+  isFictional Boolean      @default(false) @map("is_fictional")
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  facilities Facility[]
+  accounts   Account[]
+
+  @@map("agencies")
+}
+
+/// PRD table 2. Facility settings never replace individual participant
+/// capability checks.
+/// CHECK: state is two uppercase letters.
+model Facility {
+  id                  String       @id @default(uuid(7)) @db.Uuid
+  agencyId            String       @map("agency_id") @db.Uuid
+  code                String       @db.VarChar(32)
+  name                String       @db.VarChar(200)
+  city                String       @db.VarChar(100)
+  state               String       @db.Char(2)
+  status              RecordStatus @default(ACTIVE)
+  inquiriesEnabled    Boolean      @default(false) @map("inquiries_enabled")
+  applicationsEnabled Boolean      @default(false) @map("applications_enabled")
+  isFictional         Boolean      @default(false) @map("is_fictional")
+  createdAt           DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  agency                  Agency                  @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  participants            ParticipantProfile[]
+  accessAssignments       AccessAssignment[]
+  participantCapabilities ParticipantCapability[]
+  participantSessions     ParticipantSession[]
+  participantCodes        ParticipantAccessCode[]
+
+  @@unique([agencyId, code])
+  @@map("facilities")
+}
+
+/// PRD table 1. Sign-in data lives in separate protected tables.
+///
+/// CHECK: participants have an issuing agency and DOC number; professionals
+///        have neither. DOC number and agency are both present or both null.
+/// CHECK: organizational_email is stored lowercase.
+model Account {
+  id                  String          @id @default(uuid(7)) @db.Uuid
+  displayName         String          @map("display_name") @db.VarChar(200)
+  category            AccountCategory
+  status              AccountStatus   @default(PENDING)
+  /// Participant sign-in identity. Text preserves leading zeros and letters.
+  issuingAgencyId     String?         @map("issuing_agency_id") @db.Uuid
+  docNumber           String?         @map("doc_number") @db.VarChar(32)
+  organizationalEmail String?         @unique @map("organizational_email") @db.VarChar(254)
+  emailVerifiedAt     DateTime?       @map("email_verified_at") @db.Timestamptz(3)
+  activatedAt         DateTime?       @map("activated_at") @db.Timestamptz(3)
+  closedAt            DateTime?       @map("closed_at") @db.Timestamptz(3)
+  isFictional         Boolean         @default(false) @map("is_fictional")
+  createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  issuingAgency Agency? @relation(fields: [issuingAgencyId], references: [id], onDelete: Restrict)
+
+  participantProfile     ParticipantProfile?           @relation("ParticipantAccount")
+  participantCredential  ParticipantCredential?
+  professionalCredential ProfessionalCredential?
+  participantCodes       ParticipantAccessCode[]
+  primaryCoiiiFor        ParticipantProfile[]          @relation("PrimaryCoiii")
+  profileUpdates         ParticipantProfile[]          @relation("ProfileLastUpdatedBy")
+  accessAssignments      AccessAssignment[]            @relation("AssignmentAccount")
+  grantedAssignments     AccessAssignment[]            @relation("AssignmentGrantedBy")
+  suspendedAssignments   AccessAssignment[]            @relation("AssignmentSuspendedBy")
+  revokedAssignments     AccessAssignment[]            @relation("AssignmentRevokedBy")
+  capabilityUpdates      ParticipantCapability[]       @relation("CapabilityLastChangedBy")
+  capabilityChanges      ParticipantCapabilityChange[]
+  listingVersionsCreated ListingVersion[]              @relation("ListingCreatedBy")
+  listingVersionsReview  ListingVersion[]              @relation("ListingReviewedBy")
+  listingVersionsPublish ListingVersion[]              @relation("ListingPublishedBy")
+  evidenceRecorded       SourceEvidence[]              @relation("EvidenceRecordedBy")
+  evidenceReviewed       SourceEvidence[]              @relation("EvidenceReviewedBy")
+
+  /// Agency + DOC number is unique when present (NULLs do not collide, so
+  /// professional accounts are unaffected).
+  @@unique([issuingAgencyId, docNumber])
+  /// Target for the category-bound foreign keys below.
+  @@unique([id, category])
+  @@map("accounts")
+}
+
+/// A password credential belongs to a participant account. The migration
+/// constrains the category and the format of the versioned scrypt hash.
+model ParticipantCredential {
+  accountId       String          @id @map("account_id") @db.Uuid
+  accountCategory AccountCategory @default(PARTICIPANT) @map("account_category")
+  passwordHash    String          @map("password_hash") @db.VarChar(107)
+
+  account  Account              @relation(fields: [accountId, accountCategory], references: [id, category], onDelete: Cascade, onUpdate: Restrict)
+  sessions ParticipantSession[]
+
+  @@unique([accountId, accountCategory])
+  @@map("participant_credentials")
+}
+
+/// The browser gets an opaque token. Only its digest is stored here.
+model ParticipantSession {
+  tokenHash      String   @id @map("token_hash") @db.Char(64)
+  accountId      String   @map("account_id") @db.Uuid
+  facilityId     String   @map("facility_id") @db.Uuid
+  createdAt      DateTime @map("created_at") @db.Timestamptz(3)
+  lastActivityAt DateTime @map("last_activity_at") @db.Timestamptz(3)
+
+  credential ParticipantCredential @relation(fields: [accountId], references: [accountId], onDelete: Cascade)
+  facility   Facility              @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+
+  @@index([accountId])
+  @@index([createdAt])
+  @@index([lastActivityAt])
+  @@map("participant_sessions")
+}
+
+model ParticipantSignInAttempt {
+  key         String   @db.Char(64)
+  windowStart DateTime @map("window_start") @db.Timestamptz(3)
+  attempts    Int
+
+  @@id([key, windowStart])
+  @@index([windowStart])
+  @@map("participant_sign_in_attempts")
+}
+
+model ProfessionalCredential {
+  accountId               String          @id @map("account_id") @db.Uuid
+  accountCategory         AccountCategory @default(PROFESSIONAL) @map("account_category")
+  passwordHash            String          @map("password_hash") @db.VarChar(107)
+  authenticatorCiphertext String?         @map("authenticator_ciphertext") @db.Char(64)
+  confirmedAt             DateTime?       @map("confirmed_at") @db.Timestamptz(3)
+  lastTotpStep            Int?            @map("last_totp_step")
+  /// Bump when replacing the password or authenticator so older proofs end.
+  revision                Int             @default(1)
+
+  account        Account                    @relation(fields: [accountId, accountCategory], references: [id, category], onDelete: Cascade, onUpdate: Restrict)
+  challenges     ProfessionalChallenge[]
+  sessions       ProfessionalSession[]
+  recoveryCodes  ProfessionalRecoveryCode[]
+
+  @@unique([accountId, accountCategory])
+  @@map("professional_credentials")
+}
+
+model ProfessionalChallenge {
+  tokenHash       String   @id @map("token_hash") @db.Char(64)
+  accountId       String   @map("account_id") @db.Uuid
+  revision        Int
+  createdAt       DateTime @map("created_at") @db.Timestamptz(3)
+  expiresAt       DateTime @map("expires_at") @db.Timestamptz(3)
+  attempts        Int      @default(0)
+  setupCiphertext String?  @map("setup_ciphertext") @db.Char(64)
+
+  credential ProfessionalCredential @relation(fields: [accountId], references: [accountId], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([expiresAt])
+  @@map("professional_challenges")
+}
+
+model ProfessionalSession {
+  tokenHash      String   @id @map("token_hash") @db.Char(64)
+  accountId      String   @map("account_id") @db.Uuid
+  revision       Int
+  createdAt      DateTime @map("created_at") @db.Timestamptz(3)
+  lastActivityAt DateTime @map("last_activity_at") @db.Timestamptz(3)
+
+  credential ProfessionalCredential @relation(fields: [accountId], references: [accountId], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([createdAt])
+  @@index([lastActivityAt])
+  @@map("professional_sessions")
+}
+
+model ProfessionalRecoveryCode {
+  accountId String    @map("account_id") @db.Uuid
+  digest    String    @db.Char(64)
+  createdAt DateTime  @map("created_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+
+  credential ProfessionalCredential @relation(fields: [accountId], references: [accountId], onDelete: Cascade)
+
+  @@id([accountId, digest])
+  @@map("professional_recovery_codes")
+}
+
+/// One open staff-issued code per participant. Closed rows retain attribution.
+model ParticipantAccessCode {
+  id           String                 @id @default(uuid(7)) @db.Uuid
+  accountId    String                 @map("account_id") @db.Uuid
+  facilityId   String                 @map("facility_id") @db.Uuid
+  assignmentId String                 @map("assignment_id") @db.Uuid
+  purpose      ParticipantCodePurpose
+  digest       String                 @unique @db.Char(64)
+  issuedAt     DateTime               @map("issued_at") @db.Timestamptz(3)
+  expiresAt    DateTime               @map("expires_at") @db.Timestamptz(3)
+  attempts     Int                    @default(0)
+  endedAt      DateTime?              @map("ended_at") @db.Timestamptz(3)
+  endReason    ParticipantCodeEnd?    @map("end_reason")
+
+  account    Account          @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  facility   Facility         @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  assignment AccessAssignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+
+  @@unique([accountId], map: "participant_access_codes_one_open", where: raw("ended_at IS NULL"))
+  @@index([accountId, issuedAt])
+  @@map("participant_access_codes")
+}
+
+/// PRD table 4. Every role-based action is controlled by an assignment with
+/// a real scope relationship.
+///
+/// The (account_id, account_category) foreign key plus a CHECK pins
+/// assignments to PROFESSIONAL accounts.
+/// CHECK: exactly the scope reference matching scope_type is set (PLATFORM
+///        has none).
+/// CHECK: valid permission group / scope combinations:
+///        COIII, SUPERVISOR -> FACILITY;
+///        PROVIDER_MANAGER, LISTING_EDITOR, INTAKE_STAFF -> ORGANIZATION or PROGRAM;
+///        DESIGNATED_REVIEWER, SENSITIVE_QUESTION_REVIEWER, ADMINISTRATOR -> PLATFORM.
+///        Provider-manager authority never implies intake (separate rows).
+/// CHECK (attribution, PRD section 17): a granted assignment records when and
+///        by whom: granted_at with grant_source ACCOUNT and granted_by_id,
+///        or SETUP_COMMAND (no account) for ADMINISTRATOR only. Ungranted
+///        rows carry none of the three. Nobody grants themselves.
+/// Partial unique index: at most one SETUP_COMMAND grant across all rows,
+///        ever. Only the first administrator is bootstrapped; later
+///        administrators and recovery go through attributable accounts
+///        (PRD section 22). A revoked bootstrap row remains as history.
+/// CHECK: suspension and revocation each record actor, time and a non-blank
+///        reason together, or none of them.
+/// CHECK: ACTIVE/SUSPENDED need granted_at; SUSPENDED needs suspended_at;
+///        REVOKED needs revoked_at; effective_until follows effective_from.
+model AccessAssignment {
+  id                    String           @id @default(uuid(7)) @db.Uuid
+  accountId             String           @map("account_id") @db.Uuid
+  accountCategory       AccountCategory  @default(PROFESSIONAL) @map("account_category")
+  permissionGroup       PermissionGroup  @map("permission_group")
+  scopeType             ScopeType        @map("scope_type")
+  facilityId            String?          @map("facility_id") @db.Uuid
+  organizationId        String?          @map("organization_id") @db.Uuid
+  programId             String?          @map("program_id") @db.Uuid
+  status                AssignmentStatus @default(PENDING)
+  effectiveFrom         DateTime?        @map("effective_from") @db.Timestamptz(3)
+  effectiveUntil        DateTime?        @map("effective_until") @db.Timestamptz(3)
+  grantedById           String?          @map("granted_by_id") @db.Uuid
+  grantedAt             DateTime?        @map("granted_at") @db.Timestamptz(3)
+  grantSource           GrantSource?     @map("grant_source")
+  suspendedById         String?          @map("suspended_by_id") @db.Uuid
+  suspendedAt           DateTime?        @map("suspended_at") @db.Timestamptz(3)
+  suspensionReason      String?          @map("suspension_reason") @db.VarChar(500)
+  revokedById           String?          @map("revoked_by_id") @db.Uuid
+  revokedAt             DateTime?        @map("revoked_at") @db.Timestamptz(3)
+  revocationReason      String?          @map("revocation_reason") @db.VarChar(500)
+  /// Evidence supporting the grant. Verification cases arrive in milestone 4.
+  verificationReference String?          @map("verification_reference") @db.VarChar(200)
+  createdAt             DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  account      Account       @relation("AssignmentAccount", fields: [accountId, accountCategory], references: [id, category], onDelete: Restrict, onUpdate: Restrict)
+  facility     Facility?     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  program      Program?      @relation(fields: [programId], references: [id], onDelete: Restrict)
+  grantedBy    Account?      @relation("AssignmentGrantedBy", fields: [grantedById], references: [id], onDelete: Restrict)
+  suspendedBy  Account?      @relation("AssignmentSuspendedBy", fields: [suspendedById], references: [id], onDelete: Restrict)
+  revokedBy    Account?      @relation("AssignmentRevokedBy", fields: [revokedById], references: [id], onDelete: Restrict)
+  participantCodes ParticipantAccessCode[]
+
+  @@unique([grantSource], map: "access_assignments_one_setup_command_grant", where: raw("grant_source = 'SETUP_COMMAND'"))
+  @@index([accountId, status])
+  @@index([facilityId, permissionGroup])
+  @@index([organizationId, permissionGroup])
+  @@index([programId, permissionGroup])
+  @@map("access_assignments")
+}
+
+/// PRD table 5. Not provider-visible. Reusable planning fields arrive with
+/// applications (milestone 5); temporary searches are never stored here.
+///
+/// The (account_id, account_category) foreign key plus a CHECK pins profiles
+/// to PARTICIPANT accounts; account_id is unique (one profile per account).
+/// The primary COIII supports continuity only. Service-layer rule
+/// (milestone 3): the primary COIII must hold current facility authority or
+/// be unassigned.
+/// CHECK: CONFIRMED/ESTIMATED release certainty needs a date; UNKNOWN has none.
+model ParticipantProfile {
+  id                   String               @id @default(uuid(7)) @db.Uuid
+  accountId            String               @unique @map("account_id") @db.Uuid
+  accountCategory      AccountCategory      @default(PARTICIPANT) @map("account_category")
+  currentFacilityId    String               @map("current_facility_id") @db.Uuid
+  primaryCoiiiId       String?              @map("primary_coiii_id") @db.Uuid
+  preferredName        String?              @map("preferred_name") @db.VarChar(100)
+  releaseDate          DateTime?            @map("release_date") @db.Date
+  releaseDateCertainty ReleaseDateCertainty @default(UNKNOWN) @map("release_date_certainty")
+  lastUpdatedById      String?              @map("last_updated_by_id") @db.Uuid
+  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  account         Account                 @relation("ParticipantAccount", fields: [accountId, accountCategory], references: [id, category], onDelete: Restrict, onUpdate: Restrict)
+  currentFacility Facility                @relation(fields: [currentFacilityId], references: [id], onDelete: Restrict)
+  primaryCoiii    Account?                @relation("PrimaryCoiii", fields: [primaryCoiiiId], references: [id], onDelete: SetNull)
+  lastUpdatedBy   Account?                @relation("ProfileLastUpdatedBy", fields: [lastUpdatedById], references: [id], onDelete: SetNull)
+  capabilities    ParticipantCapability[]
+
+  /// Required by Prisma for the category-bound one-to-one relation.
+  @@unique([accountId, accountCategory])
+  @@index([currentFacilityId])
+  @@map("participant_profiles")
+}
+
+/// PRD table 6: the current inquiry/application capability for one
+/// participant at one facility. A transfer starts a new, disabled row for the
+/// destination facility (re-enablement required). Enabling is not consent.
+/// Every change is appended to participant_capability_changes.
+/// CHECK: last_changed_by_id and last_changed_at are set together, and an
+///        enabled capability always names who changed it.
+model ParticipantCapability {
+  id                   String    @id @default(uuid(7)) @db.Uuid
+  participantProfileId String    @map("participant_profile_id") @db.Uuid
+  facilityId           String    @map("facility_id") @db.Uuid
+  inquiriesEnabled     Boolean   @default(false) @map("inquiries_enabled")
+  applicationsEnabled  Boolean   @default(false) @map("applications_enabled")
+  lastChangedById      String?   @map("last_changed_by_id") @db.Uuid
+  lastChangedAt        DateTime? @map("last_changed_at") @db.Timestamptz(3)
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  participantProfile ParticipantProfile            @relation(fields: [participantProfileId], references: [id], onDelete: Restrict)
+  facility           Facility                      @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  lastChangedBy      Account?                      @relation("CapabilityLastChangedBy", fields: [lastChangedById], references: [id], onDelete: Restrict)
+  changes            ParticipantCapabilityChange[]
+
+  @@unique([participantProfileId, facilityId])
+  @@index([facilityId])
+  @@map("participant_capabilities")
+}
+
+/// Append-only history of capability changes: actor, time and reason.
+model ParticipantCapabilityChange {
+  id                  String   @id @default(uuid(7)) @db.Uuid
+  capabilityId        String   @map("capability_id") @db.Uuid
+  inquiriesEnabled    Boolean  @map("inquiries_enabled")
+  applicationsEnabled Boolean  @map("applications_enabled")
+  changedById         String   @map("changed_by_id") @db.Uuid
+  changedAt           DateTime @map("changed_at") @db.Timestamptz(3)
+  reason              String   @db.VarChar(500)
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  capability ParticipantCapability @relation(fields: [capabilityId], references: [id], onDelete: Restrict)
+  changedBy  Account               @relation(fields: [changedById], references: [id], onDelete: Restrict)
+
+  @@index([capabilityId, changedAt])
+  @@map("participant_capability_changes")
+}
+
+// ---------------------------------------------------------------------------
+// Catalog
+// ---------------------------------------------------------------------------
+
+/// PRD table 3. No active representative is needed before a reviewed
+/// research listing exists. Independently established contacts and
+/// verification cases arrive in milestone 4.
+/// CHECK: ein matches NN-NNNNNNN when present.
+model Organization {
+  id               String             @id @default(uuid(7)) @db.Uuid
+  legalName        String             @map("legal_name") @db.VarChar(200)
+  publicName       String?            @map("public_name") @db.VarChar(200)
+  organizationType OrganizationType   @default(UNKNOWN) @map("organization_type")
+  website          String?            @db.VarChar(500)
+  ein              String?            @db.VarChar(10)
+  status           OrganizationStatus @default(ACTIVE)
+  isFictional      Boolean            @default(false) @map("is_fictional")
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  programs          Program[]
+  accessAssignments AccessAssignment[]
+
+  @@map("organizations")
+}
+
+/// PRD table 7.
+model Program {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  name           String          @db.VarChar(200)
+  category       ProgramCategory
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  programLocations  ProgramLocation[]
+  accessAssignments AccessAssignment[]
+
+  @@unique([organizationId, name])
+  @@map("programs")
+}
+
+/// PRD table 8: public or generalized location only. Confidential address
+/// details live in location_confidential_details so that public catalog
+/// queries cannot select them by accident.
+/// CHECK: state is two uppercase letters; public coordinates are both set or
+///        both null, in range, and carry a precision when set.
+model Location {
+  id                  String               @id @default(uuid(7)) @db.Uuid
+  city                String               @db.VarChar(100)
+  state               String               @db.Char(2)
+  postalCode          String?              @map("postal_code") @db.VarChar(10)
+  /// Only when publishing the street address is permitted.
+  publicAddress       String?              @map("public_address") @db.VarChar(300)
+  publicLatitude      Decimal?             @map("public_latitude") @db.Decimal(9, 6)
+  publicLongitude     Decimal?             @map("public_longitude") @db.Decimal(9, 6)
+  coordinatePrecision CoordinatePrecision? @map("coordinate_precision")
+  isFictional         Boolean              @default(false) @map("is_fictional")
+  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  confidentialDetail LocationConfidentialDetail?
+  programLocations   ProgramLocation[]
+
+  @@map("locations")
+}
+
+/// Confidential location details (for example a protected residence
+/// address). Never used for public display or distance output.
+model LocationConfidentialDetail {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  locationId  String   @unique @map("location_id") @db.Uuid
+  addressLine String?  @map("address_line") @db.VarChar(300)
+  latitude    Decimal? @db.Decimal(9, 6)
+  longitude   Decimal? @db.Decimal(9, 6)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@map("location_confidential_details")
+}
+
+/// PRD table 9: the matching and duplicate-prevention target.
+/// Interaction flags are necessary but never sufficient: verification,
+/// freshness, holds and participant capability are checked at each action.
+/// CHECK: RESEARCH_ONLY program-locations cannot enable inquiries or
+///        applications.
+model ProgramLocation {
+  id                  String              @id @default(uuid(7)) @db.Uuid
+  programId           String              @map("program_id") @db.Uuid
+  locationId          String              @map("location_id") @db.Uuid
+  participationStatus ParticipationStatus @default(RESEARCH_ONLY) @map("participation_status")
+  inquiriesEnabled    Boolean             @default(false) @map("inquiries_enabled")
+  applicationsEnabled Boolean             @default(false) @map("applications_enabled")
+  createdAt           DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  program         Program          @relation(fields: [programId], references: [id], onDelete: Restrict)
+  location        Location         @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  listingVersions ListingVersion[]
+
+  @@unique([programId, locationId])
+  @@index([locationId])
+  @@map("program_locations")
+}
+
+/// PRD table 10: structured, queryable listing facts for one program-location.
+/// Milestone 2 adds the remaining filter facts (restrictions, family,
+/// employment, transportation, accessibility, assistance) using the same
+/// state + nullable value pattern.
+///
+/// Partial unique index: at most one PUBLISHED version per program-location.
+/// CHECK: version_number >= 1.
+/// CHECK: UNKNOWN recurring cost stores no amount, period or basis;
+///        CONFIRMED needs a maximum amount, period and basis; amounts are
+///        non-negative and min <= max.
+/// CHECK: UNKNOWN upfront cost stores no amount; CONFIRMED needs one; >= 0.
+/// CHECK: PUBLISHED needs reviewed_at, published_at and
+///        last_valid_confirmation_at.
+model ListingVersion {
+  id                      String         @id @default(uuid(7)) @db.Uuid
+  programLocationId       String         @map("program_location_id") @db.Uuid
+  versionNumber           Int            @map("version_number")
+  listingType             ListingType    @map("listing_type")
+  status                  ListingStatus  @default(DRAFT)
+  summary                 String?        @db.VarChar(2000)
+  intakeStatus            IntakeStatus   @default(UNKNOWN) @map("intake_status")
+  /// Mandatory recurring housing cost in cents, in the original billing
+  /// period. A fixed price stores min = max; a range stores both bounds.
+  recurringCostState      FactState      @default(UNKNOWN) @map("recurring_cost_state")
+  recurringCostMinCents   Int?           @map("recurring_cost_min_cents")
+  recurringCostMaxCents   Int?           @map("recurring_cost_max_cents")
+  recurringBillingPeriod  BillingPeriod? @map("recurring_billing_period")
+  recurringCostBasis      CostBasis?     @map("recurring_cost_basis")
+  recurringCostNote       String?        @map("recurring_cost_note") @db.VarChar(500)
+  upfrontCostState        FactState      @default(UNKNOWN) @map("upfront_cost_state")
+  upfrontCostCents        Int?           @map("upfront_cost_cents")
+  upfrontCostNote         String?        @map("upfront_cost_note") @db.VarChar(500)
+  publicPhone             String?        @map("public_phone") @db.VarChar(40)
+  publicWebsite           String?        @map("public_website") @db.VarChar(500)
+  createdById             String?        @map("created_by_id") @db.Uuid
+  reviewedById            String?        @map("reviewed_by_id") @db.Uuid
+  reviewedAt              DateTime?      @map("reviewed_at") @db.Timestamptz(3)
+  publishedById           String?        @map("published_by_id") @db.Uuid
+  publishedAt             DateTime?      @map("published_at") @db.Timestamptz(3)
+  /// Freshness clock start: the last valid provider confirmation or completed
+  /// human review of the currently published information (PRD section 9).
+  lastValidConfirmationAt DateTime?      @map("last_valid_confirmation_at") @db.Timestamptz(3)
+  unpublishedAt           DateTime?      @map("unpublished_at") @db.Timestamptz(3)
+  createdAt               DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  programLocation    ProgramLocation            @relation(fields: [programLocationId], references: [id], onDelete: Restrict)
+  createdBy          Account?                   @relation("ListingCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  reviewedBy         Account?                   @relation("ListingReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
+  publishedBy        Account?                   @relation("ListingPublishedBy", fields: [publishedById], references: [id], onDelete: Restrict)
+  sourceEvidence     SourceEvidence[]
+  facts              ListingFact[]
+  waitPeriods        ListingWaitPeriod[]
+  familyFacts        ListingFamilyFact[]
+  employmentFacts    ListingEmploymentFact[]
+  transportFacts     ListingTransportFact[]
+  accessibilityFacts ListingAccessibilityFact[]
+  aidFacts           ListingAidFact[]
+
+  @@unique([programLocationId, versionNumber])
+  @@unique([programLocationId], map: "listing_versions_one_published_per_program_location", where: raw("status = 'PUBLISHED'"))
+  @@index([status])
+  @@map("listing_versions")
+}
+
+/// PRD table 11: field-level provenance. Keeps the original value separate
+/// from the reviewed value. Excerpts are internal by default because they can
+/// contain confidential details.
+/// CHECK: evidence has a retrieval or confirmation date; public webpages
+///        have an http(s) URL.
+model SourceEvidence {
+  id                 String             @id @default(uuid(7)) @db.Uuid
+  listingVersionId   String             @map("listing_version_id") @db.Uuid
+  fieldKey           String             @map("field_key") @db.VarChar(100)
+  sourceType         EvidenceSourceType @map("source_type")
+  sourceUrl          String?            @map("source_url") @db.VarChar(2000)
+  sourceTitle        String?            @map("source_title") @db.VarChar(300)
+  excerpt            String?
+  excerptDisplayable Boolean            @default(false) @map("excerpt_displayable")
+  originalValue      Json?              @map("original_value")
+  reviewedValue      Json?              @map("reviewed_value")
+  retrievedAt        DateTime?          @map("retrieved_at") @db.Timestamptz(3)
+  confirmedAt        DateTime?          @map("confirmed_at") @db.Timestamptz(3)
+  recordedById       String?            @map("recorded_by_id") @db.Uuid
+  reviewedById       String?            @map("reviewed_by_id") @db.Uuid
+  reviewedAt         DateTime?          @map("reviewed_at") @db.Timestamptz(3)
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  listingVersion ListingVersion @relation(fields: [listingVersionId], references: [id], onDelete: Restrict)
+  recordedBy     Account?       @relation("EvidenceRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+  reviewedBy     Account?       @relation("EvidenceReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
+
+  @@index([listingVersionId, fieldKey])
+  @@map("source_evidence")
+}
+
+/// Reviewed program-profile facts (milestone 2, program profiles): one row
+/// per listing version and topic, holding the public wording a reviewer
+/// approved with that version. Facts belong to the version, so a new version
+/// carries its own facts and a superseded version's facts are never shown
+/// with the current one. A missing row means the topic is unknown, exactly as
+/// an UNKNOWN row does; neither is ever shown as "none" or "unrestricted".
+/// These statements are for display. Detailed policy filters need typed,
+/// queryable values (PRD section 16); that later slice may add nullable typed
+/// columns here or separate fields, keeping this state-plus-value pattern.
+///
+/// CHECK: UNKNOWN stores no statement; CONFIRMED and CONDITIONAL store a
+///        statement with a visible character (not only spaces, tabs, line
+///        breaks or other whitespace that the profile's trim() removes).
+model ListingFact {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  listingVersionId String         @map("listing_version_id") @db.Uuid
+  factKey          ListingFactKey @map("fact_key")
+  state            FactState      @default(UNKNOWN)
+  statement        String?        @db.VarChar(500)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  listingVersion ListingVersion @relation(fields: [listingVersionId], references: [id], onDelete: Restrict)
+
+  @@unique([listingVersionId, factKey])
+  @@map("listing_facts")
+}
+
+/// Typed waiting periods (milestone 2, policy filters): one row per listing
+/// version and activity, the queryable value behind the "maximum acceptable
+/// wait" filters. Like listing_facts, rows belong to the version, so a
+/// superseded version's waits never apply to the current one, and a missing
+/// row means unknown. Matching uses state and days only, never the profile's
+/// display statements or this row's note.
+///
+/// CHECK: CONFIRMED stores 0 or more days (the INTEGER column's own limit is
+///        the only upper bound); every other state stores none.
+/// CHECK: UNKNOWN stores no note; CONDITIONAL and INDEFINITE need a note that
+///        explains the condition; a CONFIRMED note (a limitation that does not
+///        delay the start, such as shift approval) is optional. A note always
+///        has a visible character, by the same rule as listing_facts.
+model ListingWaitPeriod {
+  id               String          @id @default(uuid(7)) @db.Uuid
+  listingVersionId String          @map("listing_version_id") @db.Uuid
+  activity         WaitActivity
+  state            WaitPeriodState @default(UNKNOWN)
+  days             Int?
+  note             String?         @db.VarChar(300)
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  listingVersion ListingVersion @relation(fields: [listingVersionId], references: [id], onDelete: Restrict)
+
+  @@unique([listingVersionId, activity])
+  @@map("listing_wait_periods")
+}
+
+/// Typed family facts (milestone 2, family filters): one row per listing
+/// version and topic, the queryable values behind the household and family
+/// support filters. Rows belong to the version, so a superseded version's
+/// facts never apply, and a missing row means unknown. Matching uses state
+/// and limits only, never the profile's display statements or the note.
+///
+/// CHECK: an AVAILABLE CHILDREN fact states a maximum number of children (1
+///        or more) and an age range from 0 to 17 years; an AVAILABLE
+///        OTHER_MEMBERS fact states a maximum number (1 or more); an AVAILABLE
+///        COMBINED_HOUSEHOLD fact (kinds of member may live together) states a
+///        shared maximum of 2 or more people besides the resident; every other
+///        row stores no limits. Unknown limits are never treated as none.
+/// CHECK: UNKNOWN stores no note; CONDITIONAL needs a note explaining the
+///        condition; other notes are optional. A note always has a visible
+///        character, by the same rule as listing_facts.
+model ListingFamilyFact {
+  id               String             @id @default(uuid(7)) @db.Uuid
+  listingVersionId String             @map("listing_version_id") @db.Uuid
+  topic            FamilyTopic
+  state            FamilySupportState @default(UNKNOWN)
+  maxCount         Int?               @map("max_count")
+  minAgeYears      Int?               @map("min_age_years")
+  maxAgeYears      Int?               @map("max_age_years")
+  note             String?            @db.VarChar(300)
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  listingVersion ListingVersion @relation(fields: [listingVersionId], references: [id], onDelete: Restrict)
+
+  @@unique([listingVersionId, topic])
+  @@map("listing_family_facts")
+}
+
+/// Typed employment facts (milestone 2, employment filters): one row per
+/// listing version and topic, the queryable values behind the employment
+/// filters. Rows belong to the version, so a superseded version's facts never
+/// apply, and a missing row means unknown. Matching uses state only, never the
+/// profile's display statements or the note; a note shows a condition or an
+/// exception (for example, overnight shifts need staff approval) beside the
+/// fact. When work may start is the separate WORK_START waiting period.
+///
+/// CHECK: UNKNOWN stores no note; CONDITIONAL needs a note explaining the
+///        condition; other notes are optional. A note always has a visible
+///        character, by the same rule as listing_facts.
+model ListingEmploymentFact {
+  id               String              @id @default(uuid(7)) @db.Uuid
+  listingVersionId String              @map("listing_version_id") @db.Uuid
+  topic            EmploymentTopic
+  state            EmploymentFactState @default(UNKNOWN)
+  note             String?             @db.VarChar(300)
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  listingVersion ListingVersion @relation(fields: [listingVersionId], references: [id], onDelete: Restrict)
+
+  @@unique([listingVersionId, topic])
+  @@map("listing_employment_facts")
+}
+
+/// Typed transportation facts (milestone 2, transportation filters): one row
+/// per listing version and topic, the queryable values behind the work ride,
+/// appointment ride, transit pass and nearby transit filters. Rows belong to
+/// the version, so a superseded version's facts never apply, and a missing
+/// row means unknown. Matching uses state only; the charge, destinations and
+/// note are shown beside the fact and never matched. The optional charge is
+/// separate from the weekly housing cost and never changes it; an unconfirmed
+/// amount stays unknown. Destinations and notes are public or generalized text
+/// only: never a confidential address or coordinate.
+///
+/// CHECK: a charge (CHARGED, with an optional amount and basis together) is
+///        stored only for an AVAILABLE or CONDITIONAL ride or pass; every
+///        other row has an UNKNOWN charge and no amount or basis. A charged
+///        amount is 1 cent or more.
+/// CHECK: destinations are stored only for an AVAILABLE or CONDITIONAL fact and
+///        need a visible character.
+/// CHECK: UNKNOWN stores no note; CONDITIONAL needs a note explaining the
+///        condition; other notes are optional. A note always has a visible
+///        character, by the same rule as listing_facts.
+model ListingTransportFact {
+  id               String                @id @default(uuid(7)) @db.Uuid
+  listingVersionId String                @map("listing_version_id") @db.Uuid
+  topic            TransportTopic
+  state            TransportFactState    @default(UNKNOWN)
+  chargeState      TransportChargeState  @default(UNKNOWN) @map("charge_state")
+  chargeCents      Int?                  @map("charge_cents")
+  chargeBasis      TransportChargeBasis? @map("charge_basis")
+  destinations     String?               @db.VarChar(300)
+  note             String?               @db.VarChar(300)
+  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  listingVersion ListingVersion @relation(fields: [listingVersionId], references: [id], onDelete: Restrict)
+
+  @@unique([listingVersionId, topic])
+  @@map("listing_transport_facts")
+}
+
+/// Typed accessibility facts (milestone 2, accessibility filters): one row per
+/// listing version and feature, the queryable values behind the accessibility
+/// filters. Rows belong to the version, so a superseded version's facts never
+/// apply, and a missing row means unknown. Matching uses state only; the scope
+/// and note are shown beside the fact and never matched. Every AVAILABLE or
+/// CONDITIONAL fact states its scope (where in the program it applies, or that
+/// the extent is not specified) so it is never read as a broad claim. Scope and
+/// notes are public text about features only: no diagnoses, no confidential
+/// location details.
+///
+/// CHECK: AVAILABLE and CONDITIONAL facts state a scope with a visible
+///        character; every other row has none.
+/// CHECK: UNKNOWN stores no note; CONDITIONAL needs a note explaining the
+///        condition; other notes are optional. A note always has a visible
+///        character, by the same rule as listing_facts.
+model ListingAccessibilityFact {
+  id               String                 @id @default(uuid(7)) @db.Uuid
+  listingVersionId String                 @map("listing_version_id") @db.Uuid
+  topic            AccessibilityTopic
+  state            AccessibilityFactState @default(UNKNOWN)
+  scope            String?                @db.VarChar(200)
+  note             String?                @db.VarChar(300)
+  createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  listingVersion ListingVersion @relation(fields: [listingVersionId], references: [id], onDelete: Restrict)
+
+  @@unique([listingVersionId, topic])
+  @@map("listing_accessibility_facts")
+}
+
+/// Typed financial assistance facts (milestone 2, financial assistance
+/// filters): one row per listing version and option, the queryable values behind
+/// the financial assistance filters. Rows belong to the version, so a superseded
+/// version's facts never apply, and a missing row means unknown. Matching uses
+/// state only; the documentation and note are shown beside the fact and never
+/// matched. Every AVAILABLE or CONDITIONAL fact states what the reviewed
+/// listing documents (the grant or arrangement, or what the insurance may
+/// cover), so a documented option is never read as a guarantee of funding or
+/// coverage. Nothing here changes the listing's housing cost.
+///
+/// CHECK: AVAILABLE and CONDITIONAL facts state what the reviewed listing
+///        documents, with a visible character; every other row has none.
+/// CHECK: UNKNOWN stores no note; CONDITIONAL needs a note explaining the
+///        condition; other notes are optional. A note always has a visible
+///        character, by the same rule as listing_facts.
+model ListingAidFact {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  listingVersionId String       @map("listing_version_id") @db.Uuid
+  topic            AidTopic
+  state            AidFactState @default(UNKNOWN)
+  documentation    String?      @db.VarChar(300)
+  note             String?      @db.VarChar(300)
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  listingVersion ListingVersion @relation(fields: [listingVersionId], references: [id], onDelete: Restrict)
+
+  @@unique([listingVersionId, topic])
+  @@map("listing_aid_facts")
+}

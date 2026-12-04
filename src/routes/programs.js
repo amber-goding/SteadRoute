@@ -1,0 +1,86 @@
+// Program profiles: one page per program-location (PRD section 10).
+//
+// GET /programs/:id opens a profile directly. POST /programs/:id opens it from
+// a results page: the body carries the applied search (filters and sort) in
+// the hidden "applied" field, so the profile can offer Back to results
+// without putting criteria in any URL. The program-location ID in the path is
+// not a search criterion.
+//
+// Visibility is the search rule, checked at this request with one clock
+// reading: a program-location that is not published, not in Arizona or past
+// day 60 gets the same 404 page as one that does not exist.
+import { Router } from "express";
+import { findVisibleProfile, interactionAvailability, PROFILE_SECTIONS, FACT_TOPICS, factKeysFor } from "../catalog/profile.js";
+import { parseAppliedCriteria, toQueryString } from "../catalog/search.js";
+import { recurringCostSummary, upfrontCostSummary } from "../catalog/costs.js";
+import { readForm } from "./search.js";
+import { AID_GROUPS, AID_LABELS, aidTopicsIn } from "../catalog/aid.js";
+import { ACCESS_GROUPS, ACCESS_LABELS, accessTopicsIn } from "../catalog/accessibility.js";
+import { TRANSPORT_LABELS, TRANSPORT_TOPICS } from "../catalog/transportation.js";
+import { EMPLOYMENT_LABELS, ENTRY_DEF, SHIFT_DEFS, SUPPORT_DEFS } from "../catalog/employment.js";
+import { FAMILY_LABELS, HOUSEHOLD_TOPICS, SUPPORT_TOPICS } from "../catalog/family.js";
+import { readComparisonIds } from "../catalog/comparison.js";
+
+export function programRouter({ catalog, placeIndex }) {
+  const router = Router();
+
+  async function renderProfile(req, res, applied) {
+    const now = catalog.now();
+    const profile = await findVisibleProfile(catalog, req.params.id, { now });
+    // The page may carry the applied search, and which program someone
+    // viewed can be sensitive on a shared device.
+    res.set("Cache-Control", "no-store");
+    const appliedQuery = applied ? toQueryString(applied) : null;
+    const selected = readComparisonIds(req.body?.comparison);
+    const fromComparison = req.body?.from === "compare" && selected.includes(req.params.id);
+    const shared = {
+      currentSection: "program",
+      catalogIsDemo: catalog.isDemo,
+      simulatedDate: catalog.simulatedDate ?? null,
+      appliedQuery,
+      comparisonValue: selected.join(","),
+      fromComparison,
+    };
+
+    if (!profile) {
+      res.status(404).render("program-unavailable", { ...shared, pageTitle: "Program not available" });
+      return;
+    }
+    res.render("program", {
+      ...shared,
+      pageTitle: `${profile.listing.programName}: Program profile`,
+      profile,
+      listing: profile.listing,
+      cost: recurringCostSummary(profile.listing.recurringCost),
+      upfront: upfrontCostSummary(profile.listing.upfrontCost),
+      availability: interactionAvailability(profile),
+      sections: PROFILE_SECTIONS,
+      factTopics: FACT_TOPICS,
+      factKeysFor,
+      familyLabels: FAMILY_LABELS,
+      householdTopics: HOUSEHOLD_TOPICS,
+      supportTopics: SUPPORT_TOPICS,
+      employmentLabels: EMPLOYMENT_LABELS,
+      transportLabels: TRANSPORT_LABELS,
+      accessGroups: ACCESS_GROUPS,
+      aidGroups: AID_GROUPS,
+      aidLabels: AID_LABELS,
+      aidTopicsIn,
+      accessLabels: ACCESS_LABELS,
+      accessTopicsIn,
+      transportTopics: TRANSPORT_TOPICS,
+      employmentWorkTopics: [ENTRY_DEF.topic, ...SHIFT_DEFS.map((def) => def.topic)],
+      employmentSupportTopics: SUPPORT_DEFS.map((def) => def.topic),
+    });
+  }
+
+  router.get("/programs/:id", async (req, res) => {
+    await renderProfile(req, res, null);
+  });
+
+  router.post("/programs/:id", readForm, async (req, res) => {
+    await renderProfile(req, res, parseAppliedCriteria(req.body?.applied, placeIndex));
+  });
+
+  return router;
+}

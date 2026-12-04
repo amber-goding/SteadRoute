@@ -1,0 +1,8 @@
+            <div class="profile-facts__row">
+              <dt><%= label %></dt>
+<% if (fact.state === "CONFIRMED" || fact.state === "CONDITIONAL") { %>
+              <dd><%= fact.statement %><% if (fact.state === "CONDITIONAL") { %> <span class="tag">Depends on conditions</span><% } %></dd>
+<% } else { %>
+              <dd class="profile-facts__unknown"><%= fmt.fact(fact) %></dd>
+<% } %>
+            </div>

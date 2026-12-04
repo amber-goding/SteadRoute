@@ -1,0 +1,111 @@
+<%
+  const listing = result.listing;
+  const headingId = `result-${listing.programLocationId}`;
+  const cost = fmt.weeklyCost(result.cost);
+  const selected = comparisonListings.some((entry) => entry.listing.programLocationId === listing.programLocationId);
+  const compareButtonId = `compare-${listing.programLocationId}`;
+  const compareTarget = !selected && comparisonListings.length === comparisonLimit ? "comparison-replace" : compareButtonId;
+  // Work start always (as in wireframe 02), plus any other activity with an
+  // applied waiting-period limit. Values come from typed waits only.
+  const shownWaits = waitActivities.filter((w) => w.activity === "WORK_START" || appliedWaits.some((a) => a.activity === w.activity));
+%>
+          <li class="result-list__item">
+            <article class="result-card" aria-labelledby="<%= headingId %>">
+              <div class="result-card__header">
+                <h3 class="result-card__title" id="<%= headingId %>" tabindex="-1"><%= listing.programName %></h3>
+                <p class="badge"><%= fmt.listingType(listing.listingType) %></p>
+              </div>
+              <p class="result-card__meta"><%= listing.city %>, <%= listing.state %> · <%= fmt.category(listing.category) %><% if (result.distanceMiles !== null) { %> · <%= fmt.distance(result.distanceMiles) %> from <%= fmt.referencePoint(applied.place) %><% } %></p>
+<% if (result.costUnconfirmedIncluded) { %>
+              <p class="result-card__flag">Weekly cost not confirmed. Shown because you chose to include unconfirmed costs. It is not a confirmed match for your budget.</p>
+<% } %>
+<% if (result.unconfirmedFamily.length > 0) { %>
+              <p class="result-card__flag">Family details not confirmed for <%= fmt.familyNouns(result.unconfirmedFamily) %>. Shown because you chose to include unconfirmed family details. It is not a confirmed match for your household or support needs.</p>
+<% } %>
+<% if (result.unconfirmedEmployment.length > 0) { %>
+              <p class="result-card__flag">Employment details not confirmed for <%= fmt.employmentNouns(result.unconfirmedEmployment) %>. Shown because you chose to include unconfirmed employment details. It is not a confirmed match for your work needs.</p>
+<% } %>
+<% if (result.unconfirmedTransport.length > 0) { %>
+              <p class="result-card__flag">Transportation details not confirmed for <%= fmt.transportNouns(result.unconfirmedTransport) %>. Shown because you chose to include unconfirmed transportation details. It is not a confirmed match for your transportation needs.</p>
+<% } %>
+<% if (result.unconfirmedAccessibility.length > 0) { %>
+              <p class="result-card__flag">Accessibility details not confirmed for <%= fmt.accessibilityNouns(result.unconfirmedAccessibility) %>. Shown because you chose to include unconfirmed accessibility details. It is not a confirmed match for the features you chose.</p>
+<% } %>
+<% if (result.unconfirmedAid.length > 0) { %>
+              <p class="result-card__flag">Financial assistance details not confirmed for <%= fmt.aidNouns(result.unconfirmedAid) %>. Shown because you chose to include unconfirmed financial assistance details. It is not a confirmed match for the options you chose.</p>
+<% } %>
+<% if (result.unconfirmedWaits.length > 0) { %>
+              <p class="result-card__flag">Waiting period not confirmed for <%= fmt.waitNouns(result.unconfirmedWaits) %>. Shown because you chose to include unconfirmed waiting periods. It is not a confirmed match for your limit.</p>
+<% } %>
+              <dl class="facts">
+                <div class="facts__item facts__item--wide">
+                  <dt>Weekly cost</dt>
+                  <dd><strong><%= cost.headline %></strong><% if (cost.detail) { %> <span class="facts__detail"><%= cost.detail %></span><% } %></dd>
+                </div>
+                <div class="facts__item">
+                  <dt>Upfront charges</dt>
+                  <dd><%= fmt.upfrontCost(result.upfront) %></dd>
+                </div>
+                <div class="facts__item">
+                  <dt>Intake</dt>
+                  <dd><%= fmt.intake(listing.intakeStatus) %></dd>
+                </div>
+<% for (const { activity, label } of shownWaits) { const value = fmt.waitValue(activity, listing.waits[activity]); %>
+                <div class="facts__item" data-wait="<%= activity %>">
+                  <dt><%= label %></dt>
+                  <dd><%= value.text %><% if (value.detail) { %> <span class="facts__detail"><%= value.detail %></span><% } %></dd>
+                </div>
+<% } %>
+<%# The family facts for each requested topic, from typed facts only. %>
+<% for (const topic of appliedFamilyTopics) { const value = fmt.familyFactValue(topic, listing.family[topic]); %>
+                <div class="facts__item" data-family="<%= topic %>">
+                  <dt><%= familyLabels[topic] %></dt>
+                  <dd><%= value.text %><% if (value.detail) { %> <span class="facts__detail"><%= value.detail %></span><% } %></dd>
+                </div>
+<% } %>
+<%# The employment facts for each requested topic, from typed facts only. %>
+<% for (const topic of appliedEmploymentTopics) { const value = fmt.employmentFactValue(topic, listing.employment[topic]); %>
+                <div class="facts__item" data-employment="<%= topic %>">
+                  <dt><%= employmentLabels[topic] %></dt>
+                  <dd><%= value.text %><% if (value.detail) { %> <span class="facts__detail"><%= value.detail %></span><% } %></dd>
+                </div>
+<% } %>
+<%# The transportation facts for each requested topic, from typed facts only. %>
+<% for (const topic of appliedTransportTopics) { const value = fmt.transportFactValue(topic, listing.transport[topic]); %>
+                <div class="facts__item" data-transport="<%= topic %>">
+                  <dt><%= transportLabels[topic] %></dt>
+                  <dd><%= value.text %><% if (value.detail) { %> <span class="facts__detail"><%= value.detail %></span><% } %></dd>
+                </div>
+<% } %>
+<%# The accessibility facts for each requested feature, from typed facts only. %>
+<% for (const topic of appliedAccessTopics) { const value = fmt.accessibilityFactValue(topic, listing.accessibility[topic]); %>
+                <div class="facts__item" data-accessibility="<%= topic %>">
+                  <dt><%= accessLabels[topic] %></dt>
+                  <dd><%= value.text %><% if (value.detail) { %> <span class="facts__detail"><%= value.detail %></span><% } %></dd>
+                </div>
+<% } %>
+<%# The financial assistance facts for each requested option, from typed facts only. %>
+<% for (const topic of appliedAidTopics) { const value = fmt.aidFactValue(topic, listing.aid[topic]); %>
+                <div class="facts__item" data-aid="<%= topic %>">
+                  <dt><%= aidLabels[topic] %></dt>
+                  <dd><%= value.text %><% if (value.detail) { %> <span class="facts__detail"><%= value.detail %></span><% } %></dd>
+                </div>
+<% } %>
+              </dl>
+              <p class="result-card__source"><%= fmt.reviewLabel(listing) %><% if (listing.isFictional) { %> · Fictional demonstration<% } %></p>
+<%# A POST form, so the applied search travels in the body for Back to results. %>
+              <div class="result-card__controls comparison-actions">
+                <form class="result-card__actions" action="/programs/<%= listing.programLocationId %>" method="post">
+                  <input type="hidden" name="applied" value="<%= appliedQuery %>">
+<%- include("comparison-state") %>
+                  <button class="button button--secondary" type="submit">View program<span class="visually-hidden">: <%= listing.programName %></span></button>
+                </form>
+                <form action="/search#<%= compareTarget %>" method="post">
+                  <input type="hidden" name="applied" value="<%= appliedQuery %>">
+                  <input type="hidden" name="intent" value="comparison">
+<%- include("comparison-state") %>
+                  <button id="<%= compareButtonId %>" class="button button--secondary comparison-toggle" type="submit" name="toggle" value="<%= listing.programLocationId %>" aria-label="Compare: <%= listing.programName %>" aria-pressed="<%= selected %>">Compare</button>
+                </form>
+              </div>
+            </article>
+          </li>

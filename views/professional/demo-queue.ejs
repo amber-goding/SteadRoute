@@ -1,0 +1,13 @@
+<%- include("../partials/top") %>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1>COIII queue</h1>
+  <p><strong><%= facility.name %></strong> · Signed in as <%= displayName %></p>
+  <h2>Facility work items</h2>
+  <p>Read-only examples for the facility workstation demonstration.</p>
+  <ul><% for (const item of items) { %>
+    <li><strong><%= item.title %></strong> · <%= item.reference %></li>
+  <% } %></ul>
+  <p><a href="/demo-staff">Open fictional participant access console</a></p>
+  <%- include("session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

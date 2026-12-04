@@ -1,0 +1,7 @@
+<%- include("../partials/top") %>
+<section class="measure">
+  <h1><%= pageTitle %></h1>
+  <p><%= isReset ? "Your previous sessions have ended. Sign in with your new password." : "Sign in with the password you chose." %></p>
+  <a class="button button--primary" href="<%= signIn %>">Sign in</a>
+</section>
+<%- include("../partials/bottom") %>

@@ -1,0 +1,7 @@
+      <form action="/compare#compare-programs" method="post">
+<% if (appliedQuery !== null) { %>
+        <input type="hidden" name="applied" value="<%= appliedQuery %>">
+<% } %>
+<%- include("comparison-state") %>
+        <button class="button button--secondary" type="submit">Back to comparison</button>
+      </form>

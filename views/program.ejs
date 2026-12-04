@@ -1,0 +1,217 @@
+<%- include("partials/top") %>
+<%
+  const facts = profile.facts;
+  const factRows = (section) => factKeysFor(section).map((key) => ({ label: factTopics[key].label, fact: facts[key] }));
+  const costDetail = fmt.recurringCostDetail(cost);
+  const references = profile.externalReferences;
+  const evidence = profile.evidence;
+%>
+    <div class="profile-back">
+<% if (fromComparison) { %>
+<%- include("partials/back-to-comparison") %>
+<% } else if (appliedQuery !== null) { %>
+<%# Back to results posts the applied search; the fragment returns to this program's card. %>
+      <form action="/search#result-<%= listing.programLocationId %>" method="post">
+        <input type="hidden" name="applied" value="<%= appliedQuery %>">
+<%- include("partials/comparison-state") %>
+        <button class="button button--secondary" type="submit" name="intent" value="back">Back to results</button>
+      </form>
+<% } else { %>
+      <a class="button button--secondary" href="/search">Browse all programs</a>
+<% } %>
+    </div>
+
+    <div class="profile-header">
+      <p class="profile-header__eyebrow"><%= fmt.category(listing.category) %></p>
+      <h1><%= listing.programName %></h1>
+      <p class="profile-header__meta"><%= listing.city %>, <%= listing.state %> · <%= fmt.listingType(listing.listingType) %></p>
+      <p class="profile-header__meta">Intake: <%= fmt.intake(listing.intakeStatus) %><% if (listing.isFictional) { %> · Fictional demonstration program<% } %></p>
+<% if (listing.intakeStatus === "ACCEPTING_APPLICATIONS") { %>
+      <p class="profile-header__note">Accepting applications does not mean a bed is available.</p>
+<% } %>
+    </div>
+<%- include("partials/demo-notice") %>
+
+    <nav class="section-nav" aria-label="Program sections">
+      <ul class="section-nav__list">
+<% for (const section of sections) { %>
+        <li><a class="section-nav__link" href="#<%= section.id %>"><%= section.title %></a></li>
+<% } %>
+      </ul>
+    </nav>
+
+    <div class="profile-sections">
+      <section class="profile-section" aria-labelledby="overview">
+        <h2 id="overview" tabindex="-1">Overview</h2>
+        <p class="measure"><%= listing.summary ?? "An overview has not been confirmed yet." %></p>
+        <dl class="profile-facts">
+          <div class="profile-facts__row"><dt>Program type</dt><dd><%= fmt.category(listing.category) %></dd></div>
+          <div class="profile-facts__row"><dt>Operated by</dt><dd><%= listing.organizationName %></dd></div>
+          <div class="profile-facts__row"><dt>City</dt><dd><%= listing.city %>, <%= listing.state %></dd></div>
+          <div class="profile-facts__row"><dt>Intake status</dt><dd><%= fmt.intake(listing.intakeStatus) %></dd></div>
+        </dl>
+      </section>
+
+      <section class="profile-section" aria-labelledby="eligibility">
+        <h2 id="eligibility" tabindex="-1">Eligibility</h2>
+        <dl class="profile-facts">
+<% for (const row of factRows("eligibility")) { %>
+<%- include("partials/profile-fact", row) %>
+<% } %>
+        </dl>
+      </section>
+
+      <section class="profile-section" aria-labelledby="costs">
+        <h2 id="costs" tabindex="-1">Costs</h2>
+        <dl class="profile-facts">
+          <div class="profile-facts__row">
+            <dt>Mandatory recurring cost</dt>
+            <dd<% if (cost.status === "unknown") { %> class="profile-facts__unknown"<% } %>><strong><%= costDetail.headline %></strong><% if (costDetail.detail) { %> <span class="profile-facts__detail"><%= costDetail.detail %></span><% } %></dd>
+          </div>
+          <div class="profile-facts__row">
+            <dt>Upfront charges</dt>
+            <dd<% if (upfront.status === "unknown") { %> class="profile-facts__unknown"<% } %>><%= fmt.upfrontCost(upfront) %></dd>
+          </div>
+<% for (const row of factRows("costs")) { %>
+<%- include("partials/profile-fact", row) %>
+<% } %>
+        </dl>
+        <h3 class="profile-section__subheading" id="aid-heading">Financial assistance in the reviewed listing</h3>
+<% for (const group of aidGroups) { %>
+        <h4 class="profile-section__subheading profile-section__subheading--minor" id="aid-<%= group.key %>-heading"><%= group.title %></h4>
+        <dl class="profile-facts" aria-labelledby="aid-<%= group.key %>-heading" data-aid-group="<%= group.key %>">
+<% for (const topic of aidTopicsIn(group.key)) { const value = fmt.aidFactValue(topic, listing.aid[topic]); %>
+          <div class="profile-facts__row"><dt><%= aidLabels[topic] %></dt><dd<% if (listing.aid[topic].state === "UNKNOWN") { %> class="profile-facts__unknown"<% } %>><%= value.text %><% if (value.detail) { %> <span class="profile-facts__detail"><%= value.detail %></span><% } %></dd></div>
+<% } %>
+        </dl>
+<% } %>
+        <p class="profile-section__note measure">Each option is what the reviewed listing documents. It does not guarantee that you would receive funding or insurance coverage, and it does not change the weekly cost above. A payment arrangement is not a grant, and insurance for a service is not help with housing costs.</p>
+        <p class="profile-section__note measure">The weekly amount converts the program's billing: daily × 7, every two weeks ÷ 2, every four weeks ÷ 4, calendar month × 12 ÷ 52. Upfront and additional charges are not included in it. A documented assistance option does not guarantee funding and does not lower the weekly cost used for budgets.</p>
+      </section>
+
+      <section class="profile-section" aria-labelledby="daily-rules">
+        <h2 id="daily-rules" tabindex="-1">Daily rules</h2>
+        <dl class="profile-facts">
+<% for (const row of factRows("daily-rules")) { %>
+<%- include("partials/profile-fact", row) %>
+<% } %>
+        </dl>
+        <h3 class="profile-section__subheading" id="household-heading">Who can live with you</h3>
+        <dl class="profile-facts" aria-labelledby="household-heading" data-family-group="household">
+<% for (const topic of householdTopics) { const value = fmt.familyFactValue(topic, listing.family[topic]); %>
+          <div class="profile-facts__row"><dt><%= familyLabels[topic] %></dt><dd<% if (listing.family[topic].state === "UNKNOWN") { %> class="profile-facts__unknown"<% } %>><%= value.text %><% if (value.detail) { %> <span class="profile-facts__detail"><%= value.detail %></span><% } %></dd></div>
+<% } %>
+        </dl>
+        <p class="profile-section__note measure">This is about who may live here overnight with you. Visits are covered above.</p>
+        <h3 class="profile-section__subheading" id="work-heading">Entry and work shifts</h3>
+        <dl class="profile-facts" aria-labelledby="work-heading" data-employment-group="work">
+<% for (const topic of employmentWorkTopics) { const value = fmt.employmentFactValue(topic, listing.employment[topic]); %>
+          <div class="profile-facts__row"><dt><%= employmentLabels[topic] %></dt><dd<% if (listing.employment[topic].state === "UNKNOWN") { %> class="profile-facts__unknown"<% } %>><%= value.text %><% if (value.detail) { %> <span class="profile-facts__detail"><%= value.detail %></span><% } %></dd></div>
+<% } %>
+        </dl>
+        <p class="profile-section__note measure">When work may begin after arrival is the Employment row above. Shifts and entry requirements are separate from it.</p>
+      </section>
+
+      <section class="profile-section" aria-labelledby="services">
+        <h2 id="services" tabindex="-1">Services and accessibility</h2>
+        <dl class="profile-facts">
+<% for (const row of factRows("services")) { %>
+<%- include("partials/profile-fact", row) %>
+<% } %>
+        </dl>
+        <h3 class="profile-section__subheading" id="family-support-heading">Family support</h3>
+        <dl class="profile-facts" aria-labelledby="family-support-heading" data-family-group="support">
+<% for (const topic of supportTopics) { const value = fmt.familyFactValue(topic, listing.family[topic]); %>
+          <div class="profile-facts__row"><dt><%= familyLabels[topic] %></dt><dd<% if (listing.family[topic].state === "UNKNOWN") { %> class="profile-facts__unknown"<% } %>><%= value.text %><% if (value.detail) { %> <span class="profile-facts__detail"><%= value.detail %></span><% } %></dd></div>
+<% } %>
+        </dl>
+        <h3 class="profile-section__subheading" id="employment-support-heading">Employment support</h3>
+        <dl class="profile-facts" aria-labelledby="employment-support-heading" data-employment-group="support">
+<% for (const topic of employmentSupportTopics) { const value = fmt.employmentFactValue(topic, listing.employment[topic]); %>
+          <div class="profile-facts__row"><dt><%= employmentLabels[topic] %></dt><dd<% if (listing.employment[topic].state === "UNKNOWN") { %> class="profile-facts__unknown"<% } %>><%= value.text %><% if (value.detail) { %> <span class="profile-facts__detail"><%= value.detail %></span><% } %></dd></div>
+<% } %>
+        </dl>
+        <h3 class="profile-section__subheading" id="transport-heading">Transportation details</h3>
+        <dl class="profile-facts" aria-labelledby="transport-heading" data-transport-group="transport">
+<% for (const topic of transportTopics) { const value = fmt.transportFactValue(topic, listing.transport[topic]); %>
+          <div class="profile-facts__row"><dt><%= transportLabels[topic] %></dt><dd<% if (listing.transport[topic].state === "UNKNOWN") { %> class="profile-facts__unknown"<% } %>><%= value.text %><% if (value.detail) { %> <span class="profile-facts__detail"><%= value.detail %></span><% } %></dd></div>
+<% } %>
+        </dl>
+        <p class="profile-section__note measure">Optional ride and pass charges are separate from the weekly cost above. Public transit nearby does not mean a transit pass, and does not mean a route to your destination.</p>
+        <h3 class="profile-section__subheading" id="accessibility-heading">Individual accessibility features</h3>
+<% for (const group of accessGroups) { %>
+        <h4 class="profile-section__subheading profile-section__subheading--minor" id="accessibility-<%= group.key %>-heading"><%= group.title %></h4>
+        <dl class="profile-facts" aria-labelledby="accessibility-<%= group.key %>-heading" data-accessibility-group="<%= group.key %>">
+<% for (const topic of accessTopicsIn(group.key)) { const value = fmt.accessibilityFactValue(topic, listing.accessibility[topic]); %>
+          <div class="profile-facts__row"><dt><%= accessLabels[topic] %></dt><dd<% if (listing.accessibility[topic].state === "UNKNOWN") { %> class="profile-facts__unknown"<% } %>><%= value.text %><% if (value.detail) { %> <span class="profile-facts__detail"><%= value.detail %></span><% } %></dd></div>
+<% } %>
+        </dl>
+<% } %>
+        <p class="profile-section__note measure">These are individual features, each with the scope documented in the reviewed listing. A feature is not a statement that the whole program is accessible, and a ground-floor room does not mean a step-free route or an elevator.</p>
+        <p class="profile-section__note measure">Accessibility details describe individual features only, not whether the whole program is accessible. Transportation details do not promise that a route suits your plans.</p>
+      </section>
+
+      <section class="profile-section" aria-labelledby="questions">
+        <h2 id="questions" tabindex="-1">Questions and applications</h2>
+        <dl class="profile-facts">
+<% for (const [label, channel] of [["Questions", availability.questions], ["Applications", availability.applications]]) { %>
+          <div class="profile-facts__row"><dt><%= label %></dt><dd><%= channel.text %><% if (channel.permission) { %> <span class="profile-facts__detail"><%= channel.permission %></span><% } %></dd></div>
+<% } %>
+        </dl>
+        <p class="profile-section__note measure"><%= availability.buildNote %></p>
+      </section>
+
+      <section class="profile-section" aria-labelledby="sources">
+        <h2 id="sources" tabindex="-1">Sources and reporting</h2>
+        <dl class="profile-facts">
+          <div class="profile-facts__row">
+            <dt>Listing type</dt>
+            <dd><%= fmt.listingType(listing.listingType) %> <span class="profile-facts__detail"><%= listing.listingType === "PROVIDER_MANAGED" ? "A participating provider maintains these details, and SteadRoute reviews them before publication." : "SteadRoute reviewed public sources for these details. That does not mean the program verified them, agreed to participate or accepts contact through SteadRoute." %></span></dd>
+          </div>
+          <div class="profile-facts__row"><dt>Review date</dt><dd><%= fmt.reviewLabel(listing) %></dd></div>
+          <div class="profile-facts__row"><dt>Last confirmed</dt><dd><%= fmt.confirmationLabel(listing) %> <span class="profile-facts__detail">A listing stays in search for 60 days after its last valid confirmation unless it is confirmed again.</span></dd></div>
+          <div class="profile-facts__row"><dt>This version published</dt><dd><%= fmt.date(listing.publishedAt) %></dd></div>
+          <div class="profile-facts__row"><dt>Program website</dt><dd<% if (!references.website) { %> class="profile-facts__unknown"<% } %>><% if (references.website) { %><span class="reference-text"><%= references.website %></span><% } else { %>Not listed<% } %></dd></div>
+          <div class="profile-facts__row"><dt>Program phone</dt><dd<% if (!references.phone) { %> class="profile-facts__unknown"<% } %>><% if (references.phone) { %><span class="reference-text"><%= references.phone %></span><% } else { %>Not listed<% } %></dd></div>
+        </dl>
+        <p class="profile-section__note measure">External references are shown as text, not links. Source evidence for this version is shown here, inside SteadRoute.</p>
+<% if (evidence.length === 0) { %>
+        <p>No source evidence is recorded for this version.</p>
+<% } else { %>
+        <details class="disclosure evidence">
+          <summary>Source evidence for this version (<%= fmt.plural(evidence.length, "record", "records") %>)</summary>
+          <ul class="evidence__list">
+<% for (const record of evidence) { const value = fmt.evidenceValue(record); %>
+            <li class="evidence__item">
+              <h3 class="evidence__title"><%= fmt.evidenceField(record.fieldKey) %></h3>
+              <dl class="profile-facts profile-facts--compact">
+                <div class="profile-facts__row"><dt>Source</dt><dd><%= fmt.evidenceSource(record.sourceType) %><% if (record.sourceTitle) { %>: <%= record.sourceTitle %><% } %></dd></div>
+<% if (record.sourceUrl) { %>
+                <div class="profile-facts__row"><dt>Address (text only)</dt><dd><span class="reference-text"><%= record.sourceUrl %></span></dd></div>
+<% } %>
+<% if (value) { %>
+                <div class="profile-facts__row"><dt>Reviewed value</dt><dd><%= value %></dd></div>
+<% } %>
+<% if (record.confirmedAt) { %>
+                <div class="profile-facts__row"><dt>Confirmed</dt><dd><%= fmt.date(record.confirmedAt) %></dd></div>
+<% } %>
+<% if (record.retrievedAt) { %>
+                <div class="profile-facts__row"><dt>Retrieved</dt><dd><%= fmt.date(record.retrievedAt) %></dd></div>
+<% } %>
+<% if (record.reviewedAt) { %>
+                <div class="profile-facts__row"><dt>Reviewed by SteadRoute</dt><dd><%= fmt.date(record.reviewedAt) %></dd></div>
+<% } %>
+<% if (record.excerpt) { %>
+                <div class="profile-facts__row"><dt>Excerpt</dt><dd><blockquote class="evidence__excerpt"><%= record.excerpt %></blockquote></dd></div>
+<% } %>
+              </dl>
+            </li>
+<% } %>
+          </ul>
+        </details>
+<% } %>
+        <h3 class="profile-section__subheading">Report an information concern</h3>
+        <p class="measure"><%= availability.reporting %></p>
+      </section>
+    </div>
+<%- include("partials/bottom") %>

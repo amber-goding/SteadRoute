@@ -1,18 +1,135 @@
-# SteadRoute starter package
+# SteadRoute
 
-Prepared November 24, 2026 for Amber Goding.
+Owner: Amber Goding. Planning baseline prepared November 24, 2026.
 
-This project carries the approved planning baseline into Amber's dedicated SteadRoute repository. It contains shared instructions, the complete PRD text and screen figures, an implementation sequence and short task prompts. It is not a running application. Desktop-app project registration is a separate setup step.
+SteadRoute helps people preparing for release compare Arizona reentry transitional housing and sober living programs. This repository holds the approved PRD, wireframes, build sequence, and application. Public search includes policy filters, sorting, program profiles, and comparison for two or three programs. See `docs/BUILD_STATUS.md` for verification and remaining work.
 
-## Set up the dedicated project
+To try comparison, search **86442** within **25 miles**. Select **Compare** on two or three result cards, then select **Compare selected**. Choosing a fourth opens a replacement prompt. **Back to results** restores your applied filters, sort, and selected programs.
 
-Local file setup was verified on November 24, 2026 at `C:\Users\amber\Desktop\Projects\SteadRoute`. The starter is already extracted there; do not extract the old transport ZIP over these updated instructions. Next, connect this folder as its own desktop-app project and open the two project chats described below. Desktop-app registration has not been verified by this file setup.
+## Application
 
-Use an empty project folder, suggested location `C:\Users\amber\Desktop\Projects\steadroute`. Add that folder as its own coding project and put this package's contents at the folder root. Do not nest the application inside the portfolio. If a folder already exists, inspect it before copying anything; never overwrite existing work automatically.
+One Node.js/Express application with EJS pages, plain CSS, a little progressive-enhancement JavaScript, and Prisma/PostgreSQL. What works today:
 
-Use two focused chats associated with the SteadRoute project:
+- **Housing search** (`/`) and **results** (`/search`): city or ZIP within 5, 10, 25 or 50 miles and a maximum weekly cost, applied only when submitted. Only published Arizona listings appear, and only before day 60 after their last valid confirmation (PRD section 9), checked at each search for provider and research listings alike. Distance is approximate straight-line distance from a city or ZIP reference point (never device location). The budget compares the mandatory recurring cost converted to a weekly amount (daily × 7, every two weeks ÷ 2, every four weeks ÷ 4, calendar month × 12 ÷ 52); upfront charges are shown separately. Budgets accept forms like `200`, `175.50` or `$1,200.50` and reject malformed ones such as `20,00`. Unknown costs or locations never satisfy a filter; unconfirmed costs can be included on purpose and are marked. Criteria stay applied on errors and when nothing matches, with explicit choices to broaden.
+- **Sort choices**: an automatic order, labeled "(automatic)", that is nearest first with a city or ZIP (the only way nearest first is offered) and program name A to Z without one; or an explicit choice of program name A to Z, weekly cost low to high (the same weekly amount the budget compares; unknown costs last) or most recently reviewed (the version's recorded review date; unknown dates last). Explicit choices stay when a destination is added or removed. Ties break by program name, then program-location ID. The sort is part of the applied search, so Apply, Cancel, validation and broadening keep it.
+- **Program profiles** (`/programs/<program-location ID>`): one page per program-location with overview, eligibility, costs, daily rules, services and accessibility, questions and applications, and sources and reporting, plus section links. Reviewed fictional facts belong to the displayed listing version; unknown facts say "Not yet confirmed". Costs show the weekly amount, original billing and upfront charges; sources show listing type, the recorded review date, the last valid confirmation (which keeps a listing published for 60 days), this version's evidence and external references as plain text. Questions and applications state each SteadRoute channel setting, the reported intake status and each participant permission separately. Profiles follow exactly the search visibility rule (published, Arizona, before day 60); anything else gets the same 404 page. Internal source excerpts and confidential locations are never loaded. **View program** and **Back to results** are POST forms that carry the applied search, so returning restores filters and sort without criteria in any URL.
+- **Waiting-period and intake filters**: the longest wait after arrival a person would accept for work, personal outings, visitors and phone use (any whole number of days from 0, meaning immediately, up to the PostgreSQL integer limit, as an inclusive maximum; blank means any wait; negative, fractional, malformed or oversized entries are refused and kept as typed), and **Accepting applications only**. They match typed, version-scoped waits (`listing_wait_periods`), never profile wording. Only a confirmed number of days satisfies a limit; unknown, conditional or open-ended waits appear only if the person ticks **Also show programs whose waiting periods are not confirmed**, and are then marked. Accepting applications leaves out waitlist only, not accepting and unknown intake, and makes no vacancy claim. Cards show the typed work start (with notes such as an overnight-shift limit) and any filtered wait.
+- **Household and family support filters**: Just me, or children counted by age band (under 5, 5 to 12, 13 to 17), a partner and other household members (counts only, never names or birth dates), plus childcare, parenting support and family reunification support, each selectable on its own. They match typed, version-scoped facts (`listing_family_facts`): the whole household needs confirmed support within the program's stated number and age limits, and a household mixing children, a partner or other members also needs confirmation that they can live together within any shared limit. A child age band only partly inside the stated range is unconfirmed; a confirmed "no", mutually exclusive arrangements or a band outside the range always excludes; unknown or conditional facts appear only if the person ticks **Also show programs whose family details are not confirmed**, and are marked. Overnight accommodation is separate from visits. Household details stay in the POST body for one search and are never stored, logged or sent to a program.
+- **Employment filters**: enter without a job, evening, overnight, weekend and variable shifts, employment assistance and job training, each a yes/no choice that must match a confirmed typed fact (`listing_employment_facts`). When work may begin is the separate Work waiting period. A confirmed "no" always excludes; unknown or conditional facts appear only if the person ticks **Also show programs whose employment details are not confirmed**, and are marked with what is unconfirmed. Conditions and exceptions show beside the fact. Choices stay in the POST body for one search and are never stored, logged or sent to a program.
+- **Transportation filters**: rides to work, rides to appointments, a transit pass and public transit nearby, each a yes/no choice that must match a confirmed typed fact (`listing_transport_facts`). The four are independent: nearby transit is neither a pass nor a route to any destination. Reviewed optional charges, destinations served and restrictions show beside the fact; a charge is never part of the weekly cost, and an unknown price is never shown as free. A confirmed "no" always excludes; unknown or conditional facts (such as rides by arrangement) appear only if the person ticks **Also show programs whose transportation details are not confirmed**, and are marked. Choices stay in the POST body for one search and are never stored, logged or sent to a program.
+- **Accessibility filters**: step-free entry, ground-floor access, elevator access, individual bathroom features (roll-in shower, shower seat, grab bars, wide bathroom doorway) and specific communication accommodations (written instructions, large-print materials, a sign language interpreter, text-based contact), each a yes/no choice about a feature that must match a confirmed typed fact (`listing_accessibility_facts`). Features are independent: a ground-floor room is not a step-free route or an elevator. Every confirmed feature shows the scope documented in the reviewed listing, and conditions beside it; a feature is never a claim that the whole program is accessible. SteadRoute asks about features only, never disabilities, health or diagnoses. A confirmed "no" always excludes; unknown or conditional facts appear only if the person ticks **Also show programs whose accessibility details are not confirmed**, and are marked with the features that are unconfirmed. Choices stay in the POST body for one search and are never stored, logged or sent to a program.
+- **Financial assistance filters**: a housing-cost grant or assistance, a payment arrangement, and insurance for named services (counseling, substance use treatment, medical care), each a yes/no choice that must match a confirmed typed fact (`listing_aid_facts`). The options are independent: a payment arrangement is not a grant, and insurance for counseling is not help with housing costs. Each confirmed option shows what the reviewed listing documents, and its conditions, beside it; an option documented in the reviewed listing never guarantees that a person would receive funding or coverage, and it never changes the listed housing cost or whether a weekly budget matches (a program over budget stays out of strict results however much aid is documented). A confirmed "no" always excludes; unknown or conditional facts appear only if the person ticks **Also show programs whose financial assistance details are not confirmed**, and are marked with the options that are unconfirmed. Choices stay in the POST body for one search and are never stored, logged or sent to a program.
+- **No criteria in URLs.** Search, Apply filters, Cancel changes, the broadening choices, View program and Back to results all submit POST forms, so a destination, budget or sort never appears in the address bar or browser history. Everything works with the keyboard and without JavaScript. `GET /search` browses all of Arizona and ignores query parameters. The trade-off: results and profiles opened from results cannot be bookmarked, and reloading them asks to resend the form.
+- **Participant access** (`/participant`): facility-specific links determine the issuing agency. Sign-in uses the DOC number and password. Sessions end after 5 minutes of inactivity or 2 hours total. The workspace warns one minute before expiry with JavaScript enabled. **Continue session** extends idle time within the two-hour limit. **Sign out** ends the session on the server.
+- **Professional access** (`/professional/sign-in`): uses a verified organizational email, password, and an authenticator code or an unused recovery code. Sessions end after 15 minutes of inactivity or 8 hours total. Current role assignments are checked on each protected request.
+- The fictional DOC workstation has a read-only facility queue and participant activation/reset console. Operational staff task processing, provider, reviewer and administrator workspaces remain closed.
+- `/health`, deliberate 404/403/500 pages, validated configuration, Prisma migrations and a repeatable fictional seed.
 
-- **SteadRoute Build and Prompts:** visual concepts, concise task prompts, code, tests and milestone status.
+Search reads from a catalog source chosen by `CATALOG_SOURCE`: `demo` (the fictional seed fixtures served from memory, so `npm run dev` works without a database; the default outside production and refused in production) or `database` (published listings through Prisma; required in production). The demo source checks freshness as of a fixed, labeled simulated date (Nov 24, 2026), so the fictional demonstration shows the same results whenever it runs; the database source uses the real clock. City and ZIP locations come from a small, labeled set of approximate **demonstration** reference points (`src/catalog/reference-points.js`), not an official dataset.
+
+### Try it
+
+Run `npm run dev`, open `http://127.0.0.1:3000`, enter `86442`, keep **Within 10 miles**, enter `200` as the maximum weekly cost and select **Search programs**. Two fictional programs appear: Canyon Path Residence (about 2 miles, $175 a week) and Riverbend Transition House (about 4 miles, $150 a week). Clear the budget and apply again to see Desert Crossing Living at $210 a week, converted from $910 per calendar month. Choose **Weekly cost (low to high)** under **Sort results by** and apply, select **View program** on Desert Crossing Living, then **Back to results** to return to the same sorted list. Try `Phoenix` for a search with no matches.
+
+### Try fictional participant access
+
+1. In your local `.env`, set `DEMO_SAGUARO_PASSWORD` and `DEMO_JUNIPER_PASSWORD` to two different demo-only passphrases of 8 to 64 characters. Quote values containing spaces. A demo account stays locked if its password is unset. The passwords belong only in your untracked `.env`.
+2. Restart `npm run dev` and open **Participant access** at `http://127.0.0.1:3000/participant`. Choose **Saguaro Demo Facility sign-in**. Enter DOC number **0007A** and your Saguaro passphrase.
+3. Select **Sign out**, then try that same DOC number and Saguaro passphrase through **Juniper Demo Facility sign-in**. It should fail. The DOC number is the same in both agencies and each accepts only its own demo passphrase.
+
+The demo store keeps its password hashes and sessions in memory. In database mode, credentials and sessions use the participant access migrations. The normal database seed does not grant sign-in access.
+
+### Try fictional DOC workstation sign-in
+
+1. Use the local demo catalog. Set `DEMO_ENROLLMENT_STAFF_PASSWORD` in your untracked `.env` to a separate demo passphrase of 12 to 64 characters, or reuse your existing local staff passphrase. Restart `npm run dev`.
+2. Open [the fictional DOC workstation](http://127.0.0.1:3001/professional/sign-in). Enter **coiii@saguaro.example** and your local staff passphrase. The **COIII queue** shows the Saguaro facility and one labeled read-only example.
+3. While still signed in, open [the outside connection](http://127.0.0.1:3000/staff/queue) in the **same browser**, keeping the host exactly `127.0.0.1`. Expect **DOC workstation required**. Both ports receive the same session cookie. Only the workstation connection can open the queue.
+4. Return to [the workstation queue](http://127.0.0.1:3001/staff/queue) and select **Sign out**. Reopening the workstation queue now requires sign-in.
+
+These two local listeners simulate the approved workstation and an outside connection on one computer. The server selects the context independently of browser input. Any local user of the presentation computer can reach the simulated workstation entry. Real device and onsite-network verification require agency-controlled infrastructure and DOC approval. The workstation URL is printed at startup. `DEMO_WORKSTATION_PORT` defaults to 3001 and can be set to a different available port. The regular app uses `PORT`, normally 3000.
+
+Demo professional credentials and sessions live in memory. Restarting clears the sessions. All database-backed professional accounts require MFA.
+
+Database mode uses a stable `PROFESSIONAL_MFA_KEY` kept outside the database and source control. The seed grants no professional sign-in credentials. Professional invitations, email resets, independently verified account recovery, and configurable timeouts are later work.
+
+### Try fictional staff-assisted activation and reset
+
+1. Sign in at the fictional DOC workstation as described above.
+2. From the COIII queue, choose **Open fictional participant access console**. Enter Saguaro participant DOC number **0010B**, choose **Activate account**, confirm fictional identity verification, and select **Issue code**.
+3. Open [Participant access](http://127.0.0.1:3000/participant) in a separate browser window, choose **Saguaro Demo Facility sign-in**, then **Activate with a staff code**. Enter **0010B**, the code, and a passphrase of your own choosing. Sign in with it.
+4. In the staff console, issue a **Reset password** code for **0010B** after confirming identity again. In the participant window use **Reset with a staff code** and choose a new password. The previous session and password stop working. Sign in with the new password.
+
+Activation codes last 24 hours and reset codes last 15 minutes. A replacement cancels the previous code, and five incorrect attempts close that code. The fictional staff console requires the signed-in COIII’s current facility assignment and the approved demo workstation connection. Restarting the demo resets the fictional account and code state.
+
+Password selection uses an offline list of common and breached passwords. The bundled file stores sorted 16-byte SHA-256 prefixes of 9,916 unique entries from [SecLists at `081acf4`](https://github.com/danielmiessler/SecLists/blob/081acf4308a0822a92d90fbb044f8393985f00ee/Passwords/Common-Credentials/xato-net-10-million-passwords-10000.txt), normalized with NFKC, trimming and lowercasing. The scope is this snapshot, with no lookup against an external service. The license is in `src/auth/common-passwords.LICENSE.txt`.
+
+### Requirements
+
+- Node.js 24.11 or later on the 24.x line (Maintenance LTS until April 30, 2028) or 26.x (Active LTS). Tested on 24.18.0. The generated Prisma client is TypeScript that Node loads through built-in type stripping, so older Node versions will not work.
+- npm 11. `.npmrc` enforces exact version pins and the Node engine range.
+- An authorized PostgreSQL development database for database commands (Neon is the approved hosting direction). The web app starts without one.
+- Google Chrome for `npm run test:browser`, or set `CHROME_PATH` to another Chromium-based browser.
+
+### Setup
+
+```sh
+npm install            # also runs `prisma generate` (output: src/generated/, untracked)
+cp .env.example .env   # optional for the web app; required for database commands
+```
+
+Put real values only in the untracked `.env` file or the host's environment variables. Configuration errors stop startup with a message that names each variable but never prints its value.
+
+### Commands
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start with automatic restart on file changes (`node --watch`). Uses the fictional demo catalog unless `CATALOG_SOURCE=database`. |
+| `npm start` | Start the server (documented entry point: `src/server.js`). Default `http://127.0.0.1:3000`. |
+| `npm run check` | Syntax-check project files, validate the Prisma schema and run `npm test`. |
+| `npm test` | Unit, HTTP, search, log-privacy, seed and migration-rule tests. The migration rules run on the in-process PGlite engine (PostgreSQL compiled to WebAssembly); no database service or browser is needed. |
+| `npm run test:browser` | Keyboard, search-journey and responsive-layout checks in Chrome at 320, 390, 768 and 1280 px. Screenshots go to `test-results/browser/` (untracked). |
+| `npm run test:db` | Prisma-level database tests against a real PostgreSQL database. Runs only when `TEST_DATABASE_URL` points to a disposable, already-migrated database; otherwise every test is reported as skipped. |
+| `npm run prisma:validate` / `npm run prisma:generate` | Validate the schema / regenerate the client. |
+| `npm run db:migrate` | Apply committed migrations (`prisma migrate deploy`). |
+| `npm run db:migrate:status` | Show migration status. |
+| `npm run db:seed` | Upsert the fictional development records (safe to run repeatedly). |
+| `npm run db:verify` | Read-only check of the seeded records and key invariants. Prints names, DOC numbers and roles only for the seed's own fictional records; anything else appears only as a count and fails verification. |
+
+Database workflow against an authorized development database: `npm run db:migrate`, `npm run db:seed` (twice is fine), then `npm run db:verify`. The seed refuses to run when `NODE_ENV=production` or when the database already holds records not marked fictional, and it never deletes data. Every seeded grant is attributed: a fictional administrator (no credentials; stands in for the controlled setup command, which is not built yet) grants supervisors and the reviewer, who grant the rest. For `npm run test:db`, first migrate the disposable test database (`DATABASE_URL=<test url> npx prisma migrate deploy`), then set `TEST_DATABASE_URL`.
+
+Search criteria travel only in POST bodies, which are never logged; server logs record request paths without query strings, and search result pages are sent with `Cache-Control: no-store`. Error logs keep the error name, code, call-site frames and a reference shown on the error page, never the error message.
+
+### Health response
+
+`GET /health` reports only checks the process performs. Today that is the database: `skipped` when `DATABASE_URL` is unset, `pass` after a `SELECT 1` succeeds, or `fail` with HTTP 503. Storage, email, scanning and scheduled jobs do not exist yet and are not listed.
+
+### Layout
+
+- `src/` server code: `server.js` (entry), `app.js` (Express app factory), `config.js`, `db.js`, `log-safety.js`, `routes/` (search, program profiles, health, closed areas), `middleware/`, and `catalog/` (search and sort rules in `search.js`, program profiles in `profile.js`, the day-60 freshness rule in `freshness.js`, cost conversion in `costs.js`, distance in `geo.js`, demo reference points, the shared listing shape, the demo and database catalog sources, and display text in `format.js`).
+- `views/` EJS pages and partials. `public/` static assets served at `/assets` (CSS, icon and `js/search-form.js`).
+- `prisma/` schema, migrations, fictional seed (`seed-data.js`, `seed-apply.js`, `seed.js`). `scripts/` syntax check and seed verification (`scripts/lib/seed-report.js`). `test/` automated tests.
+- `private-storage/` (untracked) is the default private file directory. Configuration rejects any location physically inside `public/` or `views/`, following symbolic links and Windows junctions, and checks again after creating the directory.
+
+### Dependencies
+
+| Package | Version | Why |
+| --- | --- | --- |
+| express | 5.3.0 | Approved web framework; current 5.x release with October 2026 security fixes. |
+| ejs | 7.0.2 | Approved templating; same long-time maintainer; includes the v6 prototype-pollution mitigation. |
+| helmet | 8.3.0 | Maintained security headers. The Content Security Policy is configured explicitly rather than relying on defaults. |
+| otpauth | 9.6.0 | Generates and verifies standard time-based authenticator codes. The lockfile pins its only dependency, `@noble/hashes` 2.4.0. [OTPAuth documentation](https://hectorm.github.io/otpauth/classes/TOTP.html) |
+| @prisma/client, @prisma/adapter-pg | 7.10.1 | Approved ORM. Prisma 7 requires a driver adapter; `adapter-pg` uses `pg`. |
+| prisma (dev) | 7.10.1 | Schema, migrations, client generation. The CLI's `latest` npm tag points to an 8.0 release candidate; the stable 7.x release is pinned deliberately. |
+| playwright-core (dev) | 1.64.1 | Drives the installed Chrome for keyboard/layout checks without downloading browsers. |
+| @electric-sql/pglite (dev) | 0.4.3 | Runs the migration's integrity rules in `npm test` without a database service. Same version Prisma already installs, so only one copy exists. Not a substitute for real PostgreSQL. |
+
+No `dotenv` (Node's `--env-file-if-exists` and `process.loadEnvFile` are stable in Node 24), no test framework (built-in `node:test`) and no nodemon (`node --watch`).
+
+## Project chats and coordination
+
+The repository lives at `C:\Users\amber\Desktop\Projects\SteadRoute`, kept separate from the professional portfolio. The old `SteadRoute_Coding_Starter.zip` transport copy is ignored by Git; do not extract it over the current files. Two focused chats work on the project:
+
+- **SteadRoute Build and Prompts:** concise task prompts, code, tests, reviews and milestone status.
 - **SteadRoute Stakeholder Outreach:** email drafts, interview preparation and feedback notes.
 
 Use `docs/BUILD_STATUS.md` to continue development and `docs/STAKEHOLDER_FEEDBACK.md` to hand feedback to the Build chat. Treat this as a coordination process, not an automatic synchronization guarantee.
@@ -31,13 +148,14 @@ Use `docs/BUILD_STATUS.md` to continue development and `docs/STAKEHOLDER_FEEDBAC
 - `docs/STAKEHOLDER_OUTREACH.md`: consolidated contacts, personalized/general email drafts, shareable overview and provider/DOC questions.
 - `docs/outreach/SteadRoute_Stakeholder_Overview.pdf`: the prepared one-page email attachment.
 - `docs/STAKEHOLDER_FEEDBACK.md`: outreach attempts, interview findings and change-review template.
-
-Stakeholder nonresponse is not a development dependency. Continue the approved build with documented assumptions, meaningful tests and fictional demonstration records; real deployment and claimed validation retain their actual evidence/authorization requirements.
-- `prompts/01-foundation.md`: the first bounded implementation prompt.
-- `prompts/00-visual-concepts.md`: retained concept-creation reference; existing previews will be reviewed after the working core journey.
 - `docs/BUILD_HANDOFF.md`: continuing Build & Prompts workflow, default tool roles and handoff contract.
+- `docs/design-concepts/`: three interactive visual concept previews for the later owner selection.
+- `prompts/01-foundation.md`: the milestone 1 implementation prompt.
+- `prompts/00-visual-concepts.md`: retained concept-creation reference; the existing previews will be reviewed after the working core journey.
 - `prompts/02-stakeholder-outreach.md`: initialize the separate outreach chat.
 
-## Begin coding
+Stakeholder nonresponse is not a development dependency. Continue the approved build with documented assumptions, meaningful tests and fictional demonstration records; real deployment and claimed validation retain their actual evidence/authorization requirements.
 
-Both project chats are set up according to the owner. Continue in Build & Prompts: Codex prepares the bounded Claude Code foundation prompt from prompts/01-foundation.md; Amber runs it in Claude. Next build the tested core research journey with provisional accessible UI, then review the three existing concepts and record the owner's selection before expanding the remaining workspaces. Either tool may switch planning/implementation roles through the shared handoff; keep one implementation writer. No service credentials are included. Configure secrets outside chat when required. Hosting provisioning, paid calls, committing and deployment require separate authorization. Do not create prompt history; keep concise current status and decisions instead.
+## Build sequence
+
+See `docs/BUILD_PLAN.md` for the full sequence. Amber chose Wayfinder and deferred restyling while feature work continues. Personal saves depend on participant sign-in. The active implementation writer and verified results are in `docs/BUILD_STATUS.md`.

@@ -1,0 +1,29 @@
+<%- include("partials/top") %>
+    <div class="measure">
+      <h1>Find housing that supports your next steps</h1>
+      <p class="lede">Explore reviewed Arizona transitional housing and sober living programs that accept people returning from incarceration.</p>
+    </div>
+<%- include("partials/demo-notice") %>
+    <form class="search-form search-form--home" action="/search" method="post" aria-label="Search housing programs">
+<%- include("partials/search-fields", { showFieldNotes: true }) %>
+      <div class="form-actions">
+        <button class="button button--primary" type="submit">Search programs</button>
+        <a class="button button--secondary" href="/search">Browse all programs</a>
+      </div>
+    </form>
+
+    <section class="measure section" aria-labelledby="choices-heading">
+      <h2 id="choices-heading">Your choices stay yours</h2>
+      <p>Search preferences are temporary. Searching does not share anything with a program.</p>
+    </section>
+
+    <details class="disclosure measure">
+      <summary>What SteadRoute is planned to include</summary>
+      <ul>
+        <li>Reporting a concern about a program detail, and asking programs questions, after sign-in.</li>
+        <li>More search filters, including family, employment, transportation and accessibility.</li>
+        <li>Saved programs after sign-in.</li>
+        <li>Staff-supported applications that you review and approve before anything is sent.</li>
+      </ul>
+    </details>
+<%- include("partials/bottom") %>

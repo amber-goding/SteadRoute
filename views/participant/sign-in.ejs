@@ -1,0 +1,27 @@
+<%- include("../partials/top") %>
+<section class="measure">
+  <h1>Participant sign-in</h1>
+  <p><strong><%= facility.name %></strong> · <%= facility.agency.name %></p>
+  <% if (isDemo) { %><p>Fictional demo. Enter only demo account details.</p><% } %>
+  <% if (error) { %><p class="error-summary" role="alert"><%= error %></p><% } %>
+  <form method="post" action="<%= action %>">
+    <input type="hidden" name="csrf" value="<%= csrf %>">
+    <div class="field">
+      <label for="doc-number">DOC number</label>
+      <input class="input" id="doc-number" name="docNumber" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" required>
+    </div>
+    <div class="field">
+      <label for="participant-password">Password</label>
+      <input class="input" id="participant-password" name="password" type="password" autocomplete="off" required>
+    </div>
+    <button class="button button--primary" type="submit">Sign in</button>
+  </form>
+  <% if (canUseCode) { %>
+    <ul>
+      <li><a href="/participant/activate/<%= facility.id %>">Activate with a staff code</a></li>
+      <li><a href="/participant/reset/<%= facility.id %>">Reset with a staff code</a></li>
+    </ul>
+  <% } %>
+  <p>Ask facility staff if you need help signing in.</p>
+</section>
+<%- include("../partials/bottom") %>

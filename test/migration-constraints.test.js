@@ -1,0 +1,442 @@
+// Database rule regression on the PGlite engine (PostgreSQL compiled to
+// WebAssembly, in-process). Applies the committed migration SQL to a fresh
+// in-memory database and checks that each integrity rule accepts or rejects
+// as designed. This is not a substitute for a real PostgreSQL server or
+// Neon; `npm run test:db` covers Prisma against a real database.
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import { PROJECT_ROOT } from "../src/config.js";
+
+const id = (suffix) => `00000000-0000-4000-8000-${suffix.padStart(12, "0")}`;
+const A1 = id("a1"), A2 = id("a2"), F1 = id("f1"), S1 = id("51"), S2 = id("52"), P1 = id("91"), O1 = id("01"), G1 = id("61"), L1 = id("11"), Q1 = id("c1");
+
+const BASE = `
+INSERT INTO agencies (id, code, name, is_fictional, updated_at) VALUES ('${A1}','T1','Test agency',true,now()), ('${A2}','T2','Other agency',true,now());
+INSERT INTO facilities (id, agency_id, code, name, city, state, is_fictional, updated_at) VALUES ('${F1}','${A1}','F1','Test facility','Flagstaff','AZ',true,now());
+INSERT INTO accounts (id, display_name, category, organizational_email, is_fictional, updated_at) VALUES
+  ('${S1}','Staff one','PROFESSIONAL','staff1@fictional-demo.example',true,now()),
+  ('${S2}','Staff two','PROFESSIONAL','staff2@fictional-demo.example',true,now());
+INSERT INTO accounts (id, display_name, category, issuing_agency_id, doc_number, is_fictional, updated_at) VALUES ('${P1}','Participant','PARTICIPANT','${A1}','00123',true,now());
+INSERT INTO organizations (id, legal_name, is_fictional, updated_at) VALUES ('${O1}','Org',true,now());
+INSERT INTO programs (id, organization_id, name, category, updated_at) VALUES ('${G1}','${O1}','Program','TRANSITIONAL_HOUSING',now());
+INSERT INTO locations (id, city, state, is_fictional, updated_at) VALUES ('${L1}','Bullhead City','AZ',true,now());
+INSERT INTO program_locations (id, program_id, location_id, updated_at) VALUES ('${Q1}','${G1}','${L1}',now());
+`;
+
+const acct = (cols, vals) => `INSERT INTO accounts (id, display_name, is_fictional, updated_at, ${cols}) VALUES (gen_random_uuid(), 'X', true, now(), ${vals})`;
+const assign = (cols, vals) => `INSERT INTO access_assignments (id, updated_at, ${cols}) VALUES (gen_random_uuid(), now(), ${vals})`;
+const granted = (extraCols = "", extraVals = "") =>
+  assign(`account_id, permission_group, scope_type, facility_id, granted_at, grant_source, granted_by_id${extraCols}`, `'${S1}','COIII','FACILITY','${F1}', now(), 'ACCOUNT', '${S2}'${extraVals}`);
+const setupAdmin = (account, extraCols = "", extraVals = "") =>
+  assign(`account_id, permission_group, scope_type, status, granted_at, grant_source${extraCols}`, `'${account}','ADMINISTRATOR','PLATFORM','ACTIVE', now(), 'SETUP_COMMAND'${extraVals}`);
+const listing = (cols, vals) => `INSERT INTO listing_versions (id, program_location_id, listing_type, updated_at, ${cols}) VALUES (gen_random_uuid(), '${Q1}', 'RESEARCH', now(), ${vals})`;
+const published = (n, status) => listing("version_number, status, reviewed_by_id, reviewed_at, published_by_id, published_at, last_valid_confirmation_at", `${n}, '${status}', '${S1}', now(), '${S1}', now(), now()`);
+const evidence = (cols, vals) =>
+  `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${id("e0")}', '${Q1}', 'RESEARCH', 1, now()); INSERT INTO source_evidence (id, listing_version_id, field_key, updated_at, ${cols}) VALUES (gen_random_uuid(), '${id("e0")}', 'summary', now(), ${vals})`;
+// A fact row (fact_key, state, statement) on its own draft listing version.
+const factVersion = id("e1");
+const fact = (vals, factId = id("fa1")) =>
+  `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_facts (id, listing_version_id, fact_key, state, statement, updated_at) VALUES ('${factId}', '${factVersion}', ${vals}, now())`;
+// A typed wait row (activity, state, days, note) on its own draft listing version.
+// A typed family fact row on its own draft listing version.
+const family = (vals, factId = id("ca1")) =>
+  `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_family_facts (id, listing_version_id, topic, state, max_count, min_age_years, max_age_years, note, updated_at) VALUES ('${factId}', '${factVersion}', ${vals}, now())`;
+// A typed employment fact row (topic, state, note) on its own draft listing version.
+const employment = (vals, factId = id("cb1")) =>
+  `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_employment_facts (id, listing_version_id, topic, state, note, updated_at) VALUES ('${factId}', '${factVersion}', ${vals}, now())`;
+// A typed transportation fact row (topic, state, charge_state, charge_cents, charge_basis, destinations, note) on its own draft listing version.
+const transport = (vals, factId = id("cd1")) =>
+  `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_transport_facts (id, listing_version_id, topic, state, charge_state, charge_cents, charge_basis, destinations, note, updated_at) VALUES ('${factId}', '${factVersion}', ${vals}, now())`;
+// A typed accessibility fact row (topic, state, scope, note) on its own draft listing version.
+const access = (vals, factId = id("cf1")) =>
+  `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_accessibility_facts (id, listing_version_id, topic, state, scope, note, updated_at) VALUES ('${factId}', '${factVersion}', ${vals}, now())`;
+// A typed financial assistance fact row (topic, state, documentation, note) on its own draft listing version.
+const aid = (vals, factId = id("d11")) =>
+  `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_aid_facts (id, listing_version_id, topic, state, documentation, note, updated_at) VALUES ('${factId}', '${factVersion}', ${vals}, now())`;
+const wait = (vals, waitId = id("da1")) =>
+  `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_wait_periods (id, listing_version_id, activity, state, days, note, updated_at) VALUES ('${waitId}', '${factVersion}', ${vals}, now())`;
+const profile = `INSERT INTO participant_profiles (id, account_id, current_facility_id, updated_at) VALUES ('${id("d1")}', '${P1}', '${F1}', now())`;
+const capability = (cols, vals) => `${profile}; INSERT INTO participant_capabilities (id, participant_profile_id, facility_id, updated_at, ${cols}) VALUES ('${id("d2")}', '${id("d1")}', '${F1}', now(), ${vals})`;
+const validPasswordHash = `scrypt-v1$${"a".repeat(32)}$${"b".repeat(64)}`;
+const credential = (account = P1, category = "PARTICIPANT", hash = validPasswordHash) =>
+  `INSERT INTO participant_credentials (account_id, account_category, password_hash) VALUES ('${account}','${category}','${hash}')`;
+const professionalCredential = (account = S1, category = "PROFESSIONAL") =>
+  `INSERT INTO professional_credentials (account_id, account_category, password_hash) VALUES ('${account}','${category}','${validPasswordHash}')`;
+const professionalChallenge = (attempts, duration = "5 minutes") =>
+  `INSERT INTO professional_challenges (token_hash, account_id, revision, created_at, expires_at, attempts)
+    VALUES ('${"f".repeat(64)}','${S1}',1,now(),now() + interval '${duration}',${attempts})`;
+const storedSession = (hash = "c".repeat(64), lastActivity = "now()") =>
+  `INSERT INTO participant_sessions (token_hash, account_id, facility_id, created_at, last_activity_at) VALUES ('${hash}','${P1}','${F1}',now(),${lastActivity})`;
+const issuer = id("a51");
+const createIssuer = `INSERT INTO access_assignments (id, account_id, permission_group, scope_type, facility_id, status, granted_at, grant_source, granted_by_id, updated_at)
+  VALUES ('${issuer}','${S1}','COIII','FACILITY','${F1}','ACTIVE',now(),'ACCOUNT','${S2}',now())`;
+const accessCode = (purpose, lifetime, digest = "d".repeat(64), attempts = 0) =>
+  `INSERT INTO participant_access_codes (id, account_id, facility_id, assignment_id, purpose, digest, issued_at, expires_at, attempts)
+    VALUES (gen_random_uuid(),'${P1}','${F1}','${issuer}','${purpose}','${digest}',now(),now() + interval '${lifetime}',${attempts})`;
+
+// PostgreSQL evaluates CHECK constraints in alphabetical order by name, so
+// each rejected case breaks exactly one rule.
+const GROUPS = {
+  "participant identity": [
+    ["participant without DOC identity", acct("category", "'PARTICIPANT'"), "accounts_identity_by_category_check"],
+    ["duplicate agency + DOC number", acct("category, issuing_agency_id, doc_number", `'PARTICIPANT','${A1}','00123'`), "accounts_issuing_agency_id_doc_number_key"],
+    ["same DOC number at another agency", acct("category, issuing_agency_id, doc_number", `'PARTICIPANT','${A2}','00123'`), null],
+    ["professional with DOC identity", acct("category, issuing_agency_id, doc_number", `'PROFESSIONAL','${A1}','777'`), "accounts_identity_by_category_check"],
+    ["participant with organizational email", acct("category, issuing_agency_id, doc_number, organizational_email", `'PARTICIPANT','${A1}','888','p@fictional-demo.example'`), "accounts_identity_by_category_check"],
+    ["uppercase organizational email", acct("category, organizational_email", `'PROFESSIONAL','Mixed@Fictional-Demo.example'`), "accounts_email_lowercase_check"],
+    ["DOC number containing whitespace", acct("category, issuing_agency_id, doc_number", `'PARTICIPANT','${A1}','12 34'`), "accounts_doc_number_text_check"],
+    ["closed account without closed_at", acct("category, status, organizational_email", `'PROFESSIONAL','CLOSED','closed@fictional-demo.example'`), "accounts_closed_at_check"],
+    ["profile for a professional account", `INSERT INTO participant_profiles (id, account_id, current_facility_id, updated_at) VALUES (gen_random_uuid(), '${S1}', '${F1}', now())`, "participant_profiles_account_id_account_category_fkey"],
+    ["second profile for one participant", `${profile}; INSERT INTO participant_profiles (id, account_id, current_facility_id, updated_at) VALUES (gen_random_uuid(), '${P1}', '${F1}', now())`, "participant_profiles_account_id_key"],
+    ["unknown release certainty with a date", `INSERT INTO participant_profiles (id, account_id, current_facility_id, release_date, updated_at) VALUES (gen_random_uuid(), '${P1}', '${F1}', '2027-01-01', now())`, "participant_profiles_release_date_check"],
+  ],
+  "participant access storage": [
+    ["credential and token digest for a participant", `${credential()}; ${storedSession()}`, null],
+    ["a credential claiming professional category", credential(S1, "PROFESSIONAL"), "participant_credentials_category_check"],
+    ["a credential claiming a staff account is a participant", credential(S1), "participant_credentials_account_id_account_category_fkey"],
+    ["a plaintext password", credential(P1, "PARTICIPANT", "fake plaintext password"), "participant_credentials_hash_check"],
+    ["a session without a credential", storedSession(), "participant_sessions_account_id_fkey"],
+    ["a session bearer token instead of its digest", `${credential()}; ${storedSession("c".repeat(43))}`, "participant_sessions_token_hash_check"],
+    ["a session whose activity precedes creation", `${credential()}; ${storedSession(undefined, "now() - interval '1 millisecond'")}`, "participant_sessions_activity_check"],
+  ],
+  "staff-issued codes": [
+    ["a fresh activation code for 24 elapsed hours", `${createIssuer}; ${accessCode("ACTIVATION", "24 hours")}`, null],
+    ["a reset code for more than 15 minutes", `${createIssuer}; ${accessCode("RESET", "16 minutes")}`, "participant_access_codes_lifetime_check"],
+    ["a readable code stored instead of its digest", `${createIssuer}; ${accessCode("RESET", "15 minutes", "ABCD-EFGH-JKLM-NPQR-STUV")}`, "participant_access_codes_digest_check"],
+    ["a fifth failed attempt leaving the code usable", `${createIssuer}; ${accessCode("RESET", "15 minutes", undefined, 5)}`, "participant_access_codes_attempts_check"],
+    ["two open codes for one account", `${createIssuer}; ${accessCode("ACTIVATION", "24 hours")}; ${accessCode("ACTIVATION", "24 hours", "e".repeat(64))}`, "participant_access_codes_one_open"],
+    ["replacing a closed code", `${createIssuer}; ${accessCode("ACTIVATION", "24 hours")}; UPDATE participant_access_codes
+      SET ended_at = now(), end_reason = 'REPLACED'; ${accessCode("ACTIVATION", "24 hours", "e".repeat(64))}`, null],
+  ],
+  "professional MFA storage": [
+    ["a professional password before authenticator confirmation", professionalCredential(), null],
+    ["a professional credential for a participant account", professionalCredential(P1), "professional_credentials_account_id_account_category_fkey"],
+    ["confirmation time without an encrypted key and accepted step", `${professionalCredential()}; UPDATE professional_credentials SET confirmed_at = now()`, "professional_credentials_authenticator_check"],
+    ["a professional login challenge with more than five attempts", `${professionalCredential()}; ${professionalChallenge(6)}`, "professional_challenges_attempts_check"],
+    ["a professional login challenge lasting longer than five minutes", `${professionalCredential()}; ${professionalChallenge(0, "6 minutes")}`, "professional_challenges_lifetime_check"],
+  ],
+  "role and scope": [
+    ["role for a participant account", assign("account_id, permission_group, scope_type, facility_id", `'${P1}','COIII','FACILITY','${F1}'`), "access_assignments_account_id_account_category_fkey"],
+    ["role row claiming participant category", assign("account_id, account_category, permission_group, scope_type, facility_id", `'${P1}','PARTICIPANT','COIII','FACILITY','${F1}'`), "access_assignments_professional_account_check"],
+    ["COIII with platform scope", assign("account_id, permission_group, scope_type", `'${S1}','COIII','PLATFORM'`), "access_assignments_group_scope_check"],
+    ["provider manager with facility scope", assign("account_id, permission_group, scope_type, facility_id", `'${S1}','PROVIDER_MANAGER','FACILITY','${F1}'`), "access_assignments_group_scope_check"],
+    ["administrator with organization scope", assign("account_id, permission_group, scope_type, organization_id", `'${S1}','ADMINISTRATOR','ORGANIZATION','${O1}'`), "access_assignments_group_scope_check"],
+    ["facility scope without facility", assign("account_id, permission_group, scope_type", `'${S1}','COIII','FACILITY'`), "access_assignments_scope_reference_check"],
+    ["facility scope with an extra organization", assign("account_id, permission_group, scope_type, facility_id, organization_id", `'${S1}','COIII','FACILITY','${F1}','${O1}'`), "access_assignments_scope_reference_check"],
+    ["platform scope with a facility", assign("account_id, permission_group, scope_type, facility_id", `'${S1}','DESIGNATED_REVIEWER','PLATFORM','${F1}'`), "access_assignments_scope_reference_check"],
+    ["valid pending role/scope combinations", [
+      assign("account_id, permission_group, scope_type, facility_id", `'${S1}','COIII','FACILITY','${F1}'`),
+      assign("account_id, permission_group, scope_type, program_id", `'${S1}','INTAKE_STAFF','PROGRAM','${G1}'`),
+      assign("account_id, permission_group, scope_type, organization_id", `'${S1}','PROVIDER_MANAGER','ORGANIZATION','${O1}'`),
+      assign("account_id, permission_group, scope_type", `'${S1}','DESIGNATED_REVIEWER','PLATFORM'`),
+    ].join("; "), null],
+  ],
+  "access-change attribution": [
+    ["active assignment without granted_at", assign("account_id, permission_group, scope_type, facility_id, status", `'${S1}','COIII','FACILITY','${F1}','ACTIVE'`), "access_assignments_status_dates_check"],
+    ["grant with no granting account", assign("account_id, permission_group, scope_type, facility_id, status, granted_at, grant_source", `'${S1}','COIII','FACILITY','${F1}','ACTIVE', now(), 'ACCOUNT'`), "access_assignments_grant_attribution_check"],
+    ["grant time without a grant source", assign("account_id, permission_group, scope_type, facility_id, status, granted_at, granted_by_id", `'${S1}','COIII','FACILITY','${F1}','ACTIVE', now(), '${S2}'`), "access_assignments_grant_attribution_check"],
+    ["grantor recorded without a grant time", assign("account_id, permission_group, scope_type, facility_id, grant_source, granted_by_id", `'${S1}','COIII','FACILITY','${F1}','ACCOUNT','${S2}'`), "access_assignments_grant_attribution_check"],
+    ["setup command granting a non-administrator", assign("account_id, permission_group, scope_type, facility_id, status, granted_at, grant_source", `'${S1}','COIII','FACILITY','${F1}','ACTIVE', now(), 'SETUP_COMMAND'`), "access_assignments_grant_attribution_check"],
+    ["setup command naming an account", assign("account_id, permission_group, scope_type, status, granted_at, grant_source, granted_by_id", `'${S1}','ADMINISTRATOR','PLATFORM','ACTIVE', now(), 'SETUP_COMMAND', '${S2}'`), "access_assignments_grant_attribution_check"],
+    ["setup command creating the first administrator", setupAdmin(S1), null],
+    ["second setup-command administrator grant", `${setupAdmin(S1)}; ${setupAdmin(S2)}`, "access_assignments_one_setup_command_grant"],
+    ["new setup-command grant after the first was revoked", `${setupAdmin(S1, ", revoked_at, revoked_by_id, revocation_reason", `, now(), '${S2}', 'Fictional revocation'`).replace("'ACTIVE'", "'REVOKED'")}; ${setupAdmin(S2)}`, "access_assignments_one_setup_command_grant"],
+    ["later administrator granted by the first administrator's account", `${setupAdmin(S1)}; ${assign("account_id, permission_group, scope_type, status, granted_at, grant_source, granted_by_id", `'${S2}','ADMINISTRATOR','PLATFORM','ACTIVE', now(), 'ACCOUNT', '${S1}'`)}`, null],
+    ["account granting itself", assign("account_id, permission_group, scope_type, facility_id, status, granted_at, grant_source, granted_by_id", `'${S1}','COIII','FACILITY','${F1}','ACTIVE', now(), 'ACCOUNT', '${S1}'`), "access_assignments_no_self_grant_check"],
+    ["active grant attributed to another account", granted(", status", ", 'ACTIVE'"), null],
+    ["suspension without actor or reason", granted(", status, suspended_at", ", 'SUSPENDED', now()"), "access_assignments_suspension_record_check"],
+    ["suspension with a blank reason", granted(", status, suspended_at, suspended_by_id, suspension_reason", `, 'SUSPENDED', now(), '${S2}', '   '`), "access_assignments_suspension_record_check"],
+    ["suspension reason without actor", granted(", status, suspended_at, suspension_reason", ", 'SUSPENDED', now(), 'Fictional reason'"), "access_assignments_suspension_record_check"],
+    ["attributed suspension", granted(", status, suspended_at, suspended_by_id, suspension_reason", `, 'SUSPENDED', now(), '${S2}', 'Fictional reason'`), null],
+    ["revocation without a reason", granted(", status, revoked_at, revoked_by_id", `, 'REVOKED', now(), '${S2}'`), "access_assignments_revocation_record_check"],
+    ["revoked status with no revocation record", granted(", status", ", 'REVOKED'"), "access_assignments_status_dates_check"],
+    ["attributed revocation", granted(", status, revoked_at, revoked_by_id, revocation_reason", `, 'REVOKED', now(), '${S2}', 'Fictional reason'`), null],
+    ["enabled capability without actor", capability("inquiries_enabled", "true"), "participant_capabilities_attribution_check"],
+    ["capability change time without actor", capability("last_changed_at", "now()"), "participant_capabilities_attribution_check"],
+    ["attributed capability change", capability("inquiries_enabled, last_changed_by_id, last_changed_at", `true, '${S2}', now()`), null],
+    ["blank capability change reason", `${capability("inquiries_enabled, last_changed_by_id, last_changed_at", `true, '${S2}', now()`)}; INSERT INTO participant_capability_changes (id, capability_id, inquiries_enabled, applications_enabled, changed_by_id, changed_at, reason) VALUES (gen_random_uuid(), '${id("d2")}', true, false, '${S2}', now(), '  ')`, "participant_capability_changes_reason_check"],
+  ],
+  "catalog facts and publication": [
+    ["unknown recurring cost stored as zero (period and basis present)", listing("version_number, recurring_cost_state, recurring_cost_min_cents, recurring_cost_max_cents, recurring_billing_period, recurring_cost_basis", "1,'UNKNOWN',0,0,'WEEKLY','PER_PERSON'"), "listing_versions_recurring_cost_state_check"],
+    ["unknown recurring cost stored as zero (no period)", listing("version_number, recurring_cost_state, recurring_cost_min_cents, recurring_cost_max_cents", "1,'UNKNOWN',0,0"), "listing_versions_recurring_cost_amounts_check"],
+    ["confirmed recurring cost without basis", listing("version_number, recurring_cost_state, recurring_cost_min_cents, recurring_cost_max_cents, recurring_billing_period", "1,'CONFIRMED',15000,15000,'WEEKLY'"), "listing_versions_recurring_cost_state_check"],
+    ["conditional amount without billing period", listing("version_number, recurring_cost_state, recurring_cost_max_cents", "1,'CONDITIONAL',15000"), "listing_versions_recurring_cost_amounts_check"],
+    ["recurring minimum above maximum", listing("version_number, recurring_cost_state, recurring_cost_min_cents, recurring_cost_max_cents, recurring_billing_period, recurring_cost_basis", "1,'CONFIRMED',20000,15000,'WEEKLY','PER_PERSON'"), "listing_versions_recurring_cost_amounts_check"],
+    ["negative recurring cost", listing("version_number, recurring_cost_state, recurring_cost_min_cents, recurring_cost_max_cents, recurring_billing_period, recurring_cost_basis", "1,'CONFIRMED',-1,100,'WEEKLY','PER_PERSON'"), "listing_versions_recurring_cost_amounts_check"],
+    ["unknown upfront cost stored as zero", listing("version_number, upfront_cost_state, upfront_cost_cents", "1,'UNKNOWN',0"), "listing_versions_upfront_cost_check"],
+    ["confirmed zero upfront cost", listing("version_number, upfront_cost_state, upfront_cost_cents", "1,'CONFIRMED',0"), null],
+    ["version number zero", listing("version_number", "0"), "listing_versions_version_number_check"],
+    ["two published versions for one program-location", `${published(1, "PUBLISHED")}; ${published(2, "PUBLISHED")}`, "listing_versions_one_published_per_program_location"],
+    ["superseded plus published", `${published(1, "SUPERSEDED")}; ${published(2, "PUBLISHED")}`, null],
+    ["published without reviewer", listing("version_number, status, reviewed_at, published_by_id, published_at, last_valid_confirmation_at", `1,'PUBLISHED',now(),'${S1}',now(),now()`), "listing_versions_published_review_check"],
+    ["published without confirmation date", listing("version_number, status, reviewed_by_id, reviewed_at, published_by_id, published_at", `1,'PUBLISHED','${S1}',now(),'${S1}',now()`), "listing_versions_published_review_check"],
+    ["unpublished without unpublished_at", listing("version_number, status", "1,'UNPUBLISHED'"), "listing_versions_unpublished_at_check"],
+    ["research-only listing with applications enabled", `UPDATE program_locations SET applications_enabled = true WHERE id = '${Q1}'`, "program_locations_research_only_closed_check"],
+    ["participating listing with applications enabled", `UPDATE program_locations SET participation_status = 'PARTICIPATING', applications_enabled = true WHERE id = '${Q1}'`, null],
+    ["latitude without longitude", `INSERT INTO locations (id, city, state, public_latitude, coordinate_precision, is_fictional, updated_at) VALUES (gen_random_uuid(),'Kingman','AZ',35.18,'GENERALIZED',true,now())`, "locations_public_coordinates_check"],
+    ["coordinates without precision", `INSERT INTO locations (id, city, state, public_latitude, public_longitude, is_fictional, updated_at) VALUES (gen_random_uuid(),'Kingman','AZ',35.18,-114.05,true,now())`, "locations_public_coordinates_check"],
+    ["latitude out of range", `INSERT INTO locations (id, city, state, public_latitude, public_longitude, coordinate_precision, is_fictional, updated_at) VALUES (gen_random_uuid(),'Kingman','AZ',95,-114.05,'GENERALIZED',true,now())`, "locations_public_coordinates_check"],
+    ["lowercase state code", `INSERT INTO locations (id, city, state, is_fictional, updated_at) VALUES (gen_random_uuid(),'Kingman','az',true,now())`, "locations_state_check"],
+    ["undated evidence", evidence("source_type", "'PROVIDER_CONFIRMATION'"), "source_evidence_dated_check"],
+    ["webpage evidence without URL", evidence("source_type, retrieved_at", "'PUBLIC_WEBPAGE', now()"), "source_evidence_webpage_url_check"],
+    ["evidence with a javascript: URL", evidence("source_type, retrieved_at, source_url", "'PUBLIC_DOCUMENT', now(), 'javascript:alert(1)'"), "source_evidence_url_check"],
+    ["malformed EIN", `INSERT INTO organizations (id, legal_name, ein, is_fictional, updated_at) VALUES (gen_random_uuid(),'Org2','123456789',true,now())`, "organizations_ein_format_check"],
+  ],
+  "program-profile facts": [
+    ["unknown fact with a statement", fact("'EMPLOYMENT','UNKNOWN','Work may begin immediately'"), "listing_facts_statement_check"],
+    ["confirmed fact without a statement", fact("'EMPLOYMENT','CONFIRMED',NULL"), "listing_facts_statement_check"],
+    ["conditional fact with a blank statement", fact("'VISITORS','CONDITIONAL','   '"), "listing_facts_statement_check"],
+    ["confirmed fact of only a tab and a newline", fact(String.raw`'EMPLOYMENT','CONFIRMED',E'\t\n'`), "listing_facts_statement_check"],
+    ["conditional fact of only line breaks, a carriage return and tabs", fact(String.raw`'VISITORS','CONDITIONAL',E'\n\r\n\t \t\n'`), "listing_facts_statement_check"],
+    ["confirmed fact of only no-break, ideographic and byte-order-mark spaces", fact(String.raw`'SERVICES','CONFIRMED',E'\u00a0\u3000\ufeff\u2028'`), "listing_facts_statement_check"],
+    ["confirmed fact with visible text between tabs and newlines", fact(String.raw`'EMPLOYMENT','CONFIRMED',E'\t\nWork may begin immediately\n'`), null],
+    ["unknown fact with an empty statement", fact("'PHONE_USE','UNKNOWN',''"), "listing_facts_statement_check"],
+    ["unknown fact with a tab-only statement", fact(String.raw`'PHONE_USE','UNKNOWN',E'\t'`), "listing_facts_statement_check"],
+    ["unknown fact without a statement", fact("'PHONE_USE','UNKNOWN',NULL"), null],
+    ["confirmed and conditional facts with statements", `${fact("'EMPLOYMENT','CONFIRMED','Work may begin immediately'")}; ${fact("'VISITORS','CONDITIONAL','Visits by arrangement'", id("fa2"))}`, null],
+    ["the same topic twice for one version", `${fact("'EMPLOYMENT','CONFIRMED','Work may begin immediately'")}; ${fact("'EMPLOYMENT','UNKNOWN',NULL", id("fa2"))}`, "listing_facts_listing_version_id_fact_key_key"],
+    ["a fact for a missing listing version", `INSERT INTO listing_facts (id, listing_version_id, fact_key, state, updated_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'SERVICES', 'UNKNOWN', now())`, "listing_facts_listing_version_id_fkey"],
+  ],
+  // CHECK constraints run alphabetically (days before note), so each
+  // rejected case breaks exactly one rule.
+  "typed waiting periods": [
+    ["confirmed wait without days", wait("'VISITORS','CONFIRMED',NULL,NULL"), "listing_wait_periods_days_check"],
+    ["confirmed wait of -1 days", wait("'VISITORS','CONFIRMED',-1,NULL"), "listing_wait_periods_days_check"],
+    ["confirmed wait of 0 days (immediate access)", wait("'WORK_START','CONFIRMED',0,NULL"), null],
+    ["confirmed wait of 365 days", wait("'PHONE_USE','CONFIRMED',365,NULL"), null],
+    ["confirmed wait of 366 days (no one-year cap)", wait("'VISITORS','CONFIRMED',366,NULL"), null],
+    ["confirmed wait of 2147483647 days (the integer limit)", wait("'PHONE_USE','CONFIRMED',2147483647,NULL"), null],
+    ["unknown wait with days", wait("'VISITORS','UNKNOWN',7,NULL"), "listing_wait_periods_days_check"],
+    ["conditional wait with days", wait("'VISITORS','CONDITIONAL',7,'By arrangement'"), "listing_wait_periods_days_check"],
+    ["indefinite wait with days", wait("'PHONE_USE','INDEFINITE',30,'Until staff approval'"), "listing_wait_periods_days_check"],
+    ["unknown wait with a note", wait("'VISITORS','UNKNOWN',NULL,'Source is silent'"), "listing_wait_periods_note_check"],
+    ["conditional wait without a note", wait("'VISITORS','CONDITIONAL',NULL,NULL"), "listing_wait_periods_note_check"],
+    ["indefinite wait with only a tab and a newline as its note", wait(String.raw`'PHONE_USE','INDEFINITE',NULL,E'\t\n'`), "listing_wait_periods_note_check"],
+    ["confirmed wait with only spaces as its note", wait("'WORK_START','CONFIRMED',0,'   '"), "listing_wait_periods_note_check"],
+    ["confirmed wait with a limitation note", wait("'WORK_START','CONFIRMED',0,'Overnight shifts require staff approval.'"), null],
+    ["conditional and indefinite waits with notes", `${wait("'VISITORS','CONDITIONAL',NULL,'By arrangement with staff.'")}; ${wait("'PHONE_USE','INDEFINITE',NULL,'Phones are held until staff approval; no set time.'", id("da2"))}`, null],
+    ["unknown wait without days or note", wait("'PERSONAL_OUTINGS','UNKNOWN',NULL,NULL"), null],
+    ["the same activity twice for one version", `${wait("'VISITORS','CONFIRMED',7,NULL")}; ${wait("'VISITORS','CONFIRMED',14,NULL", id("da2"))}`, "listing_wait_periods_listing_version_id_activity_key"],
+    ["a wait for a missing listing version", `INSERT INTO listing_wait_periods (id, listing_version_id, activity, state, updated_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'VISITORS', 'UNKNOWN', now())`, "listing_wait_periods_listing_version_id_fkey"],
+  ],
+  // Columns: topic, state, max_count, min_age_years, max_age_years, note.
+  // CHECK constraints run alphabetically (limits before note).
+  "typed family facts": [
+    ["children accepted without a maximum number", family("'CHILDREN','AVAILABLE',NULL,0,12,NULL"), "listing_family_facts_limits_check"],
+    ["children accepted with a maximum of 0", family("'CHILDREN','AVAILABLE',0,0,12,NULL"), "listing_family_facts_limits_check"],
+    ["children accepted without an age range", family("'CHILDREN','AVAILABLE',3,NULL,NULL,NULL"), "listing_family_facts_limits_check"],
+    ["children accepted from age -1", family("'CHILDREN','AVAILABLE',3,-1,12,NULL"), "listing_family_facts_limits_check"],
+    ["children accepted up to age 18", family("'CHILDREN','AVAILABLE',3,0,18,NULL"), "listing_family_facts_limits_check"],
+    ["children accepted with the youngest age above the oldest", family("'CHILDREN','AVAILABLE',3,12,5,NULL"), "listing_family_facts_limits_check"],
+    ["children accepted, up to 3 aged 0 to 12", family("'CHILDREN','AVAILABLE',3,0,12,NULL"), null],
+    ["children accepted, 1 aged exactly 17", family("'CHILDREN','AVAILABLE',1,17,17,NULL"), null],
+    ["other members accepted without a maximum number", family("'OTHER_MEMBERS','AVAILABLE',NULL,NULL,NULL,NULL"), "listing_family_facts_limits_check"],
+    ["other members accepted with an age range", family("'OTHER_MEMBERS','AVAILABLE',2,18,99,NULL"), "listing_family_facts_limits_check"],
+    ["other members accepted, up to 2", family("'OTHER_MEMBERS','AVAILABLE',2,NULL,NULL,NULL"), null],
+    ["one combined household without a shared maximum", family("'COMBINED_HOUSEHOLD','AVAILABLE',NULL,NULL,NULL,NULL"), "listing_family_facts_limits_check"],
+    ["one combined household with a shared maximum of 1", family("'COMBINED_HOUSEHOLD','AVAILABLE',1,NULL,NULL,NULL"), "listing_family_facts_limits_check"],
+    ["one combined household with an age range", family("'COMBINED_HOUSEHOLD','AVAILABLE',4,0,17,NULL"), "listing_family_facts_limits_check"],
+    ["one combined household, up to 2 people in total", family("'COMBINED_HOUSEHOLD','AVAILABLE',2,NULL,NULL,NULL"), null],
+    ["mutually exclusive arrangements with a shared maximum", family("'COMBINED_HOUSEHOLD','NOT_AVAILABLE',4,NULL,NULL,NULL"), "listing_family_facts_limits_check"],
+    ["mutually exclusive arrangements", family("'COMBINED_HOUSEHOLD','NOT_AVAILABLE',NULL,NULL,NULL,'One kind of household member at a time.'"), null],
+    ["the largest database count as a maximum", family("'OTHER_MEMBERS','AVAILABLE',2147483647,NULL,NULL,NULL"), null],
+    ["children not accepted but with a maximum number", family("'CHILDREN','NOT_AVAILABLE',3,NULL,NULL,NULL"), "listing_family_facts_limits_check"],
+    ["conditional children with an age range", family("'CHILDREN','CONDITIONAL',NULL,0,12,'With approval'"), "listing_family_facts_limits_check"],
+    ["a partner accepted with a maximum number", family("'PARTNER','AVAILABLE',1,NULL,NULL,NULL"), "listing_family_facts_limits_check"],
+    ["childcare available with a maximum number", family("'CHILDCARE','AVAILABLE',5,NULL,NULL,NULL"), "listing_family_facts_limits_check"],
+    ["conditional childcare without a note", family("'CHILDCARE','CONDITIONAL',NULL,NULL,NULL,NULL"), "listing_family_facts_note_check"],
+    ["conditional partner with only a tab and a newline as its note", family(String.raw`'PARTNER','CONDITIONAL',NULL,NULL,NULL,E'\t\n'`), "listing_family_facts_note_check"],
+    ["unknown children with a note", family("'CHILDREN','UNKNOWN',NULL,NULL,NULL,'Source is silent'"), "listing_family_facts_note_check"],
+    ["not accepted with a note, and support available", `${family("'PARTNER','NOT_AVAILABLE',NULL,NULL,NULL,'Single residents only.'")}; ${family("'REUNIFICATION_SUPPORT','AVAILABLE',NULL,NULL,NULL,NULL", id("ca2"))}`, null],
+    ["conditional parenting support with a note", family("'PARENTING_SUPPORT','CONDITIONAL',NULL,NULL,NULL,'Weekly group by referral.'"), null],
+    ["the same topic twice for one version", `${family("'CHILDREN','NOT_AVAILABLE',NULL,NULL,NULL,NULL")}; ${family("'CHILDREN','UNKNOWN',NULL,NULL,NULL,NULL", id("ca2"))}`, "listing_family_facts_listing_version_id_topic_key"],
+    ["a family fact for a missing listing version", `INSERT INTO listing_family_facts (id, listing_version_id, topic, state, updated_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'CHILDCARE', 'UNKNOWN', now())`, "listing_family_facts_listing_version_id_fkey"],
+  ],
+  "typed employment facts": [
+    ["conditional overnight shifts without a note", employment("'SHIFT_OVERNIGHT','CONDITIONAL',NULL"), "listing_employment_facts_note_check"],
+    ["conditional shifts with only a tab and a newline as the note", employment(String.raw`'SHIFT_EVENING','CONDITIONAL',E'\t\n'`), "listing_employment_facts_note_check"],
+    ["conditional shifts with only a no-break, em and ideographic space as the note", employment(String.raw`'SHIFT_WEEKEND','CONDITIONAL',E'\u00a0\u2003\u3000'`), "listing_employment_facts_note_check"],
+    ["unknown entry rule with a note", employment("'ENTRY_WITHOUT_JOB','UNKNOWN','Source is silent'"), "listing_employment_facts_note_check"],
+    ["available assistance with an empty note", employment("'EMPLOYMENT_ASSISTANCE','AVAILABLE',''"), "listing_employment_facts_note_check"],
+    ["not available training with a blank note", employment("'JOB_TRAINING','NOT_AVAILABLE','   '"), "listing_employment_facts_note_check"],
+    ["conditional overnight shifts with a condition", employment("'SHIFT_OVERNIGHT','CONDITIONAL','Overnight shifts require staff approval.'"), null],
+    ["available weekend shifts with an exception, and no job required, without notes", `${employment("'SHIFT_WEEKEND','AVAILABLE','Weekend shifts end by 10 p.m.'")}; ${employment("'ENTRY_WITHOUT_JOB','AVAILABLE',NULL", id("cb2"))}`, null],
+    ["a job required before entry, and unknown variable shifts", `${employment("'ENTRY_WITHOUT_JOB','NOT_AVAILABLE','A job offer is needed first.'")}; ${employment("'SHIFT_VARIABLE','UNKNOWN',NULL", id("cb2"))}`, null],
+    ["every topic once for one version", ["ENTRY_WITHOUT_JOB", "SHIFT_EVENING", "SHIFT_OVERNIGHT", "SHIFT_WEEKEND", "SHIFT_VARIABLE", "EMPLOYMENT_ASSISTANCE", "JOB_TRAINING"].map((topic, i) => employment(`'${topic}','AVAILABLE',NULL`, id(`cc${i}`))).join("; "), null],
+    ["the same topic twice for one version", `${employment("'JOB_TRAINING','NOT_AVAILABLE',NULL")}; ${employment("'JOB_TRAINING','UNKNOWN',NULL", id("cb2"))}`, "listing_employment_facts_listing_version_id_topic_key"],
+    ["an employment fact for a missing listing version", `INSERT INTO listing_employment_facts (id, listing_version_id, topic, state, updated_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'JOB_TRAINING', 'UNKNOWN', now())`, "listing_employment_facts_listing_version_id_fkey"],
+  ],
+  "typed transportation facts": [
+    ["a charged ride with an amount but no basis", transport("'WORK_RIDES','AVAILABLE','CHARGED',500,NULL,NULL,NULL"), "listing_transport_facts_charge_check"],
+    ["a charged ride with a basis but no amount", transport("'WORK_RIDES','AVAILABLE','CHARGED',NULL,'PER_RIDE',NULL,NULL"), "listing_transport_facts_charge_check"],
+    ["a charged ride of zero cents", transport("'WORK_RIDES','AVAILABLE','CHARGED',0,'PER_RIDE',NULL,NULL"), "listing_transport_facts_charge_check"],
+    ["a charged ride of a negative amount", transport("'WORK_RIDES','AVAILABLE','CHARGED',-5,'PER_RIDE',NULL,NULL"), "listing_transport_facts_charge_check"],
+    ["no extra charge with an amount", transport("'TRANSIT_PASS','AVAILABLE','NONE',500,'PER_RIDE',NULL,NULL"), "listing_transport_facts_charge_check"],
+    ["an unknown charge with an amount", transport("'TRANSIT_PASS','AVAILABLE','UNKNOWN',500,'PER_RIDE',NULL,NULL"), "listing_transport_facts_charge_check"],
+    ["a charge on nearby transit", transport("'NEARBY_TRANSIT','AVAILABLE','CHARGED',NULL,NULL,NULL,NULL"), "listing_transport_facts_charge_check"],
+    ["no extra charge on nearby transit", transport("'NEARBY_TRANSIT','AVAILABLE','NONE',NULL,NULL,NULL,NULL"), "listing_transport_facts_charge_check"],
+    ["a charge on a refused ride", transport("'WORK_RIDES','NOT_AVAILABLE','CHARGED',NULL,NULL,NULL,NULL"), "listing_transport_facts_charge_check"],
+    ["a charge on an unknown pass", transport("'TRANSIT_PASS','UNKNOWN','NONE',NULL,NULL,NULL,NULL"), "listing_transport_facts_charge_check"],
+    ["destinations on a refused ride", transport("'WORK_RIDES','NOT_AVAILABLE','UNKNOWN',NULL,NULL,'Anywhere',NULL"), "listing_transport_facts_destinations_check"],
+    ["destinations on an unknown pass", transport("'TRANSIT_PASS','UNKNOWN','UNKNOWN',NULL,NULL,'Anywhere',NULL"), "listing_transport_facts_destinations_check"],
+    ["blank destinations on an available ride", transport("'WORK_RIDES','AVAILABLE','UNKNOWN',NULL,NULL,'   ',NULL"), "listing_transport_facts_destinations_check"],
+    ["tab and newline destinations on an available ride", transport(String.raw`'WORK_RIDES','AVAILABLE','UNKNOWN',NULL,NULL,E'\t\n',NULL`), "listing_transport_facts_destinations_check"],
+    ["a conditional ride without a note", transport("'APPOINTMENT_RIDES','CONDITIONAL','UNKNOWN',NULL,NULL,NULL,NULL"), "listing_transport_facts_note_check"],
+    ["a conditional ride with a blank note", transport("'APPOINTMENT_RIDES','CONDITIONAL','UNKNOWN',NULL,NULL,NULL,'   '"), "listing_transport_facts_note_check"],
+    ["an unknown pass with a note", transport("'TRANSIT_PASS','UNKNOWN','UNKNOWN',NULL,NULL,NULL,'Source is silent'"), "listing_transport_facts_note_check"],
+    ["an available ride with an empty note", transport("'WORK_RIDES','AVAILABLE','UNKNOWN',NULL,NULL,NULL,''"), "listing_transport_facts_note_check"],
+    ["a paid ride whose amount is not confirmed", transport("'WORK_RIDES','AVAILABLE','CHARGED',NULL,NULL,NULL,NULL"), null],
+    ["a $5 ride and a $25 monthly pass", `${transport("'WORK_RIDES','AVAILABLE','CHARGED',500,'PER_RIDE','Work sites within 10 miles',NULL")}; ${transport("'TRANSIT_PASS','AVAILABLE','CHARGED',2500,'PER_MONTH',NULL,'Pass issued after 30 days.'", id("cd2"))}`, null],
+    ["a free pass and a weekly charge", `${transport("'TRANSIT_PASS','AVAILABLE','NONE',NULL,NULL,NULL,NULL")}; ${transport("'APPOINTMENT_RIDES','AVAILABLE','CHARGED',1250,'PER_WEEK','Medical offices',NULL", id("cd2"))}`, null],
+    ["appointment rides by arrangement, charge unknown", transport("'APPOINTMENT_RIDES','CONDITIONAL','UNKNOWN',NULL,NULL,NULL,'Rides to appointments by arrangement with staff.'"), null],
+    ["a conditional charged ride with its condition", transport("'WORK_RIDES','CONDITIONAL','CHARGED',NULL,NULL,'Work sites','By arrangement with staff.'"), null],
+    ["nearby transit with a note", transport("'NEARBY_TRANSIT','AVAILABLE','UNKNOWN',NULL,NULL,'Bus stops on the main road','Routes were not checked.'"), null],
+    ["a refused ride with a note and no charge", transport("'WORK_RIDES','NOT_AVAILABLE','UNKNOWN',NULL,NULL,NULL,'Residents use the bus.'"), null],
+    ["the largest database amount", transport("'WORK_RIDES','AVAILABLE','CHARGED',2147483647,'PER_RIDE',NULL,NULL"), null],
+    ["every topic once for one version", ["WORK_RIDES", "APPOINTMENT_RIDES", "TRANSIT_PASS", "NEARBY_TRANSIT"].map((topic, i) => transport(`'${topic}','AVAILABLE','UNKNOWN',NULL,NULL,NULL,NULL`, id(`ce${i}`))).join("; "), null],
+    ["the same topic twice for one version", `${transport("'TRANSIT_PASS','NOT_AVAILABLE','UNKNOWN',NULL,NULL,NULL,NULL")}; ${transport("'TRANSIT_PASS','UNKNOWN','UNKNOWN',NULL,NULL,NULL,NULL", id("cd2"))}`, "listing_transport_facts_listing_version_id_topic_key"],
+    ["a transportation fact for a missing listing version", `INSERT INTO listing_transport_facts (id, listing_version_id, topic, state, updated_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'TRANSIT_PASS', 'UNKNOWN', now())`, "listing_transport_facts_listing_version_id_fkey"],
+  ],
+  "typed accessibility facts": [
+    ["an available feature without a scope", access("'ROLL_IN_SHOWER','AVAILABLE',NULL,NULL"), "listing_accessibility_facts_scope_check"],
+    ["an available feature with a blank scope", access("'GRAB_BARS','AVAILABLE','   ',NULL"), "listing_accessibility_facts_scope_check"],
+    ["an available feature with an empty scope", access("'GRAB_BARS','AVAILABLE','',NULL"), "listing_accessibility_facts_scope_check"],
+    ["an available feature with a tab and newline scope", access(String.raw`'SHOWER_SEAT','AVAILABLE',E'\t\n',NULL`), "listing_accessibility_facts_scope_check"],
+    ["an available feature with a no-break, em and ideographic space scope", access(String.raw`'SHOWER_SEAT','AVAILABLE',E'\u00a0\u2003\u3000',NULL`), "listing_accessibility_facts_scope_check"],
+    ["a conditional feature without a scope", access("'SIGN_LANGUAGE_INTERPRETER','CONDITIONAL',NULL,'Needs three days notice.'"), "listing_accessibility_facts_scope_check"],
+    ["a refused feature with a scope", access("'ELEVATOR_ACCESS','NOT_AVAILABLE','Whole building',NULL"), "listing_accessibility_facts_scope_check"],
+    ["an unknown feature with a scope", access("'STEP_FREE_ENTRY','UNKNOWN','Entry',NULL"), "listing_accessibility_facts_scope_check"],
+    ["a conditional feature without a note", access("'SIGN_LANGUAGE_INTERPRETER','CONDITIONAL','Intake appointments',NULL"), "listing_accessibility_facts_note_check"],
+    ["a conditional feature with a blank note", access("'SIGN_LANGUAGE_INTERPRETER','CONDITIONAL','Intake appointments','   '"), "listing_accessibility_facts_note_check"],
+    ["an unknown feature with a note", access("'WIDE_BATHROOM_DOORWAY','UNKNOWN',NULL,'Source is silent'"), "listing_accessibility_facts_note_check"],
+    ["an available feature with an empty note", access("'GRAB_BARS','AVAILABLE','Resident bathrooms',''"), "listing_accessibility_facts_note_check"],
+    ["a refused feature with a blank note", access("'ELEVATOR_ACCESS','NOT_AVAILABLE',NULL,'   '"), "listing_accessibility_facts_note_check"],
+    ["an available feature with its scope", access("'GROUND_FLOOR_ACCESS','AVAILABLE','A ground-floor room',NULL"), null],
+    ["an available feature with its scope and an exception", access("'GRAB_BARS','AVAILABLE','Resident bathrooms','Not in the shared bathroom.'"), null],
+    ["a conditional feature with scope and condition", access("'SIGN_LANGUAGE_INTERPRETER','CONDITIONAL','Intake appointments','Needs three days notice.'"), null],
+    ["a refused feature with a reason", access("'ELEVATOR_ACCESS','NOT_AVAILABLE',NULL,'Single-story building.'"), null],
+    ["an unknown feature stated explicitly", access("'ROLL_IN_SHOWER','UNKNOWN',NULL,NULL"), null],
+    ["every feature once for one version", ["STEP_FREE_ENTRY", "GROUND_FLOOR_ACCESS", "ELEVATOR_ACCESS", "ROLL_IN_SHOWER", "SHOWER_SEAT", "GRAB_BARS", "WIDE_BATHROOM_DOORWAY", "WRITTEN_INSTRUCTIONS", "LARGE_PRINT_MATERIALS", "SIGN_LANGUAGE_INTERPRETER", "TEXT_BASED_CONTACT"].map((topic, i) => access(`'${topic}','AVAILABLE','Throughout the program',NULL`, id(`cf${(i + 16).toString(16)}`))).join("; "), null],
+    ["the same feature twice for one version", `${access("'GRAB_BARS','NOT_AVAILABLE',NULL,NULL")}; ${access("'GRAB_BARS','UNKNOWN',NULL,NULL", id("cf2"))}`, "listing_accessibility_facts_listing_version_id_topic_key"],
+    ["an accessibility fact for a missing listing version", `INSERT INTO listing_accessibility_facts (id, listing_version_id, topic, state, updated_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'GRAB_BARS', 'UNKNOWN', now())`, "listing_accessibility_facts_listing_version_id_fkey"],
+  ],
+  "typed financial assistance facts": [
+    ["a documented grant without documentation", aid("'HOUSING_COST_GRANT','AVAILABLE',NULL,NULL"), "listing_aid_facts_documentation_check"],
+    ["a documented grant with blank documentation", aid("'HOUSING_COST_GRANT','AVAILABLE','   ',NULL"), "listing_aid_facts_documentation_check"],
+    ["a documented grant with empty documentation", aid("'HOUSING_COST_GRANT','AVAILABLE','',NULL"), "listing_aid_facts_documentation_check"],
+    ["a documented plan with tab and newline documentation", aid(String.raw`'PAYMENT_ARRANGEMENT','AVAILABLE',E'\t\n',NULL`), "listing_aid_facts_documentation_check"],
+    ["a documented plan with no-break, em and ideographic space documentation", aid(String.raw`'PAYMENT_ARRANGEMENT','AVAILABLE',E'\u00a0\u2003\u3000',NULL`), "listing_aid_facts_documentation_check"],
+    ["a conditional plan without documentation", aid("'PAYMENT_ARRANGEMENT','CONDITIONAL',NULL,'Agreed with staff at intake.'"), "listing_aid_facts_documentation_check"],
+    ["a refused grant with documentation", aid("'HOUSING_COST_GRANT','NOT_AVAILABLE','A county fund',NULL"), "listing_aid_facts_documentation_check"],
+    ["an unknown counseling coverage with documentation", aid("'INSURANCE_COUNSELING','UNKNOWN','Counseling visits',NULL"), "listing_aid_facts_documentation_check"],
+    ["a conditional plan without a note", aid("'PAYMENT_ARRANGEMENT','CONDITIONAL','A weekly payment plan',NULL"), "listing_aid_facts_note_check"],
+    ["a conditional plan with a blank note", aid("'PAYMENT_ARRANGEMENT','CONDITIONAL','A weekly payment plan','   '"), "listing_aid_facts_note_check"],
+    ["an unknown option with a note", aid("'INSURANCE_MEDICAL_CARE','UNKNOWN',NULL,'Source is silent'"), "listing_aid_facts_note_check"],
+    ["a documented option with an empty note", aid("'INSURANCE_COUNSELING','AVAILABLE','Counseling visits',''"), "listing_aid_facts_note_check"],
+    ["a refused option with a blank note", aid("'HOUSING_COST_GRANT','NOT_AVAILABLE',NULL,'   '"), "listing_aid_facts_note_check"],
+    ["a documented grant", aid("'HOUSING_COST_GRANT','AVAILABLE','A county rent assistance fund',NULL"), null],
+    ["a documented grant with a condition", aid("'HOUSING_COST_GRANT','AVAILABLE','A county rent assistance fund','Applications close in spring.'"), null],
+    ["a conditional plan with documentation and condition", aid("'PAYMENT_ARRANGEMENT','CONDITIONAL','A weekly payment plan','Agreed with staff at intake.'"), null],
+    ["insurance for named services", `${aid("'INSURANCE_COUNSELING','AVAILABLE','A fictional state plan may cover counseling visits',NULL")}; ${aid("'INSURANCE_MEDICAL_CARE','AVAILABLE','A fictional state plan may cover clinic visits','Coverage depends on the plan.'", id("d12"))}`, null],
+    ["a refused grant with a reason", aid("'HOUSING_COST_GRANT','NOT_AVAILABLE',NULL,'No assistance fund.'"), null],
+    ["an unknown option stated explicitly", aid("'INSURANCE_COUNSELING','UNKNOWN',NULL,NULL"), null],
+    ["every option once for one version", ["HOUSING_COST_GRANT", "PAYMENT_ARRANGEMENT", "INSURANCE_COUNSELING", "INSURANCE_SUBSTANCE_USE_TREATMENT", "INSURANCE_MEDICAL_CARE"].map((topic, i) => aid(`'${topic}','AVAILABLE','Documented in the reviewed listing',NULL`, id(`d2${i}`))).join("; "), null],
+    ["the same option twice for one version", `${aid("'PAYMENT_ARRANGEMENT','NOT_AVAILABLE',NULL,NULL")}; ${aid("'PAYMENT_ARRANGEMENT','UNKNOWN',NULL,NULL", id("d12"))}`, "listing_aid_facts_listing_version_id_topic_key"],
+    ["a financial assistance fact for a missing listing version", `INSERT INTO listing_aid_facts (id, listing_version_id, topic, state, updated_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'HOUSING_COST_GRANT', 'UNKNOWN', now())`, "listing_aid_facts_listing_version_id_fkey"],
+  ],
+};
+
+describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
+  let db;
+
+  before(async () => {
+    db = await PGlite.create();
+    const migrationsDir = path.join(PROJECT_ROOT, "prisma", "migrations");
+    for (const name of readdirSync(migrationsDir).filter((n) => /^\d{14}_/.test(n)).sort()) {
+      await db.exec(readFileSync(path.join(migrationsDir, name, "migration.sql"), "utf8"));
+    }
+  });
+
+  after(async () => {
+    await db?.close();
+  });
+
+  async function outcome(sql) {
+    await db.exec("BEGIN");
+    try {
+      await db.exec(BASE);
+      await db.exec(sql);
+      return null;
+    } catch (error) {
+      return error.constraint ?? `error without constraint: ${error.message}`;
+    } finally {
+      await db.exec("ROLLBACK");
+    }
+  }
+
+  it("applies the migrations", async (t) => {
+    const version = (await db.query("select version() as v")).rows[0].v.split(" on ")[0];
+    const tables = (await db.query("select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")).rows[0].n;
+    const checks = (await db.query("select count(*)::int as n from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace")).rows[0].n;
+    t.diagnostic(`engine: PGlite 0.4.3 (${version}, WebAssembly, in-process); ${tables} tables; ${checks} CHECK constraints`);
+    assert.equal(tables, 29);
+    assert.ok(checks >= 30);
+  });
+
+  it("stores DOC numbers as text with leading zeros", async () => {
+    await db.exec("BEGIN");
+    try {
+      await db.exec(BASE);
+      assert.equal((await db.query(`select doc_number from accounts where id = '${P1}'`)).rows[0].doc_number, "00123");
+    } finally {
+      await db.exec("ROLLBACK");
+    }
+  });
+
+  for (const [group, cases] of Object.entries(GROUPS)) {
+    describe(group, () => {
+      for (const [description, sql, expected] of cases) {
+        it(`${description}: ${expected ? `rejected by ${expected}` : "accepted"}`, async () => {
+          assert.equal(await outcome(sql), expected);
+        });
+      }
+    });
+  }
+
+  // The profile treats a statement as missing when JavaScript's trim() leaves
+  // nothing (src/catalog/profile.js). The database must refuse exactly those
+  // statements for stated facts, so a stored fact can never display as blank.
+  it("refuses a stated fact made only of whitespace that the profile's trim() removes, and accepts other characters", async () => {
+    const trimmed = ["\t", "\n", "\v", "\f", "\r", " ", "\u00a0", "\u1680", "\u2000", "\u2001", "\u2002", "\u2003", "\u2004", "\u2005", "\u2006", "\u2007", "\u2008", "\u2009", "\u200a", "\u2028", "\u2029", "\u202f", "\u205f", "\u3000", "\ufeff"];
+    const kept = ["\u200b", "\u0085", "x", "."];
+    for (const ch of [...trimmed, ...kept]) {
+      const statement = `${ch}${ch}`;
+      const blankToProfile = statement.trim() === "";
+      await db.exec("BEGIN");
+      let constraint = null;
+      try {
+        await db.exec(BASE);
+        await db.exec(`INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now())`);
+        await db.query(`INSERT INTO listing_facts (id, listing_version_id, fact_key, state, statement, updated_at) VALUES ($1, $2, 'SERVICES', 'CONFIRMED', $3, now())`, [id("fa1"), factVersion, statement]);
+      } catch (error) {
+        constraint = error.constraint ?? error.message;
+      } finally {
+        await db.exec("ROLLBACK");
+      }
+      const label = `U+${ch.codePointAt(0).toString(16).padStart(4, "0")}`;
+      assert.equal(constraint, blankToProfile ? "listing_facts_statement_check" : null, `${label}: the database and the profile agree`);
+    }
+  });
+
+  it("refuses a confirmed wait one day past the integer column's limit", async () => {
+    const result = await outcome(wait("'PHONE_USE','CONFIRMED',2147483648,NULL"));
+    assert.equal(result, "error without constraint: integer out of range");
+  });
+
+  it("leaves no rows behind", async () => {
+    assert.equal((await db.query("select count(*)::int as n from accounts")).rows[0].n, 0);
+  });
+});

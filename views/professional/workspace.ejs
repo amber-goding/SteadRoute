@@ -1,0 +1,9 @@
+<%- include("../partials/top") %>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>">
+  <h1>Professional workspace</h1>
+  <p>Signed in as <strong><%= displayName %></strong>.</p>
+  <p>Current roles: <%= roleLabels.join(", ") %></p>
+  <p>Your session ends after 15 minutes of inactivity or eight hours total.</p>
+  <%- include("session-controls") %>
+</section>
+<%- include("../partials/bottom") %>
