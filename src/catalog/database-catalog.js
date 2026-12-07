@@ -102,7 +102,8 @@ export const PROFILE_SELECT = Object.freeze({
     },
   },
   facts: { select: { factKey: true, state: true, statement: true }, orderBy: { factKey: "asc" } },
-  sourceEvidence: { select: PUBLIC_EVIDENCE_SELECT, orderBy: { id: "asc" } },
+  // Withdrawn evidence (kept for history because it no longer certifies this version's content) is never public.
+  sourceEvidence: { where: { withdrawnAt: null }, select: PUBLIC_EVIDENCE_SELECT, orderBy: { id: "asc" } },
 });
 
 export function profileFromDatabaseRow(row, excerptsById = new Map()) {
@@ -150,7 +151,7 @@ export function createDatabaseCatalog(getClient, { clock = () => new Date() } = 
       if (!row) return null;
       const displayable = row.sourceEvidence.filter((e) => e.excerptDisplayable).map((e) => e.id);
       const excerpts = displayable.length
-        ? await prisma.sourceEvidence.findMany({ where: { id: { in: displayable }, listingVersionId: row.id, excerptDisplayable: true }, select: { id: true, excerpt: true } })
+        ? await prisma.sourceEvidence.findMany({ where: { id: { in: displayable }, listingVersionId: row.id, excerptDisplayable: true, withdrawnAt: null }, select: { id: true, excerpt: true } })
         : [];
       return profileFromDatabaseRow(row, new Map(excerpts.map((e) => [e.id, e.excerpt])));
     },

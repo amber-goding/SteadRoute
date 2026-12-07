@@ -326,7 +326,7 @@ describe("starting, saving and reopening a draft", () => {
     const review = await start(w, editor2);
     assert.equal(review.status, 409);
     assert.match(review.html, /in review/);
-    assert.match((await page(w, draftPath(), editor)).html, /already in review/);
+    assert.match((await page(w, draftPath(), editor)).html, /In review. Locked against editing/);
     assert.equal((await save(w, editor, { summary: "No longer editable" }, { revision: 1 })).status, 409);
     // With the draft removed and nothing published, there is nothing to start from.
     await w.db.listingVersion.update({ where: { id: (await w.db.listingVersion.findFirst({ where: { status: "IN_REVIEW" } })).id }, data: { status: "REJECTED" } });

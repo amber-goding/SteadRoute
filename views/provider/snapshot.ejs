@@ -1,0 +1,32 @@
+<%# Read-only snapshot of one exact listing version. Expects: snapshot, id (element id prefix), skipTo (id of the control that follows), title. %>
+<section class="snapshot" id="<%= id %>" aria-labelledby="<%= id %>-title">
+  <h3 id="<%= id %>-title"><%= title %></h3>
+  <p class="reference">Read-only. This is version <%= snapshot.version.number %>, revision <%= snapshot.version.revision %>, exactly as it stands now: the details an editor can change, everything carried over unchanged, the typed values that search and comparison use, what is not yet confirmed, and the sources. It shows the city and state only, and a source excerpt only where a reviewer marked it for public display. <a class="action-link" href="#<%= skipTo %>">Skip to the confirmation</a></p>
+  <% if (snapshot.unknowns.length) { %>
+  <p><strong>Not yet confirmed (<%= snapshot.unknowns.length %>):</strong> <%= snapshot.unknowns.join("; ") %>. These stay "Not yet confirmed" for participants and never count as zero cost, unrestricted access or a confirmed filter match.</p>
+  <% } else { %>
+  <p>Every listed detail is confirmed.</p>
+  <% } %>
+  <% for (const section of snapshot.sections) { %>
+  <h4 class="profile-section__subheading" id="<%= id %>-<%= section.key %>"><%= section.title %></h4>
+  <dl class="profile-facts" aria-labelledby="<%= id %>-<%= section.key %>">
+    <% for (const row of section.rows) { %>
+    <div class="profile-facts__row">
+      <dt><%= row.label %></dt>
+      <dd<%- row.unknown ? ' class="profile-facts__unknown"' : "" %>><%= row.text %><% if (row.detail) { %> <span class="profile-facts__detail"><%= row.detail %></span><% } %></dd>
+    </div>
+    <% } %>
+  </dl>
+  <% } %>
+  <h4 class="profile-section__subheading" id="<%= id %>-sources">Sources recorded for this version</h4>
+  <% if (!snapshot.sources.length) { %><p>No source evidence is recorded for this version.</p><% } else { %>
+  <ul class="staff-list">
+    <% for (const source of snapshot.sources) { %>
+    <li class="staff-row">
+      <strong><%= source.field %></strong> · <%= source.source %><% if (source.title) { %> · <%= source.title %><% } %><% if (source.url) { %> · <span class="reference-text"><%= source.url %></span><% } %> · dated <%= source.date %><% if (source.recordedBy) { %> · recorded by <%= source.recordedBy %><% } %>
+      <p class="reference"><%= source.kind %>.<% if (source.excerpt) { %> Public excerpt: <%= source.excerpt %><% } %></p>
+    </li>
+    <% } %>
+  </ul>
+  <% } %>
+</section>

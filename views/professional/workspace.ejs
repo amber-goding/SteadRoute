@@ -10,7 +10,7 @@
       <% for (const facility of destinations.coverage) { %><li class="staff-row"><a class="action-link" href="/staff/coverage/<%= facility.id %>">Facility coverage and authorizations · <%= facility.name %></a></li><% } %>
       <% for (const facility of destinations.capabilities) { %><li class="staff-row"><a class="action-link" href="/staff/capabilities/<%= facility.id %>">Participant permissions · <%= facility.name %></a></li><% } %>
       <% for (const program of destinations.programs) { %><li class="staff-row"><a class="action-link" href="/provider/programs/<%= program.id %>">Program workspace · <%= program.name %></a><span class="reference"> · <%= program.roles.join(", ") %></span></li><% } %>
-      <% if (destinations.restorations) { %><li class="staff-row"><a class="action-link" href="/provider/restorations">Restore provider access</a></li><% } %>
+      <% if (destinations.restorations) { %><li class="staff-row"><a class="action-link" href="/provider/restorations">Restore provider access</a></li><li class="staff-row"><a class="action-link" href="/provider/reviews">Publication review</a></li><% } %>
       <% if (destinations.supervisorAccess) { %><li class="staff-row"><a class="action-link" href="/staff/supervisors">Facility supervisor access</a></li><% } %>
       <% if (destinations.enrollment && locals.professionalEnrollment) { %><li class="staff-row"><a class="action-link" href="/professional/access/manage">Manage enrollment and recovery</a></li><% } %>
     </ul>

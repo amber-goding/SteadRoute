@@ -110,7 +110,7 @@ export function parseMoney(text) {
 }
 
 const PRIVATE_NAME = /(^|\.)(localhost|local|internal|localdomain|lan|corp|home|intranet)$/;
-function parseWebsite(text) {
+export function parseWebsite(text) {
   if (/\s/.test(text) || !/^https?:\/\//i.test(text)) return null;
   let url;
   try { url = new URL(text); } catch { return null; }

@@ -1,0 +1,177 @@
+<%- include("../partials/top") %>
+<%
+  const errors = locals.problem && problem.kind === "invalid" ? problem.fields : {};
+  const order = [...requiredChecks, wholeCheck, "reason"];
+  const errorList = order.filter((name) => errors[name]);
+  const checked = (key) => Boolean(typed.checks && typed.checks[key]);
+  const days = (date) => new Date(+date + 60 * 24 * 60 * 60 * 1000);
+  const label = (key) => checkLabels[key];
+  const action = "/provider/reviews/" + versionId;
+%>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1>Review listing changes</h1>
+  <p class="lede"><strong><%= place.program %></strong> · <%= place.organization %> · <%= place.city %>, <%= place.state %> · Draft <%= version.number %> · Signed in as <%= name %></p>
+  <p><a class="action-link" href="/provider/reviews">Back to publication review</a></p>
+
+  <% if (locals.notice) { %><p class="notice" role="status" tabindex="-1" autofocus><%= notice %></p><% } %>
+  <% if (locals.problem) { %>
+  <div class="error-summary" role="alert" tabindex="-1" autofocus aria-labelledby="review-error-title">
+    <% if (problem.kind === "changed") { %>
+      <h2 class="error-summary__title" id="review-error-title">This decision was not made</h2>
+      <p><%= problem.message %> The page below shows the current status.</p>
+    <% } else { %>
+      <h2 class="error-summary__title" id="review-error-title">There is a problem with this decision</h2>
+      <p>Nothing was published or returned.</p>
+      <ul class="error-summary__list">
+        <% for (const name of errorList) { %><li><a href="#<%= name === "reason" ? "reason" : "check_" + name %>"><%= name === "reason" ? "" : label(name) + ": " %><%= errors[name] %></a></li><% } %>
+      </ul>
+    <% } %>
+  </div>
+  <% } %>
+
+  <% if (!pending) { %>
+  <div class="notice"><p><strong>This submission is no longer waiting for review.</strong> Its outcome is recorded below. Nothing on this page can change it.</p></div>
+  <% } else if (own) { %>
+  <div class="notice"><p><strong>You submitted these changes.</strong> You can read them here, but another designated reviewer must decide them.</p></div>
+  <% } %>
+
+  <h2>Submission</h2>
+  <dl class="staff-facts">
+    <dt>Listing</dt><dd><%= version.providerManaged ? "Provider-managed listing" : "Reviewed research listing" %>. Publishing does not change this label.</dd>
+    <dt>Submitted</dt><dd><%= submission.submittedBy %>, a verified listing editor when they submitted, on <%= formatTime(submission.submittedAt) %> at draft revision <%= submission.revision %>. They attested the changes are accurate<%= submission.wholeListing ? " and confirmed the whole listing" : "" %>.</dd>
+    <dt>Base version</dt><dd>Version <%= base.number %> (published when the draft started), last confirmed <%= base.confirmedAt ? formatDay(base.confirmedAt) : "never" %>.</dd>
+    <dt>Published now</dt><dd><% if (!current) { %>Nothing is published for this location.<% } else { %>Version <%= current.number %>, last confirmed <%= formatDay(current.confirmedAt) %>; it leaves search after <%= formatDay(current.expiresAt) %> without a valid confirmation.<% } %></dd>
+    <dt>Participation</dt><dd><%= participation.status === "PARTICIPATING" ? "Participating" : participation.status === "PAUSED" ? "Paused" : "Research only" %>. Inquiries <%= participation.inquiries ? "on" : "off" %>, applications <%= participation.applications ? "on" : "off" %>. Publication leaves all of this unchanged.</dd>
+  </dl>
+  <% if (pending && baseMoved) { %><div class="notice"><p><strong>The published listing changed after these changes were submitted.</strong> They can't be published. You can return them with a reason.</p></div><% } %>
+  <% if (pending && overdue) { %><div class="notice"><p><strong>The published listing is past its 60-day freshness date.</strong> Reinstatement of an overdue listing needs checks that are not built yet, so these changes can't be published. You can return them with a reason.</p></div><% } %>
+
+  <h2>Proposed changes</h2>
+  <ul class="staff-list">
+    <% for (const item of fields) { %>
+    <li class="staff-row" id="change-<%= item.key %>">
+      <h3 class="staff-row__name"><%= item.label %></h3>
+      <dl class="staff-facts">
+        <dt>Base version <%= base.number %></dt><dd><% for (const line of item.base) { %><%= line %><br><% } %></dd>
+        <dt>Proposed</dt><dd><% for (const line of item.proposed) { %><%= line %><br><% } %></dd>
+        <dt>Proposed by</dt><dd><%= item.proposer ?? "Unknown" %><% if (item.proposedAt) { %> on <%= formatTime(item.proposedAt) %><% } %></dd>
+        <dt>Evidence for this value</dt><dd>
+          <% if (item.evidence) { %><%= item.evidence.sourceType === "PROVIDER_CONFIRMATION" ? "Provider confirmation" : item.evidence.sourceType === "PUBLIC_WEBPAGE" ? "Public web page" : "Public document" %> · <%= item.evidence.title %><% if (item.evidence.url) { %> · <span class="reference-text"><%= item.evidence.url %></span><% } %><% if (item.evidence.date) { %> · dated <%= formatDay(item.evidence.date) %><% } %><% if (item.evidence.recordedBy) { %> · recorded by <%= item.evidence.recordedBy %><% } %>
+          <% } else if (item.lapsed) { %><strong>Evidence recorded for this value no longer qualifies.</strong> <%= item.lapsed.sourceType === "PROVIDER_CONFIRMATION" ? "Provider confirmation" : item.lapsed.sourceType === "PUBLIC_WEBPAGE" ? "Public web page" : "Public document" %> · <%= item.lapsed.title %><% if (item.lapsed.date) { %> · dated <%= formatDay(item.lapsed.date) %><% } %>: <%= item.lapsed.problem %>. It can't be published until the editor records replacement evidence; return the draft with a reason. The earlier record is kept for history.
+          <% } else { %><strong>No evidence is recorded for this proposed value.</strong> It can't be published.<% } %>
+        </dd>
+      </dl>
+      <% if (item.stale) { %><p class="reference"><%= item.stale %> earlier evidence record<%= item.stale === 1 ? "" : "s" %> for a different value of this field are kept for history and are not support for this one.</p><% } %>
+    </li>
+    <% } %>
+  </ul>
+  <p class="reference">Carried over unchanged: <%= unchangedLabels.length ? unchangedLabels.join(", ") : "nothing" %>. Policies, services, accessibility, assistance and the other facts are carried over unchanged and are not editable in a draft.</p>
+
+  <h2>Evidence carried over from the base version</h2>
+  <% if (!copied.length) { %><p>No copied evidence applies.</p><% } else { %>
+  <ul class="staff-list">
+    <% for (const row of copied) { %>
+    <li class="staff-row"><strong><%= row.field %></strong> · <%= row.sourceType === "PROVIDER_CONFIRMATION" ? "Provider confirmation" : row.sourceType === "PUBLIC_WEBPAGE" ? "Public web page" : row.sourceType === "PUBLIC_DOCUMENT" ? "Public document" : "Reviewer contact" %><% if (row.title) { %> · <%= row.title %><% } %><% if (row.url) { %> · <span class="reference-text"><%= row.url %></span><% } %><% if (row.date) { %> · dated <%= formatDay(row.date) %><% } %><% if (row.recordedBy) { %> · recorded by <%= row.recordedBy %><% } %>
+      <% if (row.changes) { %><p class="reference">This field changed. Evidence for the old value does not support the new one, so it is withdrawn from the published version (kept in the earlier version's history).</p><% } %>
+    </li>
+    <% } %>
+  </ul>
+  <% } %>
+
+  <h2>Not yet confirmed</h2>
+  <% if (!unknowns.length) { %><p>Every listed detail is confirmed.</p><% } else { %>
+  <p>These stay "Not yet confirmed" for participants, and never count as zero cost, unrestricted access or a confirmed filter match: <%= unknowns.join("; ") %>.</p>
+  <% } %>
+
+  <h2>Exact version being reviewed</h2>
+  <%- include("snapshot", { snapshot, id: "snapshot", skipTo: pending ? "checks-title" : "history-title", title: "Draft " + snapshot.version.number + ", revision " + snapshot.version.revision }) %>
+
+  <% if (pending) { %>
+  <h2 id="checks-title" tabindex="-1">Publication minimums and required checks</h2>
+  <p class="reference">A reviewer confirms each check for this decision. An earlier publication, a listing's wording and an unrelated record never stand in for it.</p>
+  <% if (canDecide) { %>
+  <form method="post" action="<%= action %>/publish" novalidate>
+    <input type="hidden" name="csrf" value="<%= formToken("review-publish", versionId) %>">
+    <input type="hidden" name="submission" value="<%= submission.id %>">
+    <input type="hidden" name="revision" value="<%= submission.revision %>">
+    <% for (const row of minimums) { const bad = errors[row.key]; %>
+    <div class="field field--check<%= bad ? " field--error" : "" %>">
+      <% if (row.met) { %>
+      <input class="checkbox" type="checkbox" id="check_<%= row.key %>" name="check_<%= row.key %>" value="yes"<%= checked(row.key) ? " checked" : "" %> aria-describedby="check_<%= row.key %>-hint<%= bad ? " check_" + row.key + "-error" : "" %>"<%- bad ? ' aria-invalid="true"' : "" %>>
+      <label class="checkbox-label" for="check_<%= row.key %>">I confirmed: <%= row.label %></label>
+      <% } else { %>
+      <p class="field__label" id="check_<%= row.key %>" tabindex="-1"><%= row.label %>: Not yet confirmed</p>
+      <% } %>
+      <p class="field__hint" id="check_<%= row.key %>-hint"><% if (row.met) { %>In the listing: <%= row.observed %>.<% } else { %><%= row.reason %> It can't be published until this is confirmed in the listing.<% } %><% for (const line of row.lines) { %> <%= line %>.<% } %></p>
+      <% if (bad) { %><p class="field__error" id="check_<%= row.key %>-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+    </div>
+    <% } %>
+    <% { const bad = errors.CHANGES_AND_EVIDENCE; %>
+    <div class="field field--check<%= bad ? " field--error" : "" %>">
+      <input class="checkbox" type="checkbox" id="check_CHANGES_AND_EVIDENCE" name="check_CHANGES_AND_EVIDENCE" value="yes"<%= checked("CHANGES_AND_EVIDENCE") ? " checked" : "" %> aria-describedby="check_CHANGES_AND_EVIDENCE-hint<%= bad ? " check_CHANGES_AND_EVIDENCE-error" : "" %>"<%- bad ? ' aria-invalid="true"' : "" %>>
+      <label class="checkbox-label" for="check_CHANGES_AND_EVIDENCE">I reviewed the changed information, evidence, and unresolved concerns</label>
+      <p class="field__hint" id="check_CHANGES_AND_EVIDENCE-hint">Covers <%= fields.map((f) => f.label).join(", ") %>. Each needs evidence recorded for its proposed value.</p>
+      <% if (bad) { %><p class="field__error" id="check_CHANGES_AND_EVIDENCE-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+    </div>
+    <% } %>
+    <% if (wholeOffered) { %>
+    <input type="hidden" name="snapshot" value="<%= snapshot.digest %>">
+    <% { const bad = errors.WHOLE_LISTING_REVIEW; %>
+    <div class="field field--check<%= bad ? " field--error" : "" %>">
+      <input class="checkbox" type="checkbox" id="check_WHOLE_LISTING_REVIEW" name="check_WHOLE_LISTING_REVIEW" value="yes"<%= checked("WHOLE_LISTING_REVIEW") ? " checked" : "" %> aria-describedby="check_WHOLE_LISTING_REVIEW-hint<%= bad ? " check_WHOLE_LISTING_REVIEW-error" : "" %>"<%- bad ? ' aria-invalid="true"' : "" %>>
+      <label class="checkbox-label" for="check_WHOLE_LISTING_REVIEW">Optional: I reviewed every fact and source of this whole research listing, exactly as shown in the exact version above (draft <%= snapshot.version.number %>, revision <%= snapshot.version.revision %>), against current sources, not only the changes</label>
+      <p class="field__hint" id="check_WHOLE_LISTING_REVIEW-hint">Only a completed whole-listing review renews a research listing's confirmation, dated at this decision. It is recorded against the exact version, revision and details shown above; if anything changes before you decide, confirm again.</p>
+      <% if (bad) { %><p class="field__error" id="check_WHOLE_LISTING_REVIEW-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+    </div>
+    <% } %>
+    <% } %>
+
+    <h3>What publication does to the freshness clock</h3>
+    <% if (plan) { %>
+    <p>Without a whole-listing review, the last valid confirmation is <strong><%= formatDay(plan.at) %></strong>, from <%= basisLabels[plan.basis] %>. It leaves search after <%= formatDay(days(plan.at)) %>. Review time and the publication click do not renew it.</p>
+    <% for (const note of plan.notes) { %><p class="reference"><%= note %></p><% } %>
+    <% if (planWithWhole) { %><p>With the optional whole-listing review, it becomes <strong><%= formatDay(planWithWhole.at) %></strong> (this decision).</p><% } %>
+    <% } %>
+    <div class="form-actions"><button class="button button--primary" type="submit">Approve publication</button></div>
+    <p class="reference">Publishing replaces version <%= current ? current.number : "" %> with draft <%= version.number %> exactly as shown here. It does not change participation or inquiry and application settings, and it never turns a research listing into a participating provider.</p>
+  </form>
+  <% } else { %>
+  <ul class="staff-list">
+    <% for (const row of minimums) { %><li class="staff-row"><strong><%= row.label %></strong>: <%= row.met ? row.observed : "Not yet confirmed" %><% for (const line of row.lines) { %> · <%= line %><% } %></li><% } %>
+  </ul>
+  <% } %>
+
+  <% if (!own) { %>
+  <h2 id="return-title">Request changes</h2>
+  <form method="post" action="<%= action %>/request-changes" novalidate>
+    <input type="hidden" name="csrf" value="<%= formToken("review-changes", versionId) %>">
+    <input type="hidden" name="submission" value="<%= submission.id %>">
+    <input type="hidden" name="revision" value="<%= submission.revision %>">
+    <% { const bad = errors.reason; %>
+    <div class="field<%= bad ? " field--error" : "" %>">
+      <label class="field__label" for="reason">Reason for returning the draft</label>
+      <p class="field__hint" id="reason-hint">One line, up to 500 characters. The listing editors read this. Do not include applicant or resident information.</p>
+      <% if (bad) { %><p class="field__error" id="reason-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+      <input class="input" id="reason" name="reason" type="text" autocomplete="off" maxlength="540" value="<%= typed.action === "review-changes" ? typed.reason : "" %>" aria-describedby="reason-hint<%= bad ? " reason-error" : "" %>"<%- bad ? ' aria-invalid="true"' : "" %>>
+    </div>
+    <% } %>
+    <div class="form-actions"><button class="button" type="submit">Return for changes</button></div>
+  </form>
+  <% } %>
+  <% } %>
+
+  <h2 id="history-title" tabindex="-1">Review history</h2>
+  <ul class="staff-list">
+    <% for (const item of history) { %>
+    <li class="staff-row">
+      <strong><%= item.outcome === "PENDING" ? "Waiting for review" : item.outcome === "PUBLISHED" ? "Published" : "Changes requested" %></strong> · draft revision <%= item.revision %> submitted by <%= item.submittedBy %> on <%= formatTime(item.submittedAt) %>
+      <% if (item.decidedAt) { %><p>Decided by <%= item.decidedBy %> on <%= formatTime(item.decidedAt) %>.</p><% } %>
+      <% if (item.reason) { %><p class="reference">Reason: <%= item.reason %></p><% } %>
+      <% if (item.outcome === "PUBLISHED" && item.appliedAt) { %><p class="reference">Last valid confirmation set to <%= formatDay(item.appliedAt) %>, from <%= basisLabels[item.basis] %>.</p><% } %>
+    </li>
+    <% } %>
+  </ul>
+  <p><a class="action-link" href="/provider/reviews">Back to publication review</a></p>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

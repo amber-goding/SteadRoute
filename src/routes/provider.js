@@ -3,6 +3,7 @@ import { actionToken, readCookie } from "../auth/browser-tokens.js";
 import { sameSecret } from "../auth/secrets.js";
 import { StaffProblem } from "../provider/workspaces.js";
 import { BASES, DRAFT_FIELDS, FORM_FIELDS, LIMITS, PERIODS, STATES, describeStrings, echoStrings, typedDifferences } from "../provider/listing-draft.js";
+import { CHECK_LABELS, CONFIRMATION_BASIS_LABELS, EVIDENCE_LIMITS, EVIDENCE_TYPES, REQUIRED_CHECKS, WHOLE_CHECK, echoEvidence, evidenceFieldName } from "../provider/listing-review.js";
 import { professionalCookies, professionalSessionView } from "./professional.js";
 
 // Six fields at most (token, reason, confirmation, version) plus room for a spoofed field, which is ignored.
@@ -10,6 +11,11 @@ const form = express.urlencoded({ extended: false, limit: "2kb", parameterLimit:
 // A listing draft form: the token, the draft ID and revision, the conflict confirmation and twelve fields, with room for
 // a spoofed field (ignored). The overview alone can reach 2,000 characters.
 const draftForm = express.urlencoded({ extended: false, limit: "40kb", parameterLimit: 26 });
+// Submitting for review: the token, draft ID and revision, the attestation, one optional whole-listing confirmation,
+// and four evidence fields for each of the five editable groups, with room for a spoofed field (ignored).
+const submitForm = express.urlencoded({ extended: false, limit: "16kb", parameterLimit: 32 });
+// A publication decision: the token, submission and revision, six required checks, one optional whole-listing check.
+const decisionForm = express.urlencoded({ extended: false, limit: "4kb", parameterLimit: 16 });
 const when = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Phoenix" });
 const day = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "America/Phoenix" });
 const formatTime = (value) => (value ? `${when.format(value)} MST` : "");
@@ -78,12 +84,14 @@ export function providerRouter(auth, workspaces, config) {
         key, label: DRAFT_FIELDS[key], saved: describeStrings(key, data.values), yours: describeStrings(key, typed),
       })) : [],
       options: { STATES, PERIODS, BASES, LIMITS, FORM_FIELDS },
+      evidenceTyped: extra.evidenceTyped ?? {}, submitTyped: extra.submitTyped ?? {},
+      submit: { EVIDENCE_TYPES, EVIDENCE_LIMITS, evidenceFieldName, basisLabels: CONFIRMATION_BASIS_LABELS },
     };
   }, extra);
   router.get("/programs/:programId/listing/:locationId/draft", (req, res) => draftView(req, res));
 
   // Starting and saving need a live session and a form token bound to that session, the action and the location.
-  async function draftAction(req, res, action, perform, notice) {
+  async function draftAction(req, res, action, perform, notice, echo = () => ({})) {
     const token = sessionToken(req);
     const { locationId } = req.params;
     if (!token) throw new StaffProblem("session", "Your session ended.");
@@ -93,7 +101,10 @@ export function providerRouter(auth, workspaces, config) {
       return await draftView(req, res, { notice: notice(result) });
     } catch (error) {
       if (!(error instanceof StaffProblem) || !["invalid", "changed"].includes(error.kind)) throw error;
-      return draftView(req, res, { status: error.kind === "invalid" ? 400 : 409, problem: error, typed: action === "draft-save" ? echoStrings(req.body) : null, resolving: req.body?.resolving === "1" });
+      return draftView(req, res, {
+        status: error.kind === "invalid" ? 400 : 409, problem: error, typed: action === "draft-save" ? echoStrings(req.body) : null, resolving: req.body?.resolving === "1",
+        ...echo(req.body, error),
+      });
     }
   }
   router.post("/programs/:programId/listing/:locationId/draft/start", form, (req, res) => draftAction(req, res, "draft-start",
@@ -106,6 +117,49 @@ export function providerRouter(auth, workspaces, config) {
       revision: typeof req.body.revision === "string" ? req.body.revision : "", body: req.body, resolving: req.body.resolving === "1",
     }),
     (result) => (result.unchanged ? "Nothing was saved because nothing changed." : `Draft saved. Changed: ${result.groups.join(", ")}. It is not published, and participants still see the published version.`)));
+
+  router.post("/programs/:programId/listing/:locationId/draft/submit", submitForm, (req, res) => draftAction(req, res, "draft-submit",
+    (token) => workspaces.submitDraft({
+      token, programId: req.params.programId, locationId: req.params.locationId,
+      draftId: typeof req.body.draftId === "string" ? req.body.draftId : "", revision: typeof req.body.revision === "string" ? req.body.revision : "", body: req.body,
+    }),
+    (result) => `Draft ${result.number} submitted for review. Changed: ${result.groups.join(", ")}. It is locked while it is reviewed, and participants still see the published version.`,
+    // A whole-listing confirmation refused because the snapshot changed comes back unticked: it must be made again on what is shown.
+    (body, error) => ({ evidenceTyped: echoEvidence(body), submitTyped: { attest: body?.attest === "yes", whole: body?.whole === "yes" && !error?.fields?.whole } })));
+
+  // Publication review: designated reviewers only, rechecked on every read and every decision.
+  const reviews = (req, res, extra) => render(req, res, "provider/reviews", async (token) => ({ pageTitle: "Publication review", ...await workspaces.reviews(token) }), extra);
+  router.get("/reviews", (req, res) => reviews(req, res));
+  const reviewView = (req, res, extra = {}) => render(req, res, "provider/review", async (token) => ({
+    pageTitle: "Review listing changes", versionId: req.params.versionId, ...await workspaces.review(token, req.params.versionId),
+    typed: extra.typed ?? {}, requiredChecks: REQUIRED_CHECKS, checkLabels: CHECK_LABELS, wholeCheck: WHOLE_CHECK, basisLabels: CONFIRMATION_BASIS_LABELS,
+  }), extra);
+  router.get("/reviews/:versionId", (req, res) => reviewView(req, res));
+
+  async function reviewAction(req, res, action, perform, notice) {
+    const token = sessionToken(req);
+    const { versionId } = req.params;
+    if (!token) throw new StaffProblem("session", "Your session ended.");
+    if (!sameSecret(req.body?.csrf, actionToken(`provider-${action}-${versionId}`, token))) throw notAvailable();
+    try {
+      const result = await perform(token);
+      return await reviewView(req, res, { notice: notice(result) });
+    } catch (error) {
+      if (!(error instanceof StaffProblem) || !["invalid", "changed"].includes(error.kind)) throw error;
+      const typed = { reason: typeof req.body.reason === "string" ? req.body.reason.slice(0, 540) : "", action, checks: Object.fromEntries([...REQUIRED_CHECKS, WHOLE_CHECK].map((key) => [key, req.body?.[`check_${key}`] === "yes" && !(key === WHOLE_CHECK && error.fields?.[WHOLE_CHECK])])) };
+      return reviewView(req, res, { status: error.kind === "invalid" ? 400 : 409, problem: error, typed });
+    }
+  }
+  const decision = (req) => ({
+    versionId: req.params.versionId, submissionId: typeof req.body.submission === "string" ? req.body.submission : "",
+    revision: typeof req.body.revision === "string" ? req.body.revision : "",
+  });
+  router.post("/reviews/:versionId/request-changes", form, (req, res) => reviewAction(req, res, "review-changes",
+    (token) => workspaces.requestChanges({ token, ...decision(req), reason: req.body.reason }),
+    (result) => `Changes requested for draft ${result.number}. It is back with the listing editors, and participants still see the published version.`));
+  router.post("/reviews/:versionId/publish", decisionForm, (req, res) => reviewAction(req, res, "review-publish",
+    (token) => workspaces.publish({ token, ...decision(req), body: req.body }),
+    (result) => `Version ${result.number} is published for ${result.program}, replacing version ${result.previous}. The freshness clock follows ${CONFIRMATION_BASIS_LABELS[result.basis]}. Participation and inquiry and application settings are unchanged.`));
 
   const restorations = (req, res, extra) => render(req, res, "provider/restorations", async (token) => ({
     pageTitle: "Restore provider access", ...await workspaces.restorations(token),

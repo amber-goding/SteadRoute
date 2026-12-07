@@ -1,0 +1,36 @@
+<%- include("../partials/top") %>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1>Publication review</h1>
+  <p class="lede">Designated reviewer · Signed in as <%= name %></p>
+  <p><a class="action-link" href="/provider/restorations">Restore provider access</a></p>
+  <div class="notice">
+    <p>Provider listing changes wait here before participants see them. Participants, search and comparison show only the published version until a designated reviewer publishes submitted changes after completing the required checks. Reviewing never changes whether a program takes inquiries or applications. Everything shown is fictional.</p>
+  </div>
+  <h2>Waiting for review</h2>
+  <% if (!pending.length) { %><p>No listing changes are waiting for review.</p><% } else { %>
+  <ul class="staff-list">
+    <% for (const item of pending) { %>
+    <li class="staff-row">
+      <h3 class="staff-row__name"><a class="action-link" href="/provider/reviews/<%= item.versionId %>"><%= item.program %> · <%= item.city %>, <%= item.state %> · draft <%= item.number %></a></h3>
+      <p><%= item.providerManaged ? "Provider-managed listing" : "Reviewed research listing" %> · <%= item.organization %></p>
+      <p>Submitted by <%= item.submittedBy %> on <%= formatTime(item.submittedAt) %>. Changed: <%= item.groups.join(", ") %>.</p>
+    </li>
+    <% } %>
+  </ul>
+  <% } %>
+  <h2>Recently decided</h2>
+  <% if (!decided.length) { %><p>No review decisions have been recorded yet.</p><% } else { %>
+  <ul class="staff-list">
+    <% for (const item of decided) { %>
+    <li class="staff-row">
+      <a class="action-link" href="/provider/reviews/<%= item.versionId %>"><%= item.program %> · <%= item.city %>, <%= item.state %> · draft <%= item.number %></a>
+      <p><%= item.outcome === "PUBLISHED" ? "Published" : "Changes requested" %> on <%= formatTime(item.decidedAt) %>. Changed: <%= item.groups.join(", ") %>.</p>
+      <% if (item.reason) { %><p class="reference">Reason: <%= item.reason %></p><% } %>
+    </li>
+    <% } %>
+  </ul>
+  <% } %>
+  <p><a class="action-link" href="/professional">Return to professional workspace</a></p>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

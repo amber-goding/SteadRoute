@@ -204,7 +204,8 @@ describe("database profile lookup", () => {
     assert.deepEqual(first.where, { ...publishedListingWhere(NOW), programLocationId: pl.riverbend });
     assert.equal(first.select, PROFILE_SELECT);
     const [, second] = calls[1];
-    assert.deepEqual(second, { where: { id: { in: [row.sourceEvidence[1].id] }, listingVersionId: row.id, excerptDisplayable: true }, select: { id: true, excerpt: true } });
+    // Evidence withdrawn at publication review (kept for history, not support for the published values) is never read.
+    assert.deepEqual(second, { where: { id: { in: [row.sourceEvidence[1].id] }, listingVersionId: row.id, excerptDisplayable: true, withdrawnAt: null }, select: { id: true, excerpt: true } });
     assert.equal(profile.evidence.find((e) => e.id === row.sourceEvidence[1].id).excerpt, "Displayable fictional excerpt");
     assert.equal(profile.evidence.find((e) => e.id === row.sourceEvidence[0].id).excerpt, null);
   });

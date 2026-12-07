@@ -38,6 +38,7 @@ const T = {
   transportFact: 19,
   accessibilityFact: 20,
   aidFact: 21,
+  reentryFact: 22,
 };
 
 const REVIEWED = new Date("2026-11-19T17:00:00.000Z");
@@ -460,6 +461,26 @@ export const listingAidFacts = [
   aidFact("canyon", "INSURANCE_COUNSELING", "UNKNOWN"),
 
   aidFact("desert", "INSURANCE_COUNSELING", "UNKNOWN"),
+];
+
+// Typed reentry acceptance for each current published version (the publication minimum, PRD section 9). It is
+// recorded explicitly and separately from the reviewed wording above, with the reviewer and the support behind it:
+// nothing is derived from a CONFIRMED statement. These are fictional records; a real listing's value would be
+// recorded by its reviewer from its own source. Canyon Path and Desert Crossing are supported by the program's own
+// confirmation, Riverbend and Mesa Grove by their public pages.
+let reentryNumber = 0;
+const reentryFact = (version, reviewedAt, support) => {
+  reentryNumber += 1;
+  return {
+    id: seedId(T.reentryFact, reentryNumber), listingVersionId: listingVersionIds[version], acceptance: "ACCEPTS", conditions: null,
+    reviewedById: ids.accounts.reviewer, reviewedAt, supportSourceType: support.type, supportTitle: support.title, supportUrl: support.url ?? null, supportDatedAt: reviewedAt,
+  };
+};
+export const listingReentryFacts = [
+  reentryFact("canyon", REVIEWED, { type: "PROVIDER_CONFIRMATION", title: "Canyon Path office confirmation of reentry acceptance (fictional)" }),
+  reentryFact("riverbend", REVIEWED, { type: "PUBLIC_WEBPAGE", title: "Riverbend home page (fictional)", url: `https://riverbend.${DOMAIN}/` }),
+  reentryFact("desert", DESERT_REVIEWED, { type: "PROVIDER_CONFIRMATION", title: "Desert Crossing office confirmation of reentry acceptance (fictional)" }),
+  reentryFact("mesa", REVIEWED, { type: "PUBLIC_WEBPAGE", title: "Mesa Grove House listing (fictional)", url: `https://mesa-grove.${DOMAIN}/` }),
 ];
 
 // Every grant is attributed and follows a plausible authority chain:

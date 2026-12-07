@@ -3,6 +3,7 @@
   <h1>Restore provider access</h1>
   <p class="lede">Designated reviewer · Signed in as <%= name %></p>
   <%- include("../staff/problem") %>
+  <p><a class="action-link" href="/provider/reviews">Publication review</a></p>
   <p>Only a designated reviewer restores suspended provider access. Check the person's current authority first. You cannot restore your own access, and an invitation never restores access.</p>
   <h2>Suspended provider access</h2>
   <% if (!suspended.length) { %><p>No provider access is suspended.</p><% } else { %>

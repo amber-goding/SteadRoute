@@ -16,12 +16,12 @@ import { FIELD_KEYS, DRAFT_FIELDS, columnsFrom, editableValues, changedGroups, f
 export const COPIED_VERSION_TABLES = Object.freeze({
   listing_facts: "listingFact", listing_wait_periods: "listingWaitPeriod", listing_family_facts: "listingFamilyFact",
   listing_employment_facts: "listingEmploymentFact", listing_transport_facts: "listingTransportFact",
-  listing_accessibility_facts: "listingAccessibilityFact", listing_aid_facts: "listingAidFact", source_evidence: "sourceEvidence",
+  listing_accessibility_facts: "listingAccessibilityFact", listing_aid_facts: "listingAidFact", listing_reentry_facts: "listingReentryFact", source_evidence: "sourceEvidence",
 });
-// Per-version tables that are deliberately NOT copied: attribution belongs to one draft.
-export const UNCOPIED_VERSION_TABLES = Object.freeze(["listing_draft_edits"]);
+// Per-version tables that are deliberately NOT copied: attribution and review history belong to one draft.
+export const UNCOPIED_VERSION_TABLES = Object.freeze(["listing_draft_edits", "listing_submissions"]);
 
-const SELECT = {
+export const SELECT = {
   id: true, versionNumber: true, status: true, listingType: true, revision: true, baseVersionId: true,
   summary: true, publicPhone: true, publicWebsite: true,
   recurringCostState: true, recurringCostMinCents: true, recurringCostMaxCents: true, recurringBillingPeriod: true, recurringCostBasis: true, recurringCostNote: true,
@@ -41,13 +41,18 @@ export async function locationFor(tx, program, locationId) {
   return { id: row.id, city: row.location.city, state: row.location.state };
 }
 
-const publishedOf = (tx, programLocationId) => tx.listingVersion.findFirst({ where: { programLocationId, status: "PUBLISHED" }, select: PUBLISHED_SELECT });
-const openOf = (tx, programLocationId) => tx.listingVersion.findFirst({ where: { programLocationId, status: { in: ["DRAFT", "IN_REVIEW"] } }, select: SELECT });
+export const publishedOf = (tx, programLocationId) => tx.listingVersion.findFirst({ where: { programLocationId, status: "PUBLISHED" }, select: PUBLISHED_SELECT });
+export const openOf = (tx, programLocationId) => tx.listingVersion.findFirst({ where: { programLocationId, status: { in: ["DRAFT", "IN_REVIEW"] } }, select: SELECT });
 
 // What the listing page shows for each location: whether a draft is open.
 export async function draftSummary(tx, programLocationId) {
   const open = await openOf(tx, programLocationId);
-  return open && { status: open.status, number: open.versionNumber, lastEditedAt: open.lastEditedAt, lastEditedBy: open.lastEditedBy?.displayName ?? null };
+  if (!open) return null;
+  const latest = await tx.listingSubmission.findFirst({ where: { listingVersionId: open.id }, orderBy: { submittedRevision: "desc" }, select: { outcome: true } });
+  return {
+    status: open.status, number: open.versionNumber, lastEditedAt: open.lastEditedAt, lastEditedBy: open.lastEditedBy?.displayName ?? null,
+    changesRequested: open.status === "DRAFT" && latest?.outcome === "CHANGES_REQUESTED",
+  };
 }
 
 // The draft page: the published version (for comparison), the open draft, its form values and, field by field,
@@ -55,7 +60,8 @@ export async function draftSummary(tx, programLocationId) {
 export async function draftPage(tx, location) {
   const published = await publishedOf(tx, location.id);
   const open = await openOf(tx, location.id);
-  const draft = open?.status === "DRAFT" ? open : null;
+  // A version in review is shown read-only: its proposed changes can be read but not edited.
+  const draft = open ?? null;
   const result = {
     location, inReview: open?.status === "IN_REVIEW",
     published: published && { number: published.versionNumber, providerManaged: published.listingType === "PROVIDER_MANAGED", confirmedAt: published.lastValidConfirmationAt, reviewedAt: published.reviewedAt },
@@ -69,8 +75,8 @@ export async function draftPage(tx, location) {
   const saved = editableValues(draft);
   const from = base ? editableValues(base) : saved;
   const differing = new Set(changedGroups(from, saved));
-  result.values = formStrings(saved);
-  result.weekly = weeklyPreview(saved);
+  result.values = draft.status === "DRAFT" ? formStrings(saved) : null;
+  result.weekly = draft.status === "DRAFT" ? weeklyPreview(saved) : null;
   result.fields = FIELD_KEYS.map((key) => {
     const edit = editFor.get(key);
     return {
@@ -79,7 +85,7 @@ export async function draftPage(tx, location) {
     };
   });
   result.draft = {
-    id: draft.id, number: draft.versionNumber, revision: draft.revision, startedBy: draft.createdBy?.displayName ?? null, startedAt: draft.createdAt,
+    id: draft.id, status: draft.status, number: draft.versionNumber, revision: draft.revision, startedBy: draft.createdBy?.displayName ?? null, startedAt: draft.createdAt,
     lastEditedBy: draft.lastEditedBy?.displayName ?? null, lastEditedAt: draft.lastEditedAt,
     baseNumber: base?.versionNumber ?? null,
     // The published version moved on after this draft started (a later review step handles that).
@@ -110,9 +116,13 @@ export async function startDraft(tx, actor, location, now) {
     },
     select: { id: true },
   });
-  for (const delegate of Object.values(COPIED_VERSION_TABLES)) {
-    const rows = await tx[delegate].findMany({ where: { listingVersionId: base.id } });
-    if (rows.length) await tx[delegate].createMany({ data: rows.map((row) => rowData(row, draft.id)) });
+  for (const [table, delegate] of Object.entries(COPIED_VERSION_TABLES)) {
+    // Withdrawn evidence no longer applies to the base version's content, so it is not carried forward. Copied
+    // evidence never keeps a value digest: only evidence recorded for this draft's own proposal can certify it.
+    const where = table === "source_evidence" ? { listingVersionId: base.id, withdrawnAt: null } : { listingVersionId: base.id };
+    const rows = await tx[delegate].findMany({ where });
+    const data = rows.map((row) => (table === "source_evidence" ? { ...rowData(row, draft.id), valueDigest: undefined } : rowData(row, draft.id)));
+    if (data.length) await tx[delegate].createMany({ data });
   }
   return { number: (_max.versionNumber ?? 0) + 1 };
 }
@@ -123,7 +133,10 @@ export async function startDraft(tx, actor, location, now) {
 // version (and removed when it is changed back), and only for the groups this save actually changed.
 export async function saveDraft(tx, actor, location, now, { draftId, revision, body, resolving }) {
   const draft = await tx.listingVersion.findFirst({ where: { programLocationId: location.id, status: "DRAFT" }, select: { ...SELECT, id: true } });
-  if (!draft) throw changed("This listing no longer has an open draft.");
+  if (!draft) {
+    const open = await openOf(tx, location.id);
+    throw changed(open ? "These changes are in review and locked against editing. Nothing was saved." : "This listing no longer has an open draft.");
+  }
   // The form names the exact draft it was built from. A missing, malformed, other-location or replaced draft ID
   // (the form's draft was closed and a new one started) never writes, even if the revision number matches.
   if (typeof draftId !== "string" || !idPattern.test(draftId) || draftId.toLowerCase() !== draft.id) {

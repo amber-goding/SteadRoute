@@ -35,6 +35,7 @@ const TABLE_ROWS = {
   listingTransportFact: data.listingTransportFacts,
   listingAccessibilityFact: data.listingAccessibilityFacts,
   listingAidFact: data.listingAidFacts,
+  listingReentryFact: data.listingReentryFacts,
   sourceEvidence: data.sourceEvidence,
 };
 

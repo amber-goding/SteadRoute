@@ -477,6 +477,10 @@ model Account {
   evidenceReviewed       SourceEvidence[]              @relation("EvidenceReviewedBy")
   listingDraftEdits      ListingDraftEdit[]            @relation("ListingDraftEditor")
   listingVersionsEdited  ListingVersion[]              @relation("ListingLastEditedBy")
+  listingSubmissionsMade ListingSubmission[]           @relation("SubmissionSubmittedBy")
+  listingSubmissionsDecided ListingSubmission[]        @relation("SubmissionDecidedBy")
+  listingReviewChecks    ListingReviewCheck[]          @relation("ReviewCheckReviewer")
+  reentryFactsReviewed   ListingReentryFact[]          @relation("ReentryFactReviewer")
 
   /// Agency + DOC number is unique when present (NULLs do not collide, so
   /// professional accounts are unaffected).
@@ -1075,6 +1079,8 @@ model ListingVersion {
   baseVersion        ListingVersion?            @relation("ListingDraftBase", fields: [baseVersionId], references: [id], onDelete: Restrict)
   drafts             ListingVersion[]           @relation("ListingDraftBase")
   draftEdits         ListingDraftEdit[]
+  submissions        ListingSubmission[]        @relation("SubmissionVersion")
+  submissionsBasedOn ListingSubmission[]        @relation("SubmissionBase")
   createdBy          Account?                   @relation("ListingCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   reviewedBy         Account?                   @relation("ListingReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
   lastEditedBy       Account?                   @relation("ListingLastEditedBy", fields: [lastEditedById], references: [id], onDelete: Restrict)
@@ -1087,6 +1093,7 @@ model ListingVersion {
   transportFacts     ListingTransportFact[]
   accessibilityFacts ListingAccessibilityFact[]
   aidFacts           ListingAidFact[]
+  reentryFact        ListingReentryFact?
 
   @@unique([programLocationId, versionNumber])
   @@unique([programLocationId], map: "listing_versions_one_published_per_program_location", where: raw("status = 'PUBLISHED'"))
@@ -1121,11 +1128,99 @@ model ListingDraftEdit {
   @@map("listing_draft_edits")
 }
 
+enum ListingSubmissionOutcome {
+  PENDING
+  CHANGES_REQUESTED
+  PUBLISHED
+}
+
+/// One submission of a draft for publication review (PRD sections 8 and 9),
+/// kept for history. The draft is IN_REVIEW and locked while the outcome is
+/// PENDING. A decision is recorded once on the row and is final: changes
+/// requested (with a reason; the draft returns to DRAFT at a new revision) or
+/// published (the draft became the PUBLISHED version). `base_version_id` is
+/// the published version the submission was made against.
+/// `confirms_whole_listing` is the provider's explicit confirmation of the whole
+/// listing, not only the changed groups. It always carries `confirmed_snapshot_digest`,
+/// the SHA-256 of the exact read-only snapshot (version, revision and every fact
+/// shown) the editor saw when confirming; without confirmation it is NULL. `applied_confirmation_at` and
+/// `confirmation_basis` record which valid confirmation started the freshness
+/// clock of the published version (never the click time).
+/// CHECK: changed_fields lists one or more of the five editable groups; the
+///        accuracy attestation is true; the decision columns match the
+///        outcome; nobody decides their own submission.
+/// Unique: one PENDING submission per draft; one submission per draft revision.
+/// A trigger accepts a submission only for an IN_REVIEW version at the same
+/// revision and base, refuses UPDATE after a decision and any DELETE, and lets a
+/// submission become PUBLISHED only when all six required checks exist.
+model ListingSubmission {
+  id                    String                   @id @default(uuid(7)) @db.Uuid
+  listingVersionId      String                   @map("listing_version_id") @db.Uuid
+  baseVersionId         String                   @map("base_version_id") @db.Uuid
+  submittedRevision     Int                      @map("submitted_revision")
+  submittedById         String                   @map("submitted_by_id") @db.Uuid
+  submittedAt           DateTime                 @map("submitted_at") @db.Timestamptz(3)
+  attestationConfirmed  Boolean                  @map("attestation_confirmed")
+  confirmsWholeListing  Boolean                  @default(false) @map("confirms_whole_listing")
+  confirmedSnapshotDigest String?                @map("confirmed_snapshot_digest") @db.VarChar(64)
+  changedFields         String[]                 @map("changed_fields")
+  outcome               ListingSubmissionOutcome @default(PENDING)
+  decidedById           String?                  @map("decided_by_id") @db.Uuid
+  decidedAt             DateTime?                @map("decided_at") @db.Timestamptz(3)
+  decisionReason        String?                  @map("decision_reason") @db.VarChar(500)
+  appliedConfirmationAt DateTime?                @map("applied_confirmation_at") @db.Timestamptz(3)
+  confirmationBasis     String?                  @map("confirmation_basis") @db.VarChar(30)
+  createdAt             DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  listingVersion ListingVersion       @relation("SubmissionVersion", fields: [listingVersionId], references: [id], onDelete: Restrict)
+  baseVersion    ListingVersion       @relation("SubmissionBase", fields: [baseVersionId], references: [id], onDelete: Restrict)
+  submittedBy    Account              @relation("SubmissionSubmittedBy", fields: [submittedById], references: [id], onDelete: Restrict)
+  decidedBy      Account?             @relation("SubmissionDecidedBy", fields: [decidedById], references: [id], onDelete: Restrict)
+  checks         ListingReviewCheck[]
+
+  @@unique([listingVersionId, submittedRevision])
+  @@unique([listingVersionId], map: "listing_submissions_one_pending_per_version", where: raw("outcome = 'PENDING'"))
+  @@index([outcome, submittedAt])
+  @@index([baseVersionId])
+  @@index([submittedById])
+  @@map("listing_submissions")
+}
+
+/// A structured check a designated reviewer completed for one publication
+/// decision, with the values as the service read them in the deciding
+/// transaction. Keys: IDENTITY, ARIZONA_LOCATION, CATEGORY, REENTRY_ACCEPTANCE,
+/// CONTACT_OR_SOURCE (the PRD publication minimums), CHANGES_AND_EVIDENCE, and
+/// WHOLE_LISTING_REVIEW (a research listing's full human review). A trigger
+/// makes the rows append-only and only for an undecided submission.
+model ListingReviewCheck {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  submissionId String   @map("submission_id") @db.Uuid
+  checkKey     String   @map("check_key") @db.VarChar(40)
+  reviewerId   String   @map("reviewer_id") @db.Uuid
+  checkedAt    DateTime @map("checked_at") @db.Timestamptz(3)
+  observed     Json
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  submission ListingSubmission @relation(fields: [submissionId], references: [id], onDelete: Restrict)
+  reviewer   Account           @relation("ReviewCheckReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+
+  @@unique([submissionId, checkKey])
+  @@index([reviewerId])
+  @@map("listing_review_checks")
+}
+
 /// PRD table 11: field-level provenance. Keeps the original value separate
 /// from the reviewed value. Excerpts are internal by default because they can
 /// contain confidential details.
 /// CHECK: evidence has a retrieval or confirmation date; public webpages
 ///        have an http(s) URL.
+/// `value_digest` is set only on evidence an editor recorded for a proposed
+/// value at submission: a SHA-256 of exactly that value, so it certifies only
+/// that value. Evidence copied from the base version has no digest and never
+/// certifies a proposal. CHECK: a digest is hex and has a recorder.
+/// `withdrawn_at` marks a row kept for history that no longer applies to the
+/// version's published content; it is never shown publicly or counted as support.
 model SourceEvidence {
   id                 String             @id @default(uuid(7)) @db.Uuid
   listingVersionId   String             @map("listing_version_id") @db.Uuid
@@ -1142,6 +1237,8 @@ model SourceEvidence {
   recordedById       String?            @map("recorded_by_id") @db.Uuid
   reviewedById       String?            @map("reviewed_by_id") @db.Uuid
   reviewedAt         DateTime?          @map("reviewed_at") @db.Timestamptz(3)
+  valueDigest        String?            @map("value_digest") @db.VarChar(64)
+  withdrawnAt        DateTime?          @map("withdrawn_at") @db.Timestamptz(3)
   createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -1367,4 +1464,48 @@ model ListingAidFact {
 
   @@unique([listingVersionId, topic])
   @@map("listing_aid_facts")
+}
+
+/// The reentry acceptance minimum for publication (PRD section 9) as an explicit
+/// typed value, one row per listing version, separate from the reviewed profile
+/// wording in listing_facts. A statement's wording is never read as acceptance and
+/// a CONFIRMED statement is never converted into ACCEPTS: a reviewer records the
+/// value here with its support. A missing row means UNKNOWN. ACCEPTS and
+/// ACCEPTS_WITH_CONDITIONS (conditions required) permit publication;
+/// DOES_NOT_ACCEPT and UNKNOWN block it.
+///
+/// CHECK: UNKNOWN stores nothing else. A stated value names who reviewed it, when,
+///        and its support (source type, a visible description, a date); a public
+///        webpage support has an http(s) URL. Conditions exist only with
+///        ACCEPTS_WITH_CONDITIONS and have a visible character.
+/// A trigger refuses to publish a submission whose version has no ACCEPTS or
+/// ACCEPTS_WITH_CONDITIONS row.
+model ListingReentryFact {
+  id                String              @id @default(uuid(7)) @db.Uuid
+  listingVersionId  String              @unique @map("listing_version_id") @db.Uuid
+  acceptance        ReentryAcceptance   @default(UNKNOWN)
+  conditions        String?             @db.VarChar(500)
+  reviewedById      String?             @map("reviewed_by_id") @db.Uuid
+  reviewedAt        DateTime?           @map("reviewed_at") @db.Timestamptz(3)
+  supportSourceType EvidenceSourceType? @map("support_source_type")
+  supportTitle      String?             @map("support_title") @db.VarChar(300)
+  supportUrl        String?             @map("support_url") @db.VarChar(2000)
+  supportDatedAt    DateTime?           @map("support_dated_at") @db.Timestamptz(3)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  listingVersion ListingVersion @relation(fields: [listingVersionId], references: [id], onDelete: Restrict)
+  reviewedBy     Account?       @relation("ReentryFactReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+
+  @@index([reviewedById])
+  @@map("listing_reentry_facts")
+}
+
+/// Typed reentry acceptance (see ListingReentryFact). UNKNOWN is not confirmed;
+/// a missing row means the same.
+enum ReentryAcceptance {
+  UNKNOWN
+  ACCEPTS
+  ACCEPTS_WITH_CONDITIONS
+  DOES_NOT_ACCEPT
 }

@@ -50,6 +50,26 @@ const draftBase = `${published(1, "PUBLISHED").replace("gen_random_uuid()", `'${
 const draft = (cols = "", vals = "", n = 2) => `${draftBase}; ${listing(`version_number, status, base_version_id${cols}`, `${n}, 'DRAFT', '${id("b0")}'${vals}`)}`;
 const draftEdit = (fieldKey = "summary", extra = "") =>
   `${draft().replace("gen_random_uuid()", `'${id("d0")}'`)}; INSERT INTO listing_draft_edits (id, listing_version_id, field_key, editor_id, edited_at, revision, updated_at) VALUES (gen_random_uuid(), '${id("d0")}', '${fieldKey}', '${S1}', now(), 1, now())${extra}`;
+// Publication review: a version IN_REVIEW (id d1, revision 1, based on the published version b0), a submission (id 5b)
+// for it, and review checks and decisions on that submission.
+const reviewing = id("d1"), submissionId = id("5b");
+const inReview = `${draftBase}; ${listing("version_number, status, base_version_id, revision", `2, 'IN_REVIEW', '${id("b0")}', 1`).replace("gen_random_uuid()", `'${reviewing}'`)}`;
+// whole: SQL for the confirms_whole_listing and confirmed_snapshot_digest values, e.g. "true, '<64 hex>'".
+const submissionRow = ({ base = id("b0"), revision = 1, fields = "ARRAY['summary']", attest = "true", by = S1, sid = submissionId, whole = "false, NULL" } = {}) =>
+  `INSERT INTO listing_submissions (id, listing_version_id, base_version_id, submitted_revision, submitted_by_id, submitted_at, attestation_confirmed, changed_fields, confirms_whole_listing, confirmed_snapshot_digest, updated_at) VALUES ('${sid}', '${reviewing}', '${base}', ${revision}, '${by}', now(), ${attest}, ${fields}, ${whole}, now())`;
+const submission = (options) => `${inReview}; ${submissionRow(options)}`;
+const decide = (set) => `UPDATE listing_submissions SET ${set} WHERE id = '${submissionId}'`;
+const returned = `outcome = 'CHANGES_REQUESTED', decided_by_id = '${S2}', decided_at = now(), decision_reason = 'Fictional: please confirm the amount'`;
+const publishing = (basis = "CARRIED_FORWARD", by = S2) => `outcome = 'PUBLISHED', decided_by_id = '${by}', decided_at = now(), applied_confirmation_at = now(), confirmation_basis = '${basis}'`;
+const reviewCheck = (key, who = S2) => `INSERT INTO listing_review_checks (id, submission_id, check_key, reviewer_id, checked_at, observed) VALUES (gen_random_uuid(), '${submissionId}', '${key}', '${who}', now(), '{}')`;
+// The typed reentry acceptance of the version in review (id d1): by default accepted, with an attributable support.
+const reentryRow = ({ acceptance = "ACCEPTS", conditions = "NULL", by = `'${S2}'`, at = "now()", type = "'PROVIDER_CONFIRMATION'", title = "'Fictional confirmation letter'", url = "NULL", dated = "now()", version = reviewing } = {}) =>
+  `INSERT INTO listing_reentry_facts (id, listing_version_id, acceptance, conditions, reviewed_by_id, reviewed_at, support_source_type, support_title, support_url, support_dated_at, updated_at) VALUES (gen_random_uuid(), '${version}', '${acceptance}', ${conditions}, ${by}, ${at}, ${type}, ${title}, ${url}, ${dated}, now())`;
+const noReentry = { by: "NULL", at: "NULL", type: "NULL", title: "NULL", dated: "NULL" };
+const reentering = (options) => `${inReview}; ${reentryRow(options)}`;
+const WHOLE = `true, '${"a".repeat(64)}'`;
+const REQUIRED = ["IDENTITY", "ARIZONA_LOCATION", "CATEGORY", "REENTRY_ACCEPTANCE", "CONTACT_OR_SOURCE", "CHANGES_AND_EVIDENCE"];
+const allChecks = (keys = REQUIRED) => keys.map((key) => reviewCheck(key)).join("; ");
 const evidence = (cols, vals) =>
   `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${id("e0")}', '${Q1}', 'RESEARCH', 1, now()); INSERT INTO source_evidence (id, listing_version_id, field_key, updated_at, ${cols}) VALUES (gen_random_uuid(), '${id("e0")}', 'summary', now(), ${vals})`;
 // A fact row (fact_key, state, statement) on its own draft listing version.
@@ -238,6 +258,94 @@ const GROUPS = {
     ["webpage evidence without URL", evidence("source_type, retrieved_at", "'PUBLIC_WEBPAGE', now()"), "source_evidence_webpage_url_check"],
     ["evidence with a javascript: URL", evidence("source_type, retrieved_at, source_url", "'PUBLIC_DOCUMENT', now(), 'javascript:alert(1)'"), "source_evidence_url_check"],
     ["malformed EIN", `INSERT INTO organizations (id, legal_name, ein, is_fictional, updated_at) VALUES (gen_random_uuid(),'Org2','123456789',true,now())`, "organizations_ein_format_check"],
+  ],
+  "publication review records": [
+    ["a submission for a version in review", submission(), null],
+    ["a submission for a draft that is not in review", `${draft().replace("gen_random_uuid()", `'${reviewing}'`)}; ${submissionRow()}`, "error without constraint: listing_submissions requires an IN_REVIEW listing version"],
+    ["a submission naming another base version", submission({ base: id("d1") }), "error without constraint: listing_submissions must name the draft's base version and revision"],
+    ["a submission naming another revision", submission({ revision: 2 }), "error without constraint: listing_submissions must name the draft's base version and revision"],
+    ["a submission with no changed field", submission({ fields: "ARRAY[]::text[]" }), "listing_submissions_changed_fields_check"],
+    ["a submission with an unrecorded list of changed fields", submission({ fields: "NULL" }), "listing_submissions_changed_fields_check"],
+    ["a submission for a field a draft cannot change", submission({ fields: "ARRAY['intakeStatus']" }), "listing_submissions_changed_fields_check"],
+    ["a submission without the editor's attestation", submission({ attest: "false" }), "listing_submissions_attestation_check"],
+    ["a second undecided submission for one version", `${submission()}; UPDATE listing_versions SET revision = 2 WHERE id = '${reviewing}'; ${submissionRow({ revision: 2, sid: id("5c") })}`, "listing_submissions_one_pending_per_version"],
+    ["two submissions for one revision", `${submission()}; ${decide(returned)}; ${submissionRow({ sid: id("5c") })}`, "listing_submissions_listing_version_id_submitted_revision_key"],
+    ["a submission after an earlier one was returned", `${submission()}; ${decide(returned)}; UPDATE listing_versions SET revision = 2 WHERE id = '${reviewing}'; ${submissionRow({ revision: 2, sid: id("5c") })}`, null],
+    ["returning changes with a reason", `${submission()}; ${decide(returned)}`, null],
+    ["returning changes without a reason", `${submission()}; ${decide(`outcome = 'CHANGES_REQUESTED', decided_by_id = '${S2}', decided_at = now()`)}`, "listing_submissions_decision_check"],
+    ["returning changes with a blank reason", `${submission()}; ${decide(returned.replace("Fictional: please confirm the amount", "  "))}`, "listing_submissions_decision_check"],
+    ["a decision with no decider", `${submission()}; ${decide("decided_at = now(), decision_reason = 'Fictional'")}`, "listing_submissions_decision_check"],
+    ["deciding one's own submission", `${submission()}; ${decide(returned.replace(S2, S1))}`, "listing_submissions_independent_review_check"],
+    ["publishing with every required check recorded", `${submission()}; ${reentryRow()}; ${allChecks()}; ${decide(publishing())}`, null],
+    ["publishing with no check recorded", `${submission()}; ${decide(publishing())}`, "error without constraint: a listing submission is published only after every required review check is recorded"],
+    ["publishing with five of six required checks", `${submission()}; ${allChecks(REQUIRED.slice(0, 5))}; ${decide(publishing())}`, "error without constraint: a listing submission is published only after every required review check is recorded"],
+    ["publishing with the optional whole-listing check but not a required one", `${submission()}; ${allChecks([...REQUIRED.slice(0, 5), "WHOLE_LISTING_REVIEW"])}; ${decide(publishing())}`, "error without constraint: a listing submission is published only after every required review check is recorded"],
+    ["publishing without a confirmation basis", `${submission()}; ${reentryRow()}; ${allChecks()}; ${decide("outcome = 'PUBLISHED', decided_by_id = '" + S2 + "', decided_at = now(), applied_confirmation_at = now()")}`, "listing_submissions_decision_check"],
+    ["publishing with an invented confirmation basis", `${submission()}; ${reentryRow()}; ${allChecks()}; ${decide(publishing("PUBLISH_CLICK"))}`, "listing_submissions_decision_check"],
+    ["publishing one's own submission", `${submission()}; ${reentryRow()}; ${allChecks()}; ${decide(publishing("CARRIED_FORWARD", S1))}`, "listing_submissions_independent_review_check"],
+    ["publishing with accepted-with-conditions reentry", `${submission()}; ${reentryRow({ acceptance: "ACCEPTS_WITH_CONDITIONS", conditions: "'Fictional: referral from a case manager'" })}; ${allChecks()}; ${decide(publishing())}`, null],
+    ["publishing with reentry acceptance recorded as not accepted", `${submission()}; ${reentryRow({ acceptance: "DOES_NOT_ACCEPT" })}; ${allChecks()}; ${decide(publishing())}`, "error without constraint: a listing submission is published only when reentry acceptance is recorded as accepted"],
+    ["publishing with reentry acceptance unknown", `${submission()}; ${reentryRow({ acceptance: "UNKNOWN", ...noReentry })}; ${allChecks()}; ${decide(publishing())}`, "error without constraint: a listing submission is published only when reentry acceptance is recorded as accepted"],
+    ["publishing with no reentry acceptance recorded", `${submission()}; ${allChecks()}; ${decide(publishing())}`, "error without constraint: a listing submission is published only when reentry acceptance is recorded as accepted"],
+    ["publishing with positive reentry recorded for another version only", `${submission()}; ${reentryRow({ version: id("b0") })}; ${allChecks()}; ${decide(publishing())}`, "error without constraint: a listing submission is published only when reentry acceptance is recorded as accepted"],
+    ["returning changes while reentry acceptance is unknown", `${submission()}; ${decide(returned)}`, null],
+    ["a whole-listing confirmation with its snapshot digest", submission({ whole: WHOLE }), null],
+    ["a whole-listing confirmation without a snapshot digest", submission({ whole: "true, NULL" }), "listing_submissions_whole_snapshot_check"],
+    ["a whole-listing confirmation with a digest that is not a digest", submission({ whole: "true, 'not-a-digest'" }), "listing_submissions_whole_snapshot_check"],
+    ["a whole-listing confirmation with a digest in capitals", submission({ whole: `true, '${"A".repeat(64)}'` }), "listing_submissions_whole_snapshot_check"],
+    ["a snapshot digest without a whole-listing confirmation", submission({ whole: `false, '${"a".repeat(64)}'` }), "listing_submissions_whole_snapshot_check"],
+    ["changing the snapshot digest of a submitted confirmation", `${submission({ whole: WHOLE })}; ${decide(`confirmed_snapshot_digest = '${"b".repeat(64)}'`)}`, "error without constraint: a listing submission's content cannot change after it is submitted"],
+    ["removing the snapshot digest of a submitted confirmation", `${submission({ whole: WHOLE })}; ${decide("confirmed_snapshot_digest = NULL")}`, "error without constraint: a listing submission's content cannot change after it is submitted"],
+    ["changing a decided submission", `${submission()}; ${decide(returned)}; ${decide("decision_reason = 'Fictional: rewritten'")}`, "error without constraint: a decided listing submission is final"],
+    ["changing what was submitted", `${submission()}; ${decide("submitted_revision = 2")}`, "error without constraint: a listing submission's content cannot change after it is submitted"],
+    ["changing the editor's confirmation of the whole listing", `${submission()}; ${decide("confirms_whole_listing = true")}`, "error without constraint: a listing submission's content cannot change after it is submitted"],
+    ["deleting a submission", `${submission()}; DELETE FROM listing_submissions`, "error without constraint: listing_submissions is append-only"],
+    ["a review check on an undecided submission", `${submission()}; ${reviewCheck("IDENTITY")}`, null],
+    ["a review check with an unknown key", `${submission()}; ${reviewCheck("LOOKS_GOOD")}`, "listing_review_checks_key_check"],
+    ["the same review check twice", `${submission()}; ${reviewCheck("IDENTITY")}; ${reviewCheck("IDENTITY")}`, "listing_review_checks_submission_id_check_key_key"],
+    ["a review check on a decided submission", `${submission()}; ${decide(returned)}; ${reviewCheck("IDENTITY")}`, "error without constraint: listing_review_checks requires an undecided listing submission"],
+    ["editing a review check", `${submission()}; ${reviewCheck("IDENTITY")}; UPDATE listing_review_checks SET check_key = 'CATEGORY'`, "error without constraint: listing_review_checks is append-only"],
+    ["deleting a review check", `${submission()}; ${reviewCheck("IDENTITY")}; DELETE FROM listing_review_checks`, "error without constraint: listing_review_checks is append-only"],
+    ["evidence recorded for a proposed value", evidence("source_type, retrieved_at, value_digest, recorded_by_id", `'PUBLIC_DOCUMENT', now(), '${"a".repeat(64)}', '${S1}'`), null],
+    ["a value digest that is not a digest", evidence("source_type, retrieved_at, value_digest, recorded_by_id", `'PUBLIC_DOCUMENT', now(), 'not-a-digest', '${S1}'`), "source_evidence_value_digest_check"],
+    ["a value digest in capitals", evidence("source_type, retrieved_at, value_digest, recorded_by_id", `'PUBLIC_DOCUMENT', now(), '${"A".repeat(64)}', '${S1}'`), "source_evidence_value_digest_check"],
+    ["a value digest with nobody recording the evidence", evidence("source_type, retrieved_at, value_digest", `'PUBLIC_DOCUMENT', now(), '${"a".repeat(64)}'`), "source_evidence_value_digest_check"],
+  ],
+  // CHECK constraints run alphabetically: conditions, support, unknown, url. Each rejected case breaks one rule.
+  "typed reentry acceptance": [
+    ["accepted, with reviewer and support", reentering(), null],
+    ["accepted with a public webpage as support", reentering({ type: "'PUBLIC_WEBPAGE'", url: "'https://example.org/fictional-program'" }), null],
+    ["accepted with a public document as support", reentering({ type: "'PUBLIC_DOCUMENT'", url: "'http://example.org/fictional.pdf'" }), null],
+    ["accepted with conditions, naming them", reentering({ acceptance: "ACCEPTS_WITH_CONDITIONS", conditions: "'Fictional: referral from a case manager'" }), null],
+    ["confirmed as not accepted, with reviewer and support", reentering({ acceptance: "DOES_NOT_ACCEPT" }), null],
+    ["unknown, storing nothing else", reentering({ acceptance: "UNKNOWN", ...noReentry }), null],
+    ["unknown with a reviewer", reentering({ acceptance: "UNKNOWN", ...noReentry, by: `'${S2}'` }), "listing_reentry_facts_unknown_check"],
+    ["unknown with a review date", reentering({ acceptance: "UNKNOWN", ...noReentry, at: "now()" }), "listing_reentry_facts_unknown_check"],
+    ["unknown with a support title", reentering({ acceptance: "UNKNOWN", ...noReentry, title: "'Fictional letter'" }), "listing_reentry_facts_unknown_check"],
+    ["unknown with a support source type", reentering({ acceptance: "UNKNOWN", ...noReentry, type: "'PROVIDER_CONFIRMATION'" }), "listing_reentry_facts_unknown_check"],
+    ["unknown with a support date", reentering({ acceptance: "UNKNOWN", ...noReentry, dated: "now()" }), "listing_reentry_facts_unknown_check"],
+    ["unknown with conditions", reentering({ acceptance: "UNKNOWN", ...noReentry, conditions: "'Fictional condition'" }), "listing_reentry_facts_conditions_check"],
+    ["accepted without a reviewer", reentering({ by: "NULL" }), "listing_reentry_facts_support_check"],
+    ["accepted without a review date", reentering({ at: "NULL" }), "listing_reentry_facts_support_check"],
+    ["accepted without a support source type", reentering({ type: "NULL" }), "listing_reentry_facts_support_check"],
+    ["accepted without a support date", reentering({ dated: "NULL" }), "listing_reentry_facts_support_check"],
+    ["accepted without a support title", reentering({ title: "NULL" }), "listing_reentry_facts_support_check"],
+    ["accepted with a blank support title", reentering({ title: "'   '" }), "listing_reentry_facts_support_check"],
+    ["accepted with a tab-and-newline support title", reentering({ title: String.raw`E'\t\n'` }), "listing_reentry_facts_support_check"],
+    ["accepted with a no-break, em and ideographic space support title", reentering({ title: String.raw`E'\u00a0\u2003\u3000'` }), "listing_reentry_facts_support_check"],
+    ["not accepted without support", reentering({ acceptance: "DOES_NOT_ACCEPT", title: "NULL", type: "NULL", dated: "NULL" }), "listing_reentry_facts_support_check"],
+    ["conditional acceptance without conditions", reentering({ acceptance: "ACCEPTS_WITH_CONDITIONS" }), "listing_reentry_facts_conditions_check"],
+    ["conditional acceptance with blank conditions", reentering({ acceptance: "ACCEPTS_WITH_CONDITIONS", conditions: "'   '" }), "listing_reentry_facts_conditions_check"],
+    ["conditional acceptance with tab-and-newline conditions", reentering({ acceptance: "ACCEPTS_WITH_CONDITIONS", conditions: String.raw`E'\t\n'` }), "listing_reentry_facts_conditions_check"],
+    ["plain acceptance with conditions", reentering({ conditions: "'Fictional condition'" }), "listing_reentry_facts_conditions_check"],
+    ["not accepted with conditions", reentering({ acceptance: "DOES_NOT_ACCEPT", conditions: "'Fictional condition'" }), "listing_reentry_facts_conditions_check"],
+    ["an address on a provider confirmation", reentering({ url: "'https://example.org/private'" }), "listing_reentry_facts_url_check"],
+    ["a public webpage without an address", reentering({ type: "'PUBLIC_WEBPAGE'" }), "listing_reentry_facts_url_check"],
+    ["a javascript: address", reentering({ type: "'PUBLIC_WEBPAGE'", url: "'javascript:alert(1)'" }), "listing_reentry_facts_url_check"],
+    ["an address with a space", reentering({ type: "'PUBLIC_DOCUMENT'", url: "'https://example.org/a b'" }), "listing_reentry_facts_url_check"],
+    ["two reentry records for one version", `${reentering()}; ${reentryRow()}`, "listing_reentry_facts_listing_version_id_key"],
+    ["a reentry record for a missing version", reentering({ version: id("ffff") }), "listing_reentry_facts_listing_version_id_fkey"],
+    ["a reentry record reviewed by a missing account", reentering({ by: `'${id("ffff")}'` }), "listing_reentry_facts_reviewed_by_id_fkey"],
   ],
   "program-profile facts": [
     ["unknown fact with a statement", fact("'EMPLOYMENT','UNKNOWN','Work may begin immediately'"), "listing_facts_statement_check"],
@@ -480,7 +588,7 @@ describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
     const tables = (await db.query("select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")).rows[0].n;
     const checks = (await db.query("select count(*)::int as n from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace")).rows[0].n;
     t.diagnostic(`engine: PGlite 0.4.3 (${version}, WebAssembly, in-process); ${tables} tables; ${checks} CHECK constraints`);
-    assert.equal(tables, 34);
+    assert.equal(tables, 37);
     assert.ok(checks >= 30);
   });
 

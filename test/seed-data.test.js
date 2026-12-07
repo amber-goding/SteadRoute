@@ -317,3 +317,39 @@ describe("seeded financial assistance facts", () => {
     }
   });
 });
+
+describe("seeded reentry acceptance", () => {
+  // The publication minimum is a typed, attributable value, never derived from reviewed wording. Every current
+  // published version records its own, with the reviewer and support behind it.
+  const published = data.listingVersions.filter((v) => v.status === "PUBLISHED");
+  const accounts = new Set(Object.values(data.ids.accounts));
+
+  it("records exactly one accepted value for each published version and none elsewhere", () => {
+    assert.deepEqual(data.listingReentryFacts.map((f) => f.listingVersionId).sort(), published.map((v) => v.id).sort());
+    for (const f of data.listingReentryFacts) assert.equal(f.acceptance, "ACCEPTS", f.id);
+    const superseded = new Set(data.listingVersions.filter((v) => v.status !== "PUBLISHED").map((v) => v.id));
+    for (const f of data.listingReentryFacts) assert.equal(superseded.has(f.listingVersionId), false, f.id);
+  });
+
+  it("names the reviewer, the time and a titled, dated support, never later than the review", () => {
+    for (const f of data.listingReentryFacts) {
+      assert.ok(accounts.has(f.reviewedById), `${f.id} has an existing reviewer`);
+      assert.ok(f.reviewedAt instanceof Date && f.supportDatedAt instanceof Date, f.id);
+      assert.ok(f.supportDatedAt <= f.reviewedAt, `${f.id} is supported by something that existed when it was reviewed`);
+      assert.ok(typeof f.supportTitle === "string" && f.supportTitle.trim() !== "", f.id);
+      assert.equal(f.conditions, null, `${f.id} accepts without conditions`);
+    }
+  });
+
+  it("gives an address only to a public source, and always to a public webpage", () => {
+    for (const f of data.listingReentryFacts) {
+      const isPublic = ["PUBLIC_WEBPAGE", "PUBLIC_DOCUMENT"].includes(f.supportSourceType);
+      if (f.supportSourceType === "PUBLIC_WEBPAGE") assert.match(f.supportUrl, /^https:\/\/[^\s]+$/, f.id);
+      if (!isPublic) assert.equal(f.supportUrl, null, `${f.id} is a private source and has no address`);
+    }
+  });
+
+  it("is fictional: reserved example domains only", () => {
+    for (const f of data.listingReentryFacts.filter((x) => x.supportUrl)) assert.match(new URL(f.supportUrl).hostname, /(^|\.)fictional-demo\.example$/, f.id);
+  });
+});

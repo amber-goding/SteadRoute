@@ -2,6 +2,7 @@ import { demoDocAccount } from "../auth/professional-enrollment.js";
 import { StaffProblem, changed, denied, idPattern, reasonText, stateOf } from "../staff/common.js";
 import { createRunner } from "../staff/transaction.js";
 import { draftPage, draftSummary, locationFor, saveDraft, startDraft } from "./listing-drafts.js";
+import { publish, requestChanges, reviewDetail, reviewQueue, submissionPanel, submitDraft } from "./listing-submissions.js";
 import {
   PROVIDER_ROLES, PROVIDER_ROLE_LABELS, PARTICIPATION_BLOCKERS, coversProgram, coversScope, programRepresentatives, providerGrants, providerInteractions,
 } from "./representation.js";
@@ -146,7 +147,46 @@ export function createProviderWorkspaces({ db, passwordOnlyAccount = demoDocAcco
       return read(token, async (tx, actor, now) => {
         const { program, roles } = await context(tx, actor, now, programId, EDITOR);
         const location = await locationFor(tx, program, locationId);
-        return { ...header(program, roles, actor), ...await draftPage(tx, location) };
+        return { ...header(program, roles, actor), ...await draftPage(tx, location), ...await submissionPanel(tx, location, now) };
+      });
+    },
+
+    // Submits the exact open draft (ID and revision) for publication review. Authority, the draft, its base
+    // publication and its evidence are all read again inside this transaction.
+    async submitDraft({ token, programId, locationId, draftId, revision, body }) {
+      return atomic(token, async (tx, actor, now) => {
+        const { program } = await context(tx, actor, now, programId, EDITOR);
+        return submitDraft(tx, actor, await locationFor(tx, program, locationId), now, { draftId, revision, body });
+      });
+    },
+
+    // Publication review is a designated reviewer's work (platform scope), rechecked on every read and decision.
+    async reviews(token) {
+      return read(token, async (tx, actor) => {
+        if (!isReviewer(actor)) throw denied();
+        return { name: actor.displayName, ...await reviewQueue(tx) };
+      });
+    },
+
+    async review(token, versionId) {
+      return read(token, async (tx, actor, now) => {
+        if (!isReviewer(actor)) throw denied();
+        if (!idPattern.test(versionId)) throw denied();
+        return { name: actor.displayName, ...await reviewDetail(tx, actor, now, versionId.toLowerCase()) };
+      });
+    },
+
+    async requestChanges({ token, versionId, submissionId, revision, reason }) {
+      return atomic(token, async (tx, actor, now) => {
+        if (!isReviewer(actor)) throw denied();
+        return requestChanges(tx, actor, now, { versionId, submissionId, revision, reason });
+      });
+    },
+
+    async publish({ token, versionId, submissionId, revision, body }) {
+      return atomic(token, async (tx, actor, now) => {
+        if (!isReviewer(actor)) throw denied();
+        return publish(tx, actor, now, { versionId, submissionId, revision, body });
       });
     },
 

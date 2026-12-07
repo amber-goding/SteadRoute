@@ -8,7 +8,10 @@
   const describedBy = (...ids) => ids.filter(Boolean).join(" ");
   const errorOrder = ["summary", "publicPhone", "publicWebsite", "recurringState", "recurringAmount", "recurringMaxAmount", "recurringPeriod", "recurringBasis", "recurringNote", "upfrontState", "upfrontAmount", "upfrontNote", "overwrite"];
   const anchor = (name) => (name === "recurringState" ? "recurringState-UNKNOWN" : name === "upfrontState" ? "upfrontState-UNKNOWN" : name);
-  const errorList = errorOrder.filter((name) => errors[name]);
+  const review = locals.review || { state: "none", groups: [], blockers: [] };
+  const evidenceNames = review.state === "draft" ? review.groups.flatMap((g) => ["type", "title", "url", "date"].map((part) => submit.evidenceFieldName(g.key, part))) : [];
+  const errorList = [...errorOrder, ...evidenceNames, "whole", "attest"].filter((name) => errors[name]);
+  const et = (name) => evidenceTyped[name] ?? "";
   const field = (name) => ({ error: errors[name], hint: name + "-hint", err: name + "-error" });
 %>
 <section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
@@ -20,11 +23,11 @@
   <% if (locals.problem) { %>
   <div class="error-summary" role="alert" tabindex="-1" autofocus aria-labelledby="draft-error-title">
     <% if (problem.kind === "changed") { %>
-      <h2 class="error-summary__title" id="draft-error-title">Nothing was saved</h2>
+      <h2 class="error-summary__title" id="draft-error-title">Nothing was saved or submitted</h2>
       <p><%= problem.message %> The page below shows what is saved now.</p>
     <% } else { %>
       <h2 class="error-summary__title" id="draft-error-title">There is a problem with this draft</h2>
-      <p>Nothing was saved. Your entries are still in the form.</p>
+      <p>Nothing was saved or submitted. Your entries are still in the form.</p>
       <ul class="error-summary__list">
         <% for (const name of errorList) { %><li><a href="#<%= anchor(name) %>"><%= errors[name] %></a></li><% } %>
       </ul>
@@ -34,8 +37,6 @@
 
   <% if (!published && !draft) { %>
     <div class="notice"><p><strong>No published listing to start from.</strong> A draft starts from the published version of this listing, and none is published for this location.</p></div>
-  <% } else if (inReview) { %>
-    <div class="notice"><p><strong>Changes for this listing are already in review.</strong> A new draft can't be started, and these changes can't be edited here, until that review is complete.</p></div>
   <% } else if (!draft) { %>
     <h2>Published listing</h2>
     <p>Published version <%= published.number %> · <%= published.providerManaged ? "Provider-managed listing" : "Reviewed research listing" %><% if (published.confirmedAt) { %> · Last confirmed <%= formatDay(published.confirmedAt) %><% } %></p>
@@ -46,10 +47,32 @@
       <input type="hidden" name="csrf" value="<%= formToken("draft-start", location.id) %>">
       <div class="form-actions"><button class="button button--primary" type="submit">Start a draft from version <%= published.number %></button></div>
     </form>
+  <% } else if (draft.status === "IN_REVIEW") { %>
+    <div class="notice" id="review-banner">
+      <p><strong>In review. Locked against editing.</strong> Draft <%= draft.number %> was submitted<% if (review.submittedBy) { %> by <%= review.submittedBy %><% } %><% if (review.submittedAt) { %> on <%= formatTime(review.submittedAt) %><% } %> at saved revision <%= draft.revision %> and is waiting for a designated reviewer. It can't be edited or replaced while it is in review, participants still see the published version, and review does not renew the listing's confirmation or change program participation. A reviewer may publish it or return it to you with a reason.</p>
+    </div>
+    <h2>Changes submitted for review</h2>
+    <ul class="staff-list">
+      <% for (const item of fields.filter((f) => f.proposed)) { %>
+      <li class="staff-row" id="change-<%= item.key %>">
+        <h3 class="staff-row__name"><%= item.label %></h3>
+        <dl class="staff-facts">
+          <dt>Base version <%= draft.baseNumber ?? "(unknown)" %></dt><dd><% for (const line of item.base) { %><%= line %><br><% } %></dd>
+          <dt>Submitted</dt><dd><% for (const line of item.draft) { %><%= line %><br><% } %></dd>
+        </dl>
+      </li>
+      <% } %>
+    </ul>
   <% } else { %>
+    <% if (review.returned) { %>
+    <div class="notice" id="returned-banner" role="status">
+      <p><strong>A reviewer returned these changes.</strong> <%= review.returned.at ? "Returned " + formatTime(review.returned.at) + ". " : "" %>Reason: <%= review.returned.reason %></p>
+      <p>Edit the draft below and submit it again. Evidence you recorded for a value that is still unchanged is kept; changed values need new evidence.</p>
+    </div>
+    <% } %>
     <div class="notice" id="pending-banner">
       <p><strong>Pending changes. Not published.</strong> Draft <%= draft.number %> was started from published version <%= draft.baseNumber ?? "(unknown)" %><% if (draft.startedBy) { %> by <%= draft.startedBy %><% } %> on <%= formatTime(draft.startedAt) %>.
-      Participants, search and comparison still show the published version. Saving a draft does not publish it, does not renew the listing's confirmation or review date, and does not change program participation. Publication needs review, which is not built yet.</p>
+      Participants, search and comparison still show the published version. Saving a draft does not publish it, does not renew the listing's confirmation or review date, and does not change program participation. Submit it for review when it is ready; only a designated reviewer can publish it.</p>
     </div>
     <% if (draft.publishedMovedTo) { %>
     <div class="notice"><p><strong>The published listing has changed since this draft started.</strong> Version <%= draft.publishedMovedTo %> is now published. The comparisons below are against base version <%= draft.baseNumber ?? "(unknown)" %>, the version this draft started from, not against version <%= draft.publishedMovedTo %>. Review these proposed changes against the current published listing before they go to review.</p></div>
@@ -86,7 +109,7 @@
             <dt>Base version <%= draft.baseNumber ?? "(unknown)" %><%= draft.publishedMovedTo ? " (not the current published version)" : " (published when this draft started)" %></dt><dd><% for (const line of item.base) { %><%= line %><br><% } %></dd>
             <dt>Proposed</dt><dd><% for (const line of item.draft) { %><%= line %><br><% } %></dd>
           </dl>
-          <% if (item.key === "recurringCost" || item.key === "upfrontCost") { %><p class="reference">Source evidence copied from base version <%= draft.baseNumber ?? "(unknown)" %> is not evidence for this proposed amount. It is reviewed at publication.</p><% } %>
+          <p class="reference">Source evidence copied from base version <%= draft.baseNumber ?? "(unknown)" %> is not evidence for this proposed value. Record evidence for it when you submit.</p>
         <% } else { %>
           <p>Unchanged from base version <%= draft.baseNumber ?? "(unknown)" %>.</p>
           <p class="reference"><% for (const line of item.draft) { %><%= line %><br><% } %></p>
@@ -220,6 +243,88 @@
       <div class="form-actions"><button class="button button--primary" type="submit">Save draft</button></div>
       <p class="reference">Saving keeps your proposed changes in this draft and records you as their author. It does not send anything for review.</p>
     </form>
+
+    <section id="submit" aria-labelledby="submit-title">
+      <h2 id="submit-title">Submit for review</h2>
+      <% if (review.blockers.length) { %>
+        <div class="notice"><% for (const text of review.blockers) { %><p><%= text %></p><% } %></div>
+      <% } else { %>
+      <p>Submitting sends the <strong>saved</strong> draft, revision <%= draft.revision %>, to a designated reviewer. Save any edits above first: unsaved entries are not submitted. After you submit, the draft is locked until the review is decided.</p>
+      <form method="post" action="<%= base %>/submit" novalidate>
+        <input type="hidden" name="csrf" value="<%= formToken("draft-submit", location.id) %>">
+        <input type="hidden" name="draftId" value="<%= draft.id %>">
+        <input type="hidden" name="revision" value="<%= draft.revision %>">
+        <% for (const g of review.groups) { const nameOf = (part) => submit.evidenceFieldName(g.key, part); %>
+        <fieldset class="filter-group" id="evidence-<%= g.key %>">
+          <legend class="filter-group__legend">Support for: <%= g.label %></legend>
+          <% if (g.evidence) { %>
+            <p>Evidence is recorded for this exact value: <%= submit.EVIDENCE_TYPES[g.evidence.sourceType] %> · <%= g.evidence.title %><% if (g.evidence.date) { %> · dated <%= formatDay(g.evidence.date) %><% } %><% if (g.evidence.recordedBy) { %> · recorded by <%= g.evidence.recordedBy %><% } %>.</p>
+          <% } else { %>
+          <% if (g.lapsed) { %>
+          <p class="notice" id="<%= nameOf("lapsed") %>" role="status">Evidence recorded for this exact value no longer qualifies: <%= submit.EVIDENCE_TYPES[g.lapsed.sourceType] ?? "Source" %> · <%= g.lapsed.title %><% if (g.lapsed.date) { %> · dated <%= formatDay(g.lapsed.date) %><% } %>, because <%= g.lapsed.problem %>. Record replacement evidence below. The earlier record is kept for history.</p>
+          <% } %>
+          <p class="field__hint" id="<%= nameOf("hint") %>">Evidence copied from the published version does not support this new value. Say what does. The description, and a web address for a public source, are shown to participants with the listing once it is published, so do not include names, applicant or resident information.</p>
+          <% { const n = nameOf("type"); const bad = errors[n]; %>
+          <div class="field<%= bad ? " field--error" : "" %>">
+            <label class="field__label" for="<%= n %>">What supports it</label>
+            <% if (bad) { %><p class="field__error" id="<%= n %>-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+            <select class="select" id="<%= n %>" name="<%= n %>"<% if (bad) { %> aria-describedby="<%= n %>-error" aria-invalid="true"<% } %>>
+              <option value=""<%= et(n) === "" ? " selected" : "" %>>Choose one</option>
+              <% for (const [key, label] of Object.entries(submit.EVIDENCE_TYPES)) { %><option value="<%= key %>"<%= et(n) === key ? " selected" : "" %>><%= label %></option><% } %>
+            </select>
+          </div>
+          <% } %>
+          <% { const n = nameOf("title"); const bad = errors[n]; %>
+          <div class="field<%= bad ? " field--error" : "" %>">
+            <label class="field__label" for="<%= n %>">Describe the source</label>
+            <p class="field__hint" id="<%= n %>-hint">One line, up to <%= submit.EVIDENCE_LIMITS.title %> characters, for example "Rate sheet from the program office".</p>
+            <% if (bad) { %><p class="field__error" id="<%= n %>-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+            <input class="input" id="<%= n %>" name="<%= n %>" type="text" autocomplete="off" maxlength="<%= submit.EVIDENCE_LIMITS.title + 40 %>" value="<%= et(n) %>" aria-describedby="<%= describedBy(n + "-hint", bad && n + "-error") %>"<%- bad ? ' aria-invalid="true"' : "" %>>
+          </div>
+          <% } %>
+          <% { const n = nameOf("url"); const bad = errors[n]; %>
+          <div class="field<%= bad ? " field--error" : "" %>">
+            <label class="field__label" for="<%= n %>">Public web address (public sources only)</label>
+            <p class="field__hint" id="<%= n %>-hint">Required for a public web page; optional for a public document; leave blank for a provider confirmation. Shown as text, never as a link.</p>
+            <% if (bad) { %><p class="field__error" id="<%= n %>-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+            <input class="input" id="<%= n %>" name="<%= n %>" type="text" inputmode="url" autocomplete="off" spellcheck="false" maxlength="<%= submit.EVIDENCE_LIMITS.url + 40 %>" value="<%= et(n) %>" aria-describedby="<%= describedBy(n + "-hint", bad && n + "-error") %>"<%- bad ? ' aria-invalid="true"' : "" %>>
+          </div>
+          <% } %>
+          <% { const n = nameOf("date"); const bad = errors[n]; %>
+          <div class="field<%= bad ? " field--error" : "" %>">
+            <label class="field__label" for="<%= n %>">Date of the confirmation or of viewing the source</label>
+            <p class="field__hint" id="<%= n %>-hint">As YYYY-MM-DD, for example 2026-12-07. Within the last <%= submit.EVIDENCE_LIMITS.windowDays %> days, and not in the future.</p>
+            <% if (bad) { %><p class="field__error" id="<%= n %>-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+            <input class="input" id="<%= n %>" name="<%= n %>" type="text" inputmode="numeric" autocomplete="off" maxlength="20" value="<%= et(n) %>" aria-describedby="<%= describedBy(n + "-hint", bad && n + "-error") %>"<%- bad ? ' aria-invalid="true"' : "" %>>
+          </div>
+          <% } %>
+          <% } %>
+        </fieldset>
+        <% } %>
+        <% if (review.wholeAllowed && review.snapshot) { %>
+        <%- include("snapshot", { snapshot: review.snapshot, id: "snapshot", skipTo: "whole", title: "Exact version you would confirm: draft " + review.snapshot.version.number + ", revision " + review.snapshot.version.revision }) %>
+        <input type="hidden" name="snapshot" value="<%= review.snapshot.digest %>">
+        <% { const bad = errors.whole; %>
+        <div class="field field--check<%= bad ? " field--error" : "" %>">
+          <input class="checkbox" type="checkbox" id="whole" name="whole" value="yes" aria-describedby="whole-hint<%= bad ? " whole-error" : "" %>"<%= submitTyped.whole ? " checked" : "" %><%- bad ? ' aria-invalid="true"' : "" %>>
+          <label class="checkbox-label" for="whole">I also confirm the whole listing, exactly as shown above (draft <%= review.snapshot.version.number %>, revision <%= review.snapshot.version.revision %>), is current and accurate today</label>
+          <p class="field__hint" id="whole-hint">Optional. Your confirmation is recorded against this exact version and revision and the details shown above; if anything changes before you submit, you must confirm again. Without it, review does not renew the listing's confirmation date: the existing date carries forward unchanged.</p>
+          <% if (bad) { %><p class="field__error" id="whole-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+        </div>
+        <% } %>
+        <% } %>
+        <% { const bad = errors.attest; %>
+        <div class="field field--check<%= bad ? " field--error" : "" %>">
+          <input class="checkbox" type="checkbox" id="attest" name="attest" value="yes"<%= submitTyped.attest ? " checked" : "" %><% if (bad) { %> aria-describedby="attest-error" aria-invalid="true"<% } %>>
+          <label class="checkbox-label" for="attest">I confirm these changes are accurate and that I'm authorized to submit them for this program</label>
+          <% if (bad) { %><p class="field__error" id="attest-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+        </div>
+        <% } %>
+        <div class="form-actions"><button class="button button--primary" type="submit">Submit for review</button></div>
+        <p class="reference">Submitting does not publish anything and does not renew the listing's confirmation. Review time never refreshes it.</p>
+      </form>
+      <% } %>
+    </section>
   <% } %>
 
   <p><a class="action-link" href="/provider/programs/<%= program.id %>/listing">Back to listing responsibilities</a></p>
