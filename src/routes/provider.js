@@ -2,10 +2,14 @@ import express, { Router } from "express";
 import { actionToken, readCookie } from "../auth/browser-tokens.js";
 import { sameSecret } from "../auth/secrets.js";
 import { StaffProblem } from "../provider/workspaces.js";
+import { BASES, DRAFT_FIELDS, FORM_FIELDS, LIMITS, PERIODS, STATES, describeStrings, echoStrings, typedDifferences } from "../provider/listing-draft.js";
 import { professionalCookies, professionalSessionView } from "./professional.js";
 
 // Six fields at most (token, reason, confirmation, version) plus room for a spoofed field, which is ignored.
 const form = express.urlencoded({ extended: false, limit: "2kb", parameterLimit: 6 });
+// A listing draft form: the token, the draft ID and revision, the conflict confirmation and twelve fields, with room for
+// a spoofed field (ignored). The overview alone can reach 2,000 characters.
+const draftForm = express.urlencoded({ extended: false, limit: "40kb", parameterLimit: 26 });
 const when = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Phoenix" });
 const day = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "America/Phoenix" });
 const formatTime = (value) => (value ? `${when.format(value)} MST` : "");
@@ -59,6 +63,49 @@ export function providerRouter(auth, workspaces, config) {
   router.get("/programs/:programId/listing", (req, res) => listing(req, res));
   router.get("/programs/:programId/intake", (req, res) => intake(req, res));
   router.get("/programs/:programId/colleagues", (req, res) => colleagues(req, res));
+
+  // Listing drafts: one open draft per program-location, edited by listing editors only. The URL names a
+  // candidate program and location; the service re-checks authority on every read and every save.
+  const draftView = (req, res, extra = {}) => render(req, res, "provider/draft", async (token) => {
+    const { programId, locationId } = req.params;
+    const data = await workspaces.draft(token, programId, locationId);
+    const typed = extra.typed ?? null;
+    const differs = typed && data.values ? typedDifferences(data.values, typed) : [];
+    return {
+      pageTitle: "Listing draft", programId, locationId, ...data, typed,
+      // The comparison appears after a stale save, and again if the confirmation to replace it was left unticked.
+      conflicts: extra.problem?.kind === "changed" || extra.resolving ? differs.map((key) => ({
+        key, label: DRAFT_FIELDS[key], saved: describeStrings(key, data.values), yours: describeStrings(key, typed),
+      })) : [],
+      options: { STATES, PERIODS, BASES, LIMITS, FORM_FIELDS },
+    };
+  }, extra);
+  router.get("/programs/:programId/listing/:locationId/draft", (req, res) => draftView(req, res));
+
+  // Starting and saving need a live session and a form token bound to that session, the action and the location.
+  async function draftAction(req, res, action, perform, notice) {
+    const token = sessionToken(req);
+    const { locationId } = req.params;
+    if (!token) throw new StaffProblem("session", "Your session ended.");
+    if (!sameSecret(req.body?.csrf, actionToken(`provider-${action}-${locationId}`, token))) throw notAvailable();
+    try {
+      const result = await perform(token);
+      return await draftView(req, res, { notice: notice(result) });
+    } catch (error) {
+      if (!(error instanceof StaffProblem) || !["invalid", "changed"].includes(error.kind)) throw error;
+      return draftView(req, res, { status: error.kind === "invalid" ? 400 : 409, problem: error, typed: action === "draft-save" ? echoStrings(req.body) : null, resolving: req.body?.resolving === "1" });
+    }
+  }
+  router.post("/programs/:programId/listing/:locationId/draft/start", form, (req, res) => draftAction(req, res, "draft-start",
+    (token) => workspaces.startDraft({ token, programId: req.params.programId, locationId: req.params.locationId }),
+    (result) => `Draft ${result.number} started from the published listing. Participants still see the published version.`));
+  router.post("/programs/:programId/listing/:locationId/draft/save", draftForm, (req, res) => draftAction(req, res, "draft-save",
+    (token) => workspaces.saveDraft({
+      token, programId: req.params.programId, locationId: req.params.locationId,
+      draftId: typeof req.body.draftId === "string" ? req.body.draftId : "",
+      revision: typeof req.body.revision === "string" ? req.body.revision : "", body: req.body, resolving: req.body.resolving === "1",
+    }),
+    (result) => (result.unchanged ? "Nothing was saved because nothing changed." : `Draft saved. Changed: ${result.groups.join(", ")}. It is not published, and participants still see the published version.`)));
 
   const restorations = (req, res, extra) => render(req, res, "provider/restorations", async (token) => ({
     pageTitle: "Restore provider access", ...await workspaces.restorations(token),

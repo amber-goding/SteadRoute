@@ -185,7 +185,7 @@ it("browser: a verified manager reaches their program, invites and suspends coll
     assert.equal(await editor.page.getByRole("link", { name: "Colleague access" }).count(), 0);
     await editor.page.getByRole("link", { name: "Listing responsibilities" }).first().click();
     await editor.page.getByRole("heading", { name: "Listing responsibilities" }).waitFor();
-    assert.match(await editor.page.locator("main").textContent(), /Not built yet[\s\S]*Published version/);
+    assert.match(await editor.page.locator("main").textContent(), /A draft is not published[\s\S]*Published version/);
     await editor.page.screenshot({ path: path.join(SHOTS, "provider-listing-390.png"), fullPage: true });
     assert.equal(await noOverflow(editor.page), true);
     await deniedPage(editor.page, "/provider/programs/" + canyon + "/intake");

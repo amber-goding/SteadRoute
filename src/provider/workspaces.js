@@ -1,6 +1,7 @@
 import { demoDocAccount } from "../auth/professional-enrollment.js";
 import { StaffProblem, changed, denied, idPattern, reasonText, stateOf } from "../staff/common.js";
 import { createRunner } from "../staff/transaction.js";
+import { draftPage, draftSummary, locationFor, saveDraft, startDraft } from "./listing-drafts.js";
 import {
   PROVIDER_ROLES, PROVIDER_ROLE_LABELS, PARTICIPATION_BLOCKERS, coversProgram, coversScope, programRepresentatives, providerGrants, providerInteractions,
 } from "./representation.js";
@@ -113,8 +114,8 @@ export function createProviderWorkspaces({ db, passwordOnlyAccount = demoDocAcco
       });
     },
 
-    // Listing responsibilities: a read-only summary for listing editors. Editing, forms and publication are
-    // not built; the current published version and its freshness dates come from the listing record.
+    // Listing responsibilities: the published version, its freshness dates and whether a draft is open, for
+    // listing editors only. Publication review, policy editors and forms are not built.
     async listing(token, programId) {
       return read(token, async (tx, actor, now) => {
         const { program, roles } = await context(tx, actor, now, programId, EDITOR);
@@ -125,18 +126,45 @@ export function createProviderWorkspaces({ db, passwordOnlyAccount = demoDocAcco
             listingVersions: { where: { status: "PUBLISHED" }, take: 1, select: { versionNumber: true, listingType: true, publishedAt: true, lastValidConfirmationAt: true } },
           },
         });
-        return {
-          ...header(program, roles, actor),
-          listings: rows.map((row) => {
-            const version = row.listingVersions[0] ?? null;
-            const confirmed = version?.lastValidConfirmationAt ?? null;
-            return {
-              id: row.id, city: row.location.city, state: row.location.state,
-              published: version && { number: version.versionNumber, providerManaged: version.listingType === "PROVIDER_MANAGED", confirmedAt: confirmed,
-                requestAt: confirmed && new Date(+confirmed + 30 * DAY_MS), unpublishAt: confirmed && new Date(+confirmed + 60 * DAY_MS) },
-            };
-          }),
-        };
+        const listings = [];
+        for (const row of rows) {
+          const version = row.listingVersions[0] ?? null;
+          const confirmed = version?.lastValidConfirmationAt ?? null;
+          listings.push({
+            id: row.id, city: row.location.city, state: row.location.state, draft: await draftSummary(tx, row.id),
+            published: version && { number: version.versionNumber, providerManaged: version.listingType === "PROVIDER_MANAGED", confirmedAt: confirmed,
+              requestAt: confirmed && new Date(+confirmed + 30 * DAY_MS), unpublishAt: confirmed && new Date(+confirmed + 60 * DAY_MS) },
+          });
+        }
+        return { ...header(program, roles, actor), listings };
+      });
+    },
+
+    // The draft page for one location: a listing editor for this program only, rechecked on every request.
+    // Reading changes nothing.
+    async draft(token, programId, locationId) {
+      return read(token, async (tx, actor, now) => {
+        const { program, roles } = await context(tx, actor, now, programId, EDITOR);
+        const location = await locationFor(tx, program, locationId);
+        return { ...header(program, roles, actor), ...await draftPage(tx, location) };
+      });
+    },
+
+    // Starts the single draft from the published version. Authority is rechecked inside the transaction that
+    // creates it; the published version, participation and public pages are not touched.
+    async startDraft({ token, programId, locationId }) {
+      return atomic(token, async (tx, actor, now) => {
+        const { program } = await context(tx, actor, now, programId, EDITOR);
+        return startDraft(tx, actor, await locationFor(tx, program, locationId), now);
+      });
+    },
+
+    // Saves proposed values to the open draft. Authority is rechecked inside the saving transaction, and the
+    // draft's revision must still be the one the editor opened.
+    async saveDraft({ token, programId, locationId, draftId, revision, body, resolving }) {
+      return atomic(token, async (tx, actor, now) => {
+        const { program } = await context(tx, actor, now, programId, EDITOR);
+        return saveDraft(tx, actor, await locationFor(tx, program, locationId), now, { draftId, revision, body, resolving });
       });
     },
 

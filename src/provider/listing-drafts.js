@@ -1,0 +1,165 @@
+import { StaffProblem, changed, denied, idPattern } from "../staff/common.js";
+import { FIELD_KEYS, DRAFT_FIELDS, columnsFrom, editableValues, changedGroups, formStrings, describe, parseForm, weeklyPreview } from "./listing-draft.js";
+
+// Listing drafts (PRD sections 8 and 9). A draft is a ListingVersion in DRAFT status, copied from the published
+// version it started from, so facts and provenance are preserved and a draft is never a partial listing. The
+// public catalog reads only PUBLISHED versions, so a draft is invisible to search, profiles and comparison. A draft
+// never carries publication, review or confirmation dates (database CHECKs), and nothing here touches the
+// program-location, its participation settings or the published version.
+//
+// Every function takes the caller's transaction and an actor already verified for the program (workspaces.js
+// context), and runs inside the same transaction as its writes.
+
+// Tables holding rows that belong to one listing version, and the Prisma delegate for each. A draft copies all
+// of them from its base. A test compares this list with the database so a future per-version table cannot be
+// silently left out of drafts.
+export const COPIED_VERSION_TABLES = Object.freeze({
+  listing_facts: "listingFact", listing_wait_periods: "listingWaitPeriod", listing_family_facts: "listingFamilyFact",
+  listing_employment_facts: "listingEmploymentFact", listing_transport_facts: "listingTransportFact",
+  listing_accessibility_facts: "listingAccessibilityFact", listing_aid_facts: "listingAidFact", source_evidence: "sourceEvidence",
+});
+// Per-version tables that are deliberately NOT copied: attribution belongs to one draft.
+export const UNCOPIED_VERSION_TABLES = Object.freeze(["listing_draft_edits"]);
+
+const SELECT = {
+  id: true, versionNumber: true, status: true, listingType: true, revision: true, baseVersionId: true,
+  summary: true, publicPhone: true, publicWebsite: true,
+  recurringCostState: true, recurringCostMinCents: true, recurringCostMaxCents: true, recurringBillingPeriod: true, recurringCostBasis: true, recurringCostNote: true,
+  upfrontCostState: true, upfrontCostCents: true, upfrontCostNote: true,
+  createdAt: true, createdBy: { select: { displayName: true } }, lastEditedAt: true, lastEditedBy: { select: { displayName: true } },
+};
+const PUBLISHED_SELECT = { ...SELECT, intakeStatus: true, reviewedAt: true, publishedAt: true, lastValidConfirmationAt: true };
+
+// The program-location the URL names, if it belongs to the authorized program. One uniform denial otherwise.
+export async function locationFor(tx, program, locationId) {
+  if (!idPattern.test(locationId)) throw denied();
+  const row = await tx.programLocation.findFirst({
+    where: { id: locationId, programId: program.id },
+    select: { id: true, location: { select: { city: true, state: true } } },
+  });
+  if (!row) throw denied();
+  return { id: row.id, city: row.location.city, state: row.location.state };
+}
+
+const publishedOf = (tx, programLocationId) => tx.listingVersion.findFirst({ where: { programLocationId, status: "PUBLISHED" }, select: PUBLISHED_SELECT });
+const openOf = (tx, programLocationId) => tx.listingVersion.findFirst({ where: { programLocationId, status: { in: ["DRAFT", "IN_REVIEW"] } }, select: SELECT });
+
+// What the listing page shows for each location: whether a draft is open.
+export async function draftSummary(tx, programLocationId) {
+  const open = await openOf(tx, programLocationId);
+  return open && { status: open.status, number: open.versionNumber, lastEditedAt: open.lastEditedAt, lastEditedBy: open.lastEditedBy?.displayName ?? null };
+}
+
+// The draft page: the published version (for comparison), the open draft, its form values and, field by field,
+// what is proposed, by whom and when.
+export async function draftPage(tx, location) {
+  const published = await publishedOf(tx, location.id);
+  const open = await openOf(tx, location.id);
+  const draft = open?.status === "DRAFT" ? open : null;
+  const result = {
+    location, inReview: open?.status === "IN_REVIEW",
+    published: published && { number: published.versionNumber, providerManaged: published.listingType === "PROVIDER_MANAGED", confirmedAt: published.lastValidConfirmationAt, reviewedAt: published.reviewedAt },
+    draft: null, fields: [], values: null, canStart: !open && Boolean(published),
+  };
+  if (!draft) return result;
+
+  const base = draft.baseVersionId ? await tx.listingVersion.findUnique({ where: { id: draft.baseVersionId }, select: SELECT }) : null;
+  const edits = await tx.listingDraftEdit.findMany({ where: { listingVersionId: draft.id }, select: { fieldKey: true, editedAt: true, editor: { select: { displayName: true } } } });
+  const editFor = new Map(edits.map((e) => [e.fieldKey, e]));
+  const saved = editableValues(draft);
+  const from = base ? editableValues(base) : saved;
+  const differing = new Set(changedGroups(from, saved));
+  result.values = formStrings(saved);
+  result.weekly = weeklyPreview(saved);
+  result.fields = FIELD_KEYS.map((key) => {
+    const edit = editFor.get(key);
+    return {
+      key, label: DRAFT_FIELDS[key], proposed: differing.has(key), base: describe(key, from), draft: describe(key, saved),
+      editor: differing.has(key) ? edit?.editor.displayName ?? null : null, editedAt: differing.has(key) ? edit?.editedAt ?? null : null,
+    };
+  });
+  result.draft = {
+    id: draft.id, number: draft.versionNumber, revision: draft.revision, startedBy: draft.createdBy?.displayName ?? null, startedAt: draft.createdAt,
+    lastEditedBy: draft.lastEditedBy?.displayName ?? null, lastEditedAt: draft.lastEditedAt,
+    baseNumber: base?.versionNumber ?? null,
+    // The published version moved on after this draft started (a later review step handles that).
+    publishedMovedTo: published && draft.baseVersionId && published.id !== draft.baseVersionId ? published.versionNumber : null,
+    changedCount: differing.size,
+  };
+  return result;
+}
+
+const rowData = ({ id, listingVersionId, createdAt, updatedAt, ...rest }, draftId) => ({
+  // A null optional value (including JSON) is simply left out so the column takes its default of NULL.
+  ...Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== null)), listingVersionId: draftId,
+});
+
+// Starts the one draft for a program-location from its published version, copying its content, facts and
+// provenance. A second start, however simultaneous, is refused by the open-draft index and reported as a conflict.
+export async function startDraft(tx, actor, location, now) {
+  const open = await openOf(tx, location.id);
+  if (open) throw changed(open.status === "DRAFT" ? "A draft for this listing already exists. Open it to continue." : "This listing already has changes in review.");
+  const base = await publishedOf(tx, location.id);
+  if (!base) throw changed("There is no published listing to start a draft from.");
+  const { _max } = await tx.listingVersion.aggregate({ where: { programLocationId: location.id }, _max: { versionNumber: true } });
+  const draft = await tx.listingVersion.create({
+    data: {
+      programLocationId: location.id, versionNumber: (_max.versionNumber ?? 0) + 1, listingType: base.listingType, status: "DRAFT",
+      intakeStatus: base.intakeStatus, ...columnsFrom(editableValues(base)),
+      baseVersionId: base.id, revision: 1, createdById: actor.id, createdAt: now, lastEditedById: actor.id, lastEditedAt: now,
+    },
+    select: { id: true },
+  });
+  for (const delegate of Object.values(COPIED_VERSION_TABLES)) {
+    const rows = await tx[delegate].findMany({ where: { listingVersionId: base.id } });
+    if (rows.length) await tx[delegate].createMany({ data: rows.map((row) => rowData(row, draft.id)) });
+  }
+  return { number: (_max.versionNumber ?? 0) + 1 };
+}
+
+// Saves the editor's values to the open draft. The draft's revision is a compare-and-set token: a save made from
+// a page older than the latest saved change loses with a conflict and writes nothing, so nobody silently
+// overwrites a colleague. Attribution is recorded for each field group whose value now differs from the base
+// version (and removed when it is changed back), and only for the groups this save actually changed.
+export async function saveDraft(tx, actor, location, now, { draftId, revision, body, resolving }) {
+  const draft = await tx.listingVersion.findFirst({ where: { programLocationId: location.id, status: "DRAFT" }, select: { ...SELECT, id: true } });
+  if (!draft) throw changed("This listing no longer has an open draft.");
+  // The form names the exact draft it was built from. A missing, malformed, other-location or replaced draft ID
+  // (the form's draft was closed and a new one started) never writes, even if the revision number matches.
+  if (typeof draftId !== "string" || !idPattern.test(draftId) || draftId.toLowerCase() !== draft.id) {
+    throw changed("The draft this form was opened for is no longer the open draft for this listing. A different draft is open now. Nothing was saved.");
+  }
+  if (typeof revision !== "string" || !/^[1-9]\d{0,8}$/.test(revision) || Number(revision) !== draft.revision) {
+    throw changed("This draft was saved by someone else after you opened it. Nothing was saved.");
+  }
+  const { values, errors } = parseForm(body);
+  if (resolving && body?.overwrite !== "yes") errors.overwrite = "Confirm that you reviewed the newer saved changes and want to replace them.";
+  if (values === null || Object.keys(errors).length) throw new StaffProblem("invalid", "Check the highlighted fields.", errors);
+
+  const current = editableValues(draft);
+  const edited = changedGroups(current, values);
+  if (!edited.length) return { unchanged: true, number: draft.versionNumber, revision: draft.revision };
+
+  const base = draft.baseVersionId ? await tx.listingVersion.findUnique({ where: { id: draft.baseVersionId }, select: SELECT }) : null;
+  const baseValues = base ? editableValues(base) : current;
+  const next = draft.revision + 1;
+  const { count } = await tx.listingVersion.updateMany({
+    where: { id: draft.id, status: "DRAFT", revision: draft.revision },
+    data: { ...columnsFrom(values), revision: next, lastEditedById: actor.id, lastEditedAt: now },
+  });
+  if (count !== 1) throw changed("This draft was saved by someone else after you opened it. Nothing was saved.");
+
+  for (const key of edited) {
+    const matchesBase = !changedGroups({ [key]: baseValues[key] }, { [key]: values[key] }).length;
+    if (matchesBase) {
+      await tx.listingDraftEdit.deleteMany({ where: { listingVersionId: draft.id, fieldKey: key } });
+    } else {
+      await tx.listingDraftEdit.upsert({
+        where: { listingVersionId_fieldKey: { listingVersionId: draft.id, fieldKey: key } },
+        create: { listingVersionId: draft.id, fieldKey: key, editorId: actor.id, editedAt: now, revision: next },
+        update: { editorId: actor.id, editedAt: now, revision: next },
+      });
+    }
+  }
+  return { unchanged: false, number: draft.versionNumber, revision: next, groups: edited.map((key) => DRAFT_FIELDS[key]) };
+}

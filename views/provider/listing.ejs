@@ -4,7 +4,7 @@
   <p class="lede"><strong><%= program.name %></strong> · <%= program.organization %> · Signed in as <%= name %></p>
   <%- include("nav", { current: "listing" }) %>
   <div class="notice">
-    <p><strong>Not built yet.</strong> Listing drafts, form maintenance, optional AI drafting and saving for review arrive in a later step. Nothing on this page can change a listing. Changes will need review before they are published.</p>
+    <p>You can draft changes to a listing's overview, public contact details, mandatory recurring cost and upfront costs. A draft is not published and does not renew the listing's confirmation. Participants keep seeing the published version. Publication review, policy editing, forms and optional AI drafting are not built yet.</p>
   </div>
   <h2>Published listing and maintenance</h2>
   <% if (!listings.length) { %><p>This program has no location record yet.</p><% } %>
@@ -19,6 +19,14 @@
         <% if (item.published.confirmedAt) { %>
         <p>Last confirmed <%= formatDay(item.published.confirmedAt) %>. A review request is due after <%= formatDay(item.published.requestAt) %>; the listing is temporarily unpublished after <%= formatDay(item.published.unpublishAt) %> without a valid confirmation.</p>
         <% } else { %><p>No valid confirmation is recorded.</p><% } %>
+      <% } %>
+      <% if (item.draft && item.draft.status === "DRAFT") { %>
+        <p><strong>Draft <%= item.draft.number %> in progress. Not published.</strong><% if (item.draft.lastEditedAt) { %> Last saved <%= formatTime(item.draft.lastEditedAt) %><% if (item.draft.lastEditedBy) { %> by <%= item.draft.lastEditedBy %><% } %>.<% } %></p>
+        <p><a class="action-link" href="/provider/programs/<%= program.id %>/listing/<%= item.id %>/draft">Open the draft for <%= item.city %>, <%= item.state %></a></p>
+      <% } else if (item.draft) { %>
+        <p><strong>Changes are in review.</strong> A new draft can't be started until the review is complete.</p>
+      <% } else if (item.published) { %>
+        <p><a class="action-link" href="/provider/programs/<%= program.id %>/listing/<%= item.id %>/draft">Start a draft for <%= item.city %>, <%= item.state %></a></p>
       <% } %>
     </li>
     <% } %>

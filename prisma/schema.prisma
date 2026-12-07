@@ -475,6 +475,8 @@ model Account {
   listingVersionsPublish ListingVersion[]              @relation("ListingPublishedBy")
   evidenceRecorded       SourceEvidence[]              @relation("EvidenceRecordedBy")
   evidenceReviewed       SourceEvidence[]              @relation("EvidenceReviewedBy")
+  listingDraftEdits      ListingDraftEdit[]            @relation("ListingDraftEditor")
+  listingVersionsEdited  ListingVersion[]              @relation("ListingLastEditedBy")
 
   /// Agency + DOC number is unique when present (NULLs do not collide, so
   /// professional accounts are unaffected).
@@ -1021,6 +1023,14 @@ model ProgramLocation {
 /// CHECK: UNKNOWN upfront cost stores no amount; CONFIRMED needs one; >= 0.
 /// CHECK: PUBLISHED needs reviewed_at, published_at and
 ///        last_valid_confirmation_at.
+/// Provider listing drafts: a DRAFT version is a full copy of the published
+/// version it started from (base_version_id), with its own facts and evidence.
+/// It never carries publication, review or confirmation dates. At most one
+/// DRAFT or IN_REVIEW version exists per program-location. `revision` is the
+/// compare-and-set token for competing editors.
+/// CHECK: a DRAFT or IN_REVIEW version has no published_at, published_by_id,
+///        last_valid_confirmation_at or unpublished_at; a DRAFT also has no
+///        review fields; revision >= 1; a version is never its own base.
 model ListingVersion {
   id                      String         @id @default(uuid(7)) @db.Uuid
   programLocationId       String         @map("program_location_id") @db.Uuid
@@ -1051,12 +1061,23 @@ model ListingVersion {
   /// human review of the currently published information (PRD section 9).
   lastValidConfirmationAt DateTime?      @map("last_valid_confirmation_at") @db.Timestamptz(3)
   unpublishedAt           DateTime?      @map("unpublished_at") @db.Timestamptz(3)
+  /// The published version a draft started from; null for any other version.
+  baseVersionId           String?        @map("base_version_id") @db.Uuid
+  /// Increases with each saved draft change. Competing editors compare it.
+  revision                Int            @default(1)
+  /// The editor and time of the latest saved draft change (set when the draft starts).
+  lastEditedById          String?        @map("last_edited_by_id") @db.Uuid
+  lastEditedAt            DateTime?      @map("last_edited_at") @db.Timestamptz(3)
   createdAt               DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt               DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   programLocation    ProgramLocation            @relation(fields: [programLocationId], references: [id], onDelete: Restrict)
+  baseVersion        ListingVersion?            @relation("ListingDraftBase", fields: [baseVersionId], references: [id], onDelete: Restrict)
+  drafts             ListingVersion[]           @relation("ListingDraftBase")
+  draftEdits         ListingDraftEdit[]
   createdBy          Account?                   @relation("ListingCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   reviewedBy         Account?                   @relation("ListingReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
+  lastEditedBy       Account?                   @relation("ListingLastEditedBy", fields: [lastEditedById], references: [id], onDelete: Restrict)
   publishedBy        Account?                   @relation("ListingPublishedBy", fields: [publishedById], references: [id], onDelete: Restrict)
   sourceEvidence     SourceEvidence[]
   facts              ListingFact[]
@@ -1069,8 +1090,35 @@ model ListingVersion {
 
   @@unique([programLocationId, versionNumber])
   @@unique([programLocationId], map: "listing_versions_one_published_per_program_location", where: raw("status = 'PUBLISHED'"))
+  @@unique([programLocationId], name: "oneOpenDraft", map: "listing_versions_one_open_draft_per_program_location", where: raw("status IN ('DRAFT', 'IN_REVIEW')"))
   @@index([status])
   @@map("listing_versions")
+}
+
+/// Who proposed the current value of one editable field group in a draft. A row
+/// exists only while the draft's value differs from its base version; saving a
+/// group back to the base value removes it. The proposed value itself is the
+/// draft version's own columns, never a copy here. field_key is one of
+/// summary, publicPhone, publicWebsite, recurringCost, upfrontCost.
+/// CHECK: field_key is one of those five; revision >= 1. A trigger accepts a
+///        row only for a DRAFT version.
+model ListingDraftEdit {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  listingVersionId String   @map("listing_version_id") @db.Uuid
+  fieldKey         String   @map("field_key") @db.VarChar(40)
+  editorId         String   @map("editor_id") @db.Uuid
+  editedAt         DateTime @map("edited_at") @db.Timestamptz(3)
+  /// The draft revision this edit produced.
+  revision         Int
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  listingVersion ListingVersion @relation(fields: [listingVersionId], references: [id], onDelete: Restrict)
+  editor         Account        @relation("ListingDraftEditor", fields: [editorId], references: [id], onDelete: Restrict)
+
+  @@unique([listingVersionId, fieldKey])
+  @@index([editorId])
+  @@map("listing_draft_edits")
 }
 
 /// PRD table 11: field-level provenance. Keeps the original value separate

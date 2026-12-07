@@ -45,6 +45,11 @@ const setupAdmin = (account, extraCols = "", extraVals = "") =>
   assign(`account_id, permission_group, scope_type, status, granted_at, grant_source${extraCols}`, `'${account}','ADMINISTRATOR','PLATFORM','ACTIVE', now(), 'SETUP_COMMAND'${extraVals}`);
 const listing = (cols, vals) => `INSERT INTO listing_versions (id, program_location_id, listing_type, updated_at, ${cols}) VALUES (gen_random_uuid(), '${Q1}', 'RESEARCH', now(), ${vals})`;
 const published = (n, status) => listing("version_number, status, reviewed_by_id, reviewed_at, published_by_id, published_at, last_valid_confirmation_at", `${n}, '${status}', '${S1}', now(), '${S1}', now(), now()`);
+// A listing draft: a DRAFT version started from a published base (version 1), and an edit record on it.
+const draftBase = `${published(1, "PUBLISHED").replace("gen_random_uuid()", `'${id("b0")}'`)}`;
+const draft = (cols = "", vals = "", n = 2) => `${draftBase}; ${listing(`version_number, status, base_version_id${cols}`, `${n}, 'DRAFT', '${id("b0")}'${vals}`)}`;
+const draftEdit = (fieldKey = "summary", extra = "") =>
+  `${draft().replace("gen_random_uuid()", `'${id("d0")}'`)}; INSERT INTO listing_draft_edits (id, listing_version_id, field_key, editor_id, edited_at, revision, updated_at) VALUES (gen_random_uuid(), '${id("d0")}', '${fieldKey}', '${S1}', now(), 1, now())${extra}`;
 const evidence = (cols, vals) =>
   `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${id("e0")}', '${Q1}', 'RESEARCH', 1, now()); INSERT INTO source_evidence (id, listing_version_id, field_key, updated_at, ${cols}) VALUES (gen_random_uuid(), '${id("e0")}', 'summary', now(), ${vals})`;
 // A fact row (fact_key, state, statement) on its own draft listing version.
@@ -205,6 +210,24 @@ const GROUPS = {
     ["published without reviewer", listing("version_number, status, reviewed_at, published_by_id, published_at, last_valid_confirmation_at", `1,'PUBLISHED',now(),'${S1}',now(),now()`), "listing_versions_published_review_check"],
     ["published without confirmation date", listing("version_number, status, reviewed_by_id, reviewed_at, published_by_id, published_at", `1,'PUBLISHED','${S1}',now(),'${S1}',now()`), "listing_versions_published_review_check"],
     ["unpublished without unpublished_at", listing("version_number, status", "1,'UNPUBLISHED'"), "listing_versions_unpublished_at_check"],
+    ["a draft started from the published version", draft(), null],
+    ["a second draft for one program-location", `${draft()}; ${listing("version_number, status", "3,'DRAFT'")}`, "listing_versions_one_open_draft_per_program_location"],
+    ["a draft beside a version in review", `${draft()}; ${listing("version_number, status", "3,'IN_REVIEW'")}`, "listing_versions_one_open_draft_per_program_location"],
+    ["a new draft after the first left the open states", `${draft().replace("'DRAFT'", "'REJECTED'")}; ${listing("version_number, status", "3,'DRAFT'")}`, null],
+    ["a draft with a publication date", draft(", published_at, published_by_id", `, now(), '${S1}'`), "listing_versions_open_version_check"],
+    ["a draft with a confirmation date", draft(", last_valid_confirmation_at", ", now()"), "listing_versions_open_version_check"],
+    ["a draft with a review", draft(", reviewed_at, reviewed_by_id", `, now(), '${S1}'`), "listing_versions_draft_unreviewed_check"],
+    ["a version in review with a confirmation date", listing("version_number, status, last_valid_confirmation_at", "2,'IN_REVIEW',now()"), "listing_versions_open_version_check"],
+    ["a version in review that kept its reviewer's decision fields", listing("version_number, status, reviewed_by_id, reviewed_at", `2,'IN_REVIEW','${S1}',now()`), null],
+    ["a draft that is its own base", `${draftBase}; UPDATE listing_versions SET base_version_id = id WHERE id = '${id("b0")}'`, "listing_versions_base_version_check"],
+    ["a draft with a missing base", listing("version_number, status, base_version_id", `2,'DRAFT','${id("ffff")}'`), "listing_versions_base_version_id_fkey"],
+    ["a draft with revision zero", draft(", revision", ", 0"), "listing_versions_revision_check"],
+    ["an edit record on a draft", draftEdit(), null],
+    ["an edit record for an unknown field", draftEdit("intakeStatus"), "listing_draft_edits_field_key_check"],
+    ["two edit records for one field", `${draftEdit()}; INSERT INTO listing_draft_edits (id, listing_version_id, field_key, editor_id, edited_at, revision, updated_at) VALUES (gen_random_uuid(), '${id("d0")}', 'summary', '${S1}', now(), 2, now())`, "listing_draft_edits_listing_version_id_field_key_key"],
+    ["an edit record with revision zero", draftEdit("summary", "").replace("now(), 1, now())", "now(), 0, now())"), "listing_draft_edits_revision_check"],
+    ["an edit record on a published version", `${draftBase}; INSERT INTO listing_draft_edits (id, listing_version_id, field_key, editor_id, edited_at, revision, updated_at) VALUES (gen_random_uuid(), '${id("b0")}', 'summary', '${S1}', now(), 1, now())`, "error without constraint: listing_draft_edits requires a DRAFT listing version"],
+    ["an edit record by a missing editor", draftEdit().replace(`'${S1}', now(), 1`, `'${id("ffff")}', now(), 1`), "listing_draft_edits_editor_id_fkey"],
     ["research-only listing with applications enabled", `UPDATE program_locations SET applications_enabled = true WHERE id = '${Q1}'`, "program_locations_research_only_closed_check"],
     ["participating listing with applications enabled", `UPDATE program_locations SET participation_status = 'PARTICIPATING', applications_enabled = true WHERE id = '${Q1}'`, null],
     ["latitude without longitude", `INSERT INTO locations (id, city, state, public_latitude, coordinate_precision, is_fictional, updated_at) VALUES (gen_random_uuid(),'Kingman','AZ',35.18,'GENERALIZED',true,now())`, "locations_public_coordinates_check"],
@@ -457,7 +480,7 @@ describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
     const tables = (await db.query("select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")).rows[0].n;
     const checks = (await db.query("select count(*)::int as n from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace")).rows[0].n;
     t.diagnostic(`engine: PGlite 0.4.3 (${version}, WebAssembly, in-process); ${tables} tables; ${checks} CHECK constraints`);
-    assert.equal(tables, 33);
+    assert.equal(tables, 34);
     assert.ok(checks >= 30);
   });
 

@@ -94,7 +94,7 @@ it("shows a manager their programs and colleague controls, an editor only listin
   assert.ok(!editorOverview.html.includes(`/provider/programs/${CANYON}/intake`) && !editorOverview.html.includes(`/provider/programs/${CANYON}/colleagues`));
   const listing = await page(w, `/provider/programs/${CANYON}/listing`, editor);
   assert.equal(listing.status, 200);
-  for (const text of ["Not built yet", "Published version", "Last confirmed", "no access to applications"]) assert.ok(listing.html.includes(text), text);
+  for (const text of ["A draft is not published", "Published version", "Last confirmed", "no access to applications"]) assert.ok(listing.html.includes(text), text);
   for (const path of ["intake", "colleagues"]) assert.equal((await page(w, `/provider/programs/${CANYON}/${path}`, editor)).status, 403);
 
   // Intake staff see only intake work, with an honest empty state and no listing detail.

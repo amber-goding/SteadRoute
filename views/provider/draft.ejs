@@ -1,0 +1,228 @@
+<%- include("../partials/top") %>
+<%
+  const base = "/provider/programs/" + program.id + "/listing/" + location.id + "/draft";
+  const errors = locals.problem && problem.kind === "invalid" ? problem.fields : {};
+  const conflict = conflicts.length > 0;
+  const shown = typed || values || {};
+  const val = (name) => shown[name] ?? "";
+  const describedBy = (...ids) => ids.filter(Boolean).join(" ");
+  const errorOrder = ["summary", "publicPhone", "publicWebsite", "recurringState", "recurringAmount", "recurringMaxAmount", "recurringPeriod", "recurringBasis", "recurringNote", "upfrontState", "upfrontAmount", "upfrontNote", "overwrite"];
+  const anchor = (name) => (name === "recurringState" ? "recurringState-UNKNOWN" : name === "upfrontState" ? "upfrontState-UNKNOWN" : name);
+  const errorList = errorOrder.filter((name) => errors[name]);
+  const field = (name) => ({ error: errors[name], hint: name + "-hint", err: name + "-error" });
+%>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1>Listing draft</h1>
+  <p class="lede"><strong><%= program.name %></strong> · <%= location.city %>, <%= location.state %> · Signed in as <%= name %></p>
+  <%- include("nav", { current: "listing" }) %>
+
+  <% if (locals.notice) { %><p class="notice" role="status" tabindex="-1" autofocus><%= notice %></p><% } %>
+  <% if (locals.problem) { %>
+  <div class="error-summary" role="alert" tabindex="-1" autofocus aria-labelledby="draft-error-title">
+    <% if (problem.kind === "changed") { %>
+      <h2 class="error-summary__title" id="draft-error-title">Nothing was saved</h2>
+      <p><%= problem.message %> The page below shows what is saved now.</p>
+    <% } else { %>
+      <h2 class="error-summary__title" id="draft-error-title">There is a problem with this draft</h2>
+      <p>Nothing was saved. Your entries are still in the form.</p>
+      <ul class="error-summary__list">
+        <% for (const name of errorList) { %><li><a href="#<%= anchor(name) %>"><%= errors[name] %></a></li><% } %>
+      </ul>
+    <% } %>
+  </div>
+  <% } %>
+
+  <% if (!published && !draft) { %>
+    <div class="notice"><p><strong>No published listing to start from.</strong> A draft starts from the published version of this listing, and none is published for this location.</p></div>
+  <% } else if (inReview) { %>
+    <div class="notice"><p><strong>Changes for this listing are already in review.</strong> A new draft can't be started, and these changes can't be edited here, until that review is complete.</p></div>
+  <% } else if (!draft) { %>
+    <h2>Published listing</h2>
+    <p>Published version <%= published.number %> · <%= published.providerManaged ? "Provider-managed listing" : "Reviewed research listing" %><% if (published.confirmedAt) { %> · Last confirmed <%= formatDay(published.confirmedAt) %><% } %></p>
+    <div class="notice">
+      <p><strong>No draft yet.</strong> Starting a draft copies this published listing, with its facts and sources. Participants keep seeing the published version. A draft is not published, does not renew the listing's confirmation and does not change whether this program takes inquiries or applications.</p>
+    </div>
+    <form method="post" action="<%= base %>/start">
+      <input type="hidden" name="csrf" value="<%= formToken("draft-start", location.id) %>">
+      <div class="form-actions"><button class="button button--primary" type="submit">Start a draft from version <%= published.number %></button></div>
+    </form>
+  <% } else { %>
+    <div class="notice" id="pending-banner">
+      <p><strong>Pending changes. Not published.</strong> Draft <%= draft.number %> was started from published version <%= draft.baseNumber ?? "(unknown)" %><% if (draft.startedBy) { %> by <%= draft.startedBy %><% } %> on <%= formatTime(draft.startedAt) %>.
+      Participants, search and comparison still show the published version. Saving a draft does not publish it, does not renew the listing's confirmation or review date, and does not change program participation. Publication needs review, which is not built yet.</p>
+    </div>
+    <% if (draft.publishedMovedTo) { %>
+    <div class="notice"><p><strong>The published listing has changed since this draft started.</strong> Version <%= draft.publishedMovedTo %> is now published. The comparisons below are against base version <%= draft.baseNumber ?? "(unknown)" %>, the version this draft started from, not against version <%= draft.publishedMovedTo %>. Review these proposed changes against the current published listing before they go to review.</p></div>
+    <% } %>
+    <p class="reference">Saved revision <%= draft.revision %><% if (draft.lastEditedBy) { %> · last saved by <%= draft.lastEditedBy %> on <%= formatTime(draft.lastEditedAt) %><% } %>.</p>
+
+    <% if (conflict) { %>
+    <section class="staff-row" id="conflict" aria-labelledby="conflict-title">
+      <h2 id="conflict-title">Your entries differ from the newer saved draft</h2>
+      <p>The draft was saved by <%= draft.lastEditedBy || "another editor" %><% if (draft.lastEditedAt) { %> on <%= formatTime(draft.lastEditedAt) %><% } %>. Your entries are kept in the form below and nothing was lost. These groups differ:</p>
+      <ul class="staff-list">
+        <% for (const item of conflicts) { %>
+        <li class="staff-row">
+          <h3 class="staff-row__name"><%= item.label %></h3>
+          <p><strong>Saved draft now:</strong></p>
+          <ul><% for (const line of item.saved) { %><li><%= line %></li><% } %></ul>
+          <p><strong>Your entries:</strong></p>
+          <ul><% for (const line of item.yours) { %><li><%= line %></li><% } %></ul>
+        </li>
+        <% } %>
+      </ul>
+      <p>Either <a class="action-link" href="<%= base %>">discard your entries and reload the saved draft</a>, or confirm below to save your entries over the newer ones.</p>
+    </section>
+    <% } %>
+
+    <h2>Changes in this draft</h2>
+    <ul class="staff-list">
+      <% for (const item of fields) { %>
+      <li class="staff-row" id="change-<%= item.key %>">
+        <h3 class="staff-row__name"><%= item.label %></h3>
+        <% if (item.proposed) { %>
+          <p><strong>Proposed change, not published.</strong><% if (item.editor) { %> Proposed by <%= item.editor %><% if (item.editedAt) { %> on <%= formatTime(item.editedAt) %><% } %>.<% } %></p>
+          <dl class="staff-facts">
+            <dt>Base version <%= draft.baseNumber ?? "(unknown)" %><%= draft.publishedMovedTo ? " (not the current published version)" : " (published when this draft started)" %></dt><dd><% for (const line of item.base) { %><%= line %><br><% } %></dd>
+            <dt>Proposed</dt><dd><% for (const line of item.draft) { %><%= line %><br><% } %></dd>
+          </dl>
+          <% if (item.key === "recurringCost" || item.key === "upfrontCost") { %><p class="reference">Source evidence copied from base version <%= draft.baseNumber ?? "(unknown)" %> is not evidence for this proposed amount. It is reviewed at publication.</p><% } %>
+        <% } else { %>
+          <p>Unchanged from base version <%= draft.baseNumber ?? "(unknown)" %>.</p>
+          <p class="reference"><% for (const line of item.draft) { %><%= line %><br><% } %></p>
+        <% } %>
+      </li>
+      <% } %>
+    </ul>
+
+    <h2>Edit the draft</h2>
+    <p class="reference">Everything else on this listing, including policies, services, accessibility, assistance and sources, is carried over unchanged and is not edited here. Participants never see a draft.</p>
+    <% if (weekly) { %><p class="reference">Weekly equivalent of the saved draft's recurring cost, used for budget comparison once published: <%= weekly %>. Upfront costs are never added to it.</p><% } %>
+    <form method="post" action="<%= base %>/save" novalidate>
+      <input type="hidden" name="csrf" value="<%= formToken("draft-save", location.id) %>">
+      <input type="hidden" name="draftId" value="<%= draft.id %>">
+      <input type="hidden" name="revision" value="<%= draft.revision %>">
+      <% if (conflict) { %><input type="hidden" name="resolving" value="1"><% } %>
+
+      <% { const f = field("summary"); %>
+      <div class="field<%= f.error ? " field--error" : "" %>">
+        <label class="field__label" for="summary">Program overview</label>
+        <p class="field__hint" id="<%= f.hint %>">Up to <%= options.LIMITS.summary.toLocaleString("en-US") %> characters. Leave blank for no overview. Do not enter applicant or resident information.</p>
+        <% if (f.error) { %><p class="field__error" id="<%= f.err %>"><span class="visually-hidden">Error: </span><%= f.error %></p><% } %>
+        <textarea class="input input--long" id="summary" name="summary" rows="6" maxlength="<%= options.LIMITS.summary + 200 %>" aria-describedby="<%= describedBy(f.hint, f.error && f.err) %>"<%- f.error ? ' aria-invalid="true"' : "" %>><%= val("summary") %></textarea>
+      </div>
+      <% } %>
+
+      <fieldset class="filter-group">
+        <legend class="filter-group__legend">Public contact details</legend>
+        <% { const f = field("publicPhone"); %>
+        <div class="field<%= f.error ? " field--error" : "" %>">
+          <label class="field__label" for="publicPhone">Public phone number</label>
+          <p class="field__hint" id="<%= f.hint %>">Shown to participants as written. Leave blank for none.</p>
+          <% if (f.error) { %><p class="field__error" id="<%= f.err %>"><span class="visually-hidden">Error: </span><%= f.error %></p><% } %>
+          <input class="input" id="publicPhone" name="publicPhone" type="text" inputmode="tel" autocomplete="off" maxlength="<%= options.LIMITS.phone + 40 %>" value="<%= val("publicPhone") %>" aria-describedby="<%= describedBy(f.hint, f.error && f.err) %>"<%- f.error ? ' aria-invalid="true"' : "" %>>
+        </div>
+        <% } %>
+        <% { const f = field("publicWebsite"); %>
+        <div class="field<%= f.error ? " field--error" : "" %>">
+          <label class="field__label" for="publicWebsite">Public website</label>
+          <p class="field__hint" id="<%= f.hint %>">A public web address such as https://example.org. Participants see it as plain text. Leave blank for none.</p>
+          <% if (f.error) { %><p class="field__error" id="<%= f.err %>"><span class="visually-hidden">Error: </span><%= f.error %></p><% } %>
+          <input class="input" id="publicWebsite" name="publicWebsite" type="text" inputmode="url" autocomplete="off" spellcheck="false" maxlength="<%= options.LIMITS.website + 40 %>" value="<%= val("publicWebsite") %>" aria-describedby="<%= describedBy(f.hint, f.error && f.err) %>"<%- f.error ? ' aria-invalid="true"' : "" %>>
+        </div>
+        <% } %>
+      </fieldset>
+
+      <%
+        const costGroup = (prefix, legend, hint, amountLabel, withRange) => {
+          const stateField = field(prefix + "State");
+          return { stateField, prefix, legend, hint, amountLabel, withRange };
+        };
+        const groups = [
+          costGroup("recurring", "Mandatory recurring housing cost", "The charge every resident must pay on a regular schedule, in the amounts and billing period the program uses. Upfront charges go in the next group.", "Amount, or lowest amount if it varies", true),
+          costGroup("upfront", "Upfront costs", "One-time charges such as a deposit or entry fee, separate from the recurring cost. They are never added to the weekly amount.", "Upfront amount", false),
+        ];
+      %>
+      <% for (const g of groups) { const p = g.prefix; const s = g.stateField; %>
+      <fieldset class="filter-group" id="<%= p %>-group">
+        <legend class="filter-group__legend"><%= g.legend %></legend>
+        <p class="field__hint" id="<%= p %>-intro"><%= g.hint %> A blank amount is never read as zero: type 0 only if there is no charge.</p>
+        <div class="field<%= s.error ? " field--error" : "" %>" role="radiogroup" aria-labelledby="<%= p %>-state-label" aria-describedby="<%= describedBy(p + "-intro", s.error && s.err) %>">
+          <p class="field__label" id="<%= p %>-state-label">Is this cost confirmed?</p>
+          <% if (s.error) { %><p class="field__error" id="<%= s.err %>"><span class="visually-hidden">Error: </span><%= s.error %></p><% } %>
+          <% for (const [key, label] of Object.entries(options.STATES)) { %>
+          <div class="field field--check">
+            <input class="checkbox" type="radio" id="<%= p %>State-<%= key %>" name="<%= p %>State" value="<%= key %>"<%= val(p + "State") === key ? " checked" : "" %>>
+            <label class="checkbox-label" for="<%= p %>State-<%= key %>"><%= label %></label>
+          </div>
+          <% } %>
+        </div>
+        <% { const f = field(p + "Amount"); %>
+        <div class="field<%= f.error ? " field--error" : "" %>">
+          <label class="field__label" for="<%= p %>Amount"><%= g.amountLabel %> (dollars)</label>
+          <p class="field__hint" id="<%= f.hint %>">For example 175 or 175.50. Leave blank when it is not confirmed.</p>
+          <% if (f.error) { %><p class="field__error" id="<%= f.err %>"><span class="visually-hidden">Error: </span><%= f.error %></p><% } %>
+          <input class="input" id="<%= p %>Amount" name="<%= p %>Amount" type="text" inputmode="decimal" autocomplete="off" maxlength="40" value="<%= val(p + "Amount") %>" aria-describedby="<%= describedBy(f.hint, f.error && f.err) %>"<%- f.error ? ' aria-invalid="true"' : "" %>>
+        </div>
+        <% } %>
+        <% if (g.withRange) { %>
+        <% { const f = field("recurringMaxAmount"); %>
+        <div class="field<%= f.error ? " field--error" : "" %>">
+          <label class="field__label" for="recurringMaxAmount">Highest amount, only if it varies (dollars)</label>
+          <p class="field__hint" id="<%= f.hint %>">Leave blank for a fixed amount. Budgets and the weekly cost sort use the higher amount of a range.</p>
+          <% if (f.error) { %><p class="field__error" id="<%= f.err %>"><span class="visually-hidden">Error: </span><%= f.error %></p><% } %>
+          <input class="input" id="recurringMaxAmount" name="recurringMaxAmount" type="text" inputmode="decimal" autocomplete="off" maxlength="40" value="<%= val("recurringMaxAmount") %>" aria-describedby="<%= describedBy(f.hint, f.error && f.err) %>"<%- f.error ? ' aria-invalid="true"' : "" %>>
+        </div>
+        <% } %>
+        <% { const f = field("recurringPeriod"); %>
+        <div class="field<%= f.error ? " field--error" : "" %>">
+          <label class="field__label" for="recurringPeriod">Billed</label>
+          <% if (f.error) { %><p class="field__error" id="<%= f.err %>"><span class="visually-hidden">Error: </span><%= f.error %></p><% } %>
+          <select class="select" id="recurringPeriod" name="recurringPeriod"<% if (f.error) { %> aria-describedby="<%= f.err %>" aria-invalid="true"<% } %>>
+            <option value=""<%= val("recurringPeriod") === "" ? " selected" : "" %>>Not set</option>
+            <% for (const [key, label] of Object.entries(options.PERIODS)) { %><option value="<%= key %>"<%= val("recurringPeriod") === key ? " selected" : "" %>><%= label %></option><% } %>
+          </select>
+        </div>
+        <% } %>
+        <% { const f = field("recurringBasis"); %>
+        <div class="field<%= f.error ? " field--error" : "" %>">
+          <label class="field__label" for="recurringBasis">Charged</label>
+          <% if (f.error) { %><p class="field__error" id="<%= f.err %>"><span class="visually-hidden">Error: </span><%= f.error %></p><% } %>
+          <select class="select" id="recurringBasis" name="recurringBasis"<% if (f.error) { %> aria-describedby="<%= f.err %>" aria-invalid="true"<% } %>>
+            <option value=""<%= val("recurringBasis") === "" ? " selected" : "" %>>Not set</option>
+            <% for (const [key, label] of Object.entries(options.BASES)) { %><option value="<%= key %>"<%= val("recurringBasis") === key ? " selected" : "" %>><%= label %></option><% } %>
+          </select>
+        </div>
+        <% } %>
+        <% } %>
+        <% { const f = field(p + "Note"); %>
+        <div class="field<%= f.error ? " field--error" : "" %>">
+          <label class="field__label" for="<%= p %>Note">Note<%= g.withRange ? "" : " (what the charge is for, or the conditions)" %></label>
+          <p class="field__hint" id="<%= f.hint %>">One line, up to <%= options.LIMITS.note %> characters. Required when the cost depends on conditions: explain the conditions.</p>
+          <% if (f.error) { %><p class="field__error" id="<%= f.err %>"><span class="visually-hidden">Error: </span><%= f.error %></p><% } %>
+          <input class="input" id="<%= p %>Note" name="<%= p %>Note" type="text" autocomplete="off" maxlength="<%= options.LIMITS.note + 40 %>" value="<%= val(p + "Note") %>" aria-describedby="<%= describedBy(f.hint, f.error && f.err) %>"<%- f.error ? ' aria-invalid="true"' : "" %>>
+        </div>
+        <% } %>
+      </fieldset>
+      <% } %>
+
+      <% if (conflict) { %>
+      <% { const f = field("overwrite"); %>
+      <div class="field field--check<%= f.error ? " field--error" : "" %>">
+        <input class="checkbox" type="checkbox" id="overwrite" name="overwrite" value="yes" aria-describedby="<%= describedBy("overwrite-hint", f.error && f.err) %>"<%- f.error ? ' aria-invalid="true"' : "" %>>
+        <label class="checkbox-label" for="overwrite">I reviewed the newer saved changes and want to save my entries over them</label>
+        <p class="field__hint" id="overwrite-hint">Your entries replace the saved values in the groups listed above.</p>
+        <% if (f.error) { %><p class="field__error" id="<%= f.err %>"><span class="visually-hidden">Error: </span><%= f.error %></p><% } %>
+      </div>
+      <% } %>
+      <% } %>
+
+      <div class="form-actions"><button class="button button--primary" type="submit">Save draft</button></div>
+      <p class="reference">Saving keeps your proposed changes in this draft and records you as their author. It does not send anything for review.</p>
+    </form>
+  <% } %>
+
+  <p><a class="action-link" href="/provider/programs/<%= program.id %>/listing">Back to listing responsibilities</a></p>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

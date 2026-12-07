@@ -1156,3 +1156,10 @@ main {
 .saved-programs {
   margin-block: var(--space-4);
 }
+
+/* Provider listing drafts (provisional): a long text area that keeps the form's width. */
+textarea.input {
+  min-height: 9rem;
+  resize: vertical;
+  line-height: 1.5;
+}
