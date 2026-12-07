@@ -1,0 +1,74 @@
+<%- include("../partials/top") %>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1>Participant permissions</h1>
+  <p class="lede"><strong><%= facility.name %></strong> · Signed in as <%= name %></p>
+  <% if (locals.notice) { %><p class="notice" role="status" tabindex="-1" autofocus><%= notice %></p><% } %>
+  <% if (locals.problem) { %>
+  <div class="error-summary" role="alert" tabindex="-1" autofocus aria-labelledby="capability-error-title">
+    <h2 class="error-summary__title" id="capability-error-title"><%= problem.kind === "changed" ? "This change was not made" : "There is a problem with this change" %></h2>
+    <p><%= problem.kind === "changed" ? problem.message : "Nothing was changed." %></p>
+    <% if (problem.kind === "invalid") { %><ul class="error-summary__list">
+      <% if (problem.fields.reason) { %><li><a href="#<%= typed.kind %>-reason"><%= problem.fields.reason %></a></li><% } %>
+      <% if (problem.fields.state) { %><li><%= problem.fields.state %></li><% } %>
+    </ul><% } %>
+  </div>
+  <% } %>
+  <h2>Participant</h2>
+  <p><strong><%= participant.name %></strong><br>
+    DOC number <%= participant.docNumber %> · Primary COIII: <%= participant.primaryCoiii || "None assigned" %> · Account <%= participant.status.toLowerCase() %></p>
+  <p><a class="action-link" href="<%= basePath %>">Search for another participant</a></p>
+
+  <div class="notice">
+    <p>Turning a permission on is not consent. It gives no access to drafts or applications, no review authority, no provider participation and no permission to deliver anything. Turning one off does not delete drafts or remove permitted existing responses or withdrawal.</p>
+  </div>
+
+  <% for (const item of permissions) { %>
+  <% const mine = locals.typed && typed.kind === item.kind; const fields = mine && locals.problem ? problem.fields : {}; const turnOn = !item.participant; %>
+  <section class="staff-row" id="permission-<%= item.kind %>" aria-labelledby="permission-<%= item.kind %>-title">
+    <h2 id="permission-<%= item.kind %>-title"><%= item.label %></h2>
+    <dl class="staff-facts">
+      <dt>This participant's permission</dt>
+      <dd><span class="status<%= item.participant ? "" : " status--suspended" %>"><%= item.participant ? "On" : "Off" %></span><% if (!item.recordExists) { %> · nothing set at this facility yet<% } %></dd>
+      <dt>Facility setting</dt>
+      <dd><span class="status<%= item.facilitySetting ? "" : " status--suspended" %>"><%= item.facilitySetting ? "On" : "Off" %></span></dd>
+      <dt>Can this participant start new <%= item.kind %> now?</dt>
+      <dd><strong><%= item.allowed ? "Available" : "Not available" %></strong>
+        <% if (!item.allowed) { %><br><%= item.blockerText.join(" ") %><% } %>
+        <% if (item.participant && !item.facilitySetting) { %><br>Turning this on for the participant cannot override the facility setting.<% } %></dd>
+    </dl>
+    <details class="disclosure"<%= mine ? " open" : "" %>>
+      <summary><%= turnOn ? "Turn on" : "Turn off" %> <%= item.label.toLowerCase() %><span class="visually-hidden"> for <%= participant.name %></span></summary>
+      <form class="staff-form" method="post" action="<%= basePath %>/participants/<%= participant.id %>/<%= item.kind %>">
+        <input type="hidden" name="csrf" value="<%= formToken(item.kind, participant.id) %>">
+        <input type="hidden" name="revision" value="<%= revision %>">
+        <input type="hidden" name="set" value="<%= turnOn ? "on" : "off" %>">
+        <div class="field<%= fields.reason ? " field--error" : "" %>">
+          <label class="field__label" for="<%= item.kind %>-reason">Reason (required)</label>
+          <p class="field__hint" id="<%= item.kind %>-reason-hint">Recorded with your name, this facility and the time. One line, up to 500 characters. Do not enter applicant information.</p>
+          <% if (fields.reason) { %><p class="field__error" id="<%= item.kind %>-reason-error"><%= fields.reason %></p><% } %>
+          <input class="input" id="<%= item.kind %>-reason" name="reason" maxlength="500" autocomplete="off" value="<%= mine ? typed.reason : "" %>"
+            aria-describedby="<%= item.kind %>-reason-hint<%= fields.reason ? " " + item.kind + "-reason-error" : "" %>"<%- fields.reason ? ' aria-invalid="true"' : "" %>>
+        </div>
+        <div class="form-actions"><button class="button button--primary" type="submit"><%= turnOn ? "Turn on" : "Turn off" %> <%= item.label.toLowerCase() %></button></div>
+      </form>
+    </details>
+  </section>
+  <% } %>
+
+  <h2>Recent permission changes</h2>
+  <% if (!history.length) { %><p>No permission has been changed at this facility yet.</p><% } else { %>
+  <ul class="staff-list">
+    <% for (const entry of history) { %>
+    <li class="staff-row">
+      <%= entry.by %> · <%= formatTime(entry.at) %>
+      <ul>
+        <% for (const change of entry.changes) { %><li><%= change.label %>: <%= change.from ? "On" : "Off" %> to <%= change.to ? "On" : "Off" %></li><% } %>
+      </ul>
+      <p class="reference">Reason: <%= entry.reason %></p>
+    </li>
+    <% } %>
+  </ul>
+  <% } %>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

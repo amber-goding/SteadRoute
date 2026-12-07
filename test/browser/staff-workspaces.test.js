@@ -92,7 +92,7 @@ it("browser: invited staff reach their own facility workspaces, a supervisor sus
     await supervisor.page.getByRole("link", { name: /Facility coverage and authorizations · Saguaro/ }).click();
     await supervisor.page.getByRole("heading", { name: "Facility coverage and authorizations" }).waitFor();
     assert.equal(new URL(supervisor.page.url()).pathname, "/staff/coverage/" + ids.facilities.saguaro);
-    await supervisor.page.getByRole("heading", { name: "Fictional COIII, Saguaro" }).waitFor();
+    await supervisor.page.getByRole("heading", { name: "Fictional COIII, Saguaro" }).first().waitFor();
     await supervisor.page.getByRole("link", { name: "Invite a COIII and review enrollment" }).click();
     await invite(supervisor.page, officerEmail, "Fictional Saguaro Officer", "COIII-SAGUARO");
     await redeem(officer.page, officerEmail, officerPassword);

@@ -3,6 +3,8 @@ import { randomBytes } from "node:crypto";
 import { createEnrollmentDemo } from "../scripts/lib/professional-demo.js";
 import { authenticatorCode } from "./professional-fixtures.js";
 import { ids } from "../prisma/seed-data.js";
+import { actionToken } from "../src/auth/browser-tokens.js";
+import { startTestServer } from "./helpers.js";
 
 export const phrase = () => randomBytes(18).toString("hex");
 export const address = (name) => name + "@fictional-demo.example";
@@ -45,4 +47,23 @@ export async function setup(t) {
     return { ...pending, ...await login(email, pending.password) };
   }
   return { auth, access, staff, db, admin, adminPassword, operatorPassword, messages, start, login, invite, approve, onboard, submit, evidence, now: () => new Date(time), advance: (n) => { time += n; } };
+}
+
+const COOKIE = "demo-enroll-steadroute-professional";
+// The fictional enrollment demo behind an approved-workstation listener and an outside listener, with helpers
+// that send a path or form exactly as a browser would.
+export async function web(t) {
+  const f = await setup(t);
+  const services = { professionalAuth: f.auth, professionalEnrollment: f.access, staffWorkspaces: f.staff };
+  const inside = await startTestServer({ ...services, approvedDemoWorkstation: true });
+  t.after(inside.close);
+  const outside = await startTestServer(services);
+  t.after(outside.close);
+  const cookie = (token) => (token ? { Cookie: `${COOKIE}=${token}` } : {});
+  return {
+    ...f, inside: inside.baseUrl, outside: outside.baseUrl,
+    get: (origin, path, token, headers = {}) => fetch(origin + path, { redirect: "manual", headers: { ...cookie(token), ...headers } }),
+    post: (origin, path, token, body) => fetch(origin + path, { method: "POST", redirect: "manual", body: new URLSearchParams(body), headers: cookie(token) }),
+    token: (action, id, session) => actionToken(`staff-${action}-${id}`, session),
+  };
 }

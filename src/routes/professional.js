@@ -136,7 +136,7 @@ export function professionalRouter(auth, config, { workspaces = null } = {}) {
     // Offer only the workspaces the current assignments authorize. A COIII with a single facility and
     // nothing else goes straight to that facility's queue.
     const destinations = workspaces ? await workspaces.destinations(token).catch(() => null) : null;
-    if (destinations && destinations.queues.length === 1 && !destinations.coverage.length && !destinations.supervisorAccess && !destinations.enrollment) {
+    if (destinations && destinations.queues.length === 1 && !destinations.coverage.length && !destinations.capabilities.length && !destinations.supervisorAccess && !destinations.enrollment) {
       return res.redirect(303, `/staff/queue/${destinations.queues[0].id}`);
     }
     res.render("professional/workspace", {

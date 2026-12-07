@@ -1046,3 +1046,15 @@ main {
   outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
+
+.staff-facts {
+  margin: 0 0 var(--space-3);
+}
+
+.staff-facts dt {
+  font-weight: 600;
+}
+
+.staff-facts dd {
+  margin: 0 0 var(--space-2);
+}

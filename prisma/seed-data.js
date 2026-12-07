@@ -522,11 +522,11 @@ export const accessAssignments = [
 const CAPABILITY_CHANGED = new Date("2026-11-20T16:00:00.000Z");
 
 export const participantCapabilities = [
-  { id: seedId(T.capability, 1), participantProfileId: seedId(T.profile, 1), facilityId: ids.facilities.saguaro, inquiriesEnabled: true, applicationsEnabled: false, lastChangedById: ids.accounts.coiiiSaguaro, lastChangedAt: CAPABILITY_CHANGED },
+  { id: seedId(T.capability, 1), participantProfileId: seedId(T.profile, 1), facilityId: ids.facilities.saguaro, inquiriesEnabled: true, applicationsEnabled: false, revision: 1, lastChangedById: ids.accounts.coiiiSaguaro, lastChangedAt: CAPABILITY_CHANGED },
   { id: seedId(T.capability, 2), participantProfileId: seedId(T.profile, 2), facilityId: ids.facilities.mesquite, inquiriesEnabled: false, applicationsEnabled: false, lastChangedById: null, lastChangedAt: null },
 ];
 
 // Append-only history: the seed creates these once and never rewrites them.
 export const participantCapabilityChanges = [
-  { id: seedId(T.capabilityChange, 1), capabilityId: seedId(T.capability, 1), inquiriesEnabled: true, applicationsEnabled: false, changedById: ids.accounts.coiiiSaguaro, changedAt: CAPABILITY_CHANGED, reason: "Fictional: inquiries enabled by an authorized facility COIII." },
+  { id: seedId(T.capabilityChange, 1), capabilityId: seedId(T.capability, 1), inquiriesEnabled: true, applicationsEnabled: false, previousInquiriesEnabled: false, previousApplicationsEnabled: false, revision: 1, changedById: ids.accounts.coiiiSaguaro, changedAt: CAPABILITY_CHANGED, reason: "Fictional: inquiries enabled by an authorized facility COIII." },
 ];

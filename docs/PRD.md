@@ -156,7 +156,7 @@ Continued public research after release fits the search model. Transitioning a p
 
 One person may hold multiple roles using one account. Access assignments specify the permission and its facility, organization, program, or platform scope. All record requests, including direct links and attachments, require server-side authorization.
 
-Supervisors authorize designated COIIIs to enable inquiries and applications independently for participants at their facility. Primary COIII assignment supports continuity; any appropriately authorized facility COIII can help without reassignment.
+Supervisors authorize designated COIIIs to enable inquiries and applications independently for participants at their facility. Primary COIII assignment supports continuity; any appropriately authorized facility COIII can help without reassignment. The authorization is recorded against the COIII's facility assignment with the supervisor, time and reason, can be revoked with a reason, and cannot be used while that assignment is suspended. It grants no consent, draft access, review authority, provider participation or permission to deliver, and a COIII assignment, supervisor or administrator role alone never carries it.
 
 ## 4 Participant enrollment and sign in
 
@@ -518,7 +518,7 @@ All six core tables have an internal ID and creation/update timestamps. Store cr
 | Organizations | Organization ID; legal/public name; organization type; website; independently established contacts; EIN when applicable; status. | One organization has many programs and verification cases. No requirement for an active representative before a reviewed research listing exists. |
 | Access assignments | Assignment ID; account; permission group; scope type and ID; status; effective dates; granting actor/time; suspension/revocation actor, reason and time; verification reference. | Role and scope combination must be valid. Multiple roles are explicit. Provider-manager authority does not imply intake access. |
 | Participant profiles | Profile/account IDs; current facility; primary COIII; preferred name; release date and certainty; optional destination; confirmed common planning fields; last updating actor. | Primary COIII must have current facility authority or be unassigned. Profile is not provider-visible. Temporary searches are not automatically stored. |
-| Participant capabilities | Capability ID; participant; facility; inquiry flag; application flag; changing actor/time; reason. | One current record per participant/current facility, with historical changes preserved. Transfer requires re-enablement; enabling is not consent. |
+| Participant capabilities | Capability ID; participant; facility; inquiry flag; application flag; changing actor/time; reason. | One current record per participant/current facility, with historical changes preserved (actor, time, reason and the values before and after). Transfer requires re-enablement; enabling is not consent. |
 
 ### Additional workflow fields
 

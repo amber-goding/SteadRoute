@@ -1,0 +1,12 @@
+<h2>Recent permission-management authorizations</h2>
+<% if (!delegationChanges.length) { %><p>No authorizations or revocations have been recorded yet.</p><% } else { %>
+<ul class="staff-list">
+<% for (const change of delegationChanges) { %>
+  <li class="staff-row">
+    <strong><%= change.who %></strong> · <%= change.kind === "delegated" ? "Authorized" : "Revoked" %>
+    by <%= change.by %> · <%= formatTime(change.at) %>
+    <p class="reference">Reason: <%= change.reason %></p>
+  </li>
+<% } %>
+</ul>
+<% } %>

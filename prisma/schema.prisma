@@ -420,6 +420,7 @@ model Facility {
   participantCapabilities ParticipantCapability[]
   participantSessions     ParticipantSession[]
   participantCodes        ParticipantAccessCode[]
+  capabilityDelegations   CapabilityDelegation[]
 
   @@unique([agencyId, code])
   @@map("facilities")
@@ -465,6 +466,9 @@ model Account {
   revokedAssignments     AccessAssignment[]            @relation("AssignmentRevokedBy")
   capabilityUpdates      ParticipantCapability[]       @relation("CapabilityLastChangedBy")
   capabilityChanges      ParticipantCapabilityChange[]
+  capabilityDelegationsHeld    CapabilityDelegation[]  @relation("DelegationDelegate")
+  capabilityDelegationsGranted CapabilityDelegation[]  @relation("DelegationGrantor")
+  capabilityDelegationsRevoked CapabilityDelegation[]  @relation("DelegationRevoker")
   listingVersionsCreated ListingVersion[]              @relation("ListingCreatedBy")
   listingVersionsReview  ListingVersion[]              @relation("ListingReviewedBy")
   listingVersionsPublish ListingVersion[]              @relation("ListingPublishedBy")
@@ -697,8 +701,12 @@ model AccessAssignment {
   revokedBy    Account?      @relation("AssignmentRevokedBy", fields: [revokedById], references: [id], onDelete: Restrict)
   participantCodes ParticipantAccessCode[]
   changes          AccessAssignmentChange[]
+  capabilityDelegations CapabilityDelegation[]
 
   @@unique([grantSource], map: "access_assignments_one_setup_command_grant", where: raw("grant_source = 'SETUP_COMMAND'"))
+  /// Target of the delegation's composite foreign key, so a delegation's
+  /// account and facility always match the COIII assignment it rests on.
+  @@unique([id, facilityId, accountId], map: "access_assignments_delegation_scope_key")
   @@index([accountId, status])
   @@index([facilityId, permissionGroup])
   @@index([organizationId, permissionGroup])
@@ -781,6 +789,9 @@ model ParticipantCapability {
   facilityId           String    @map("facility_id") @db.Uuid
   inquiriesEnabled     Boolean   @default(false) @map("inquiries_enabled")
   applicationsEnabled  Boolean   @default(false) @map("applications_enabled")
+  /// Counts recorded changes (a missing record is revision 0). A stale form or
+  /// concurrent edit carries the revision it saw and cannot overwrite a newer one.
+  revision             Int       @default(0)
   lastChangedById      String?   @map("last_changed_by_id") @db.Uuid
   lastChangedAt        DateTime? @map("last_changed_at") @db.Timestamptz(3)
   createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -796,12 +807,19 @@ model ParticipantCapability {
   @@map("participant_capabilities")
 }
 
-/// Append-only history of capability changes: actor, time and reason.
+/// Append-only history of capability changes: actor, time, reason and the
+/// values before and after. The facility is the capability record's facility.
+/// CHECK: the reason is not blank and a change really changes a value. One row
+/// per revision, so history and the current record cannot drift apart.
+/// A trigger rejects UPDATE and DELETE.
 model ParticipantCapabilityChange {
   id                  String   @id @default(uuid(7)) @db.Uuid
   capabilityId        String   @map("capability_id") @db.Uuid
   inquiriesEnabled    Boolean  @map("inquiries_enabled")
   applicationsEnabled Boolean  @map("applications_enabled")
+  previousInquiriesEnabled    Boolean @map("previous_inquiries_enabled")
+  previousApplicationsEnabled Boolean @map("previous_applications_enabled")
+  revision            Int
   changedById         String   @map("changed_by_id") @db.Uuid
   changedAt           DateTime @map("changed_at") @db.Timestamptz(3)
   reason              String   @db.VarChar(500)
@@ -810,8 +828,45 @@ model ParticipantCapabilityChange {
   capability ParticipantCapability @relation(fields: [capabilityId], references: [id], onDelete: Restrict)
   changedBy  Account               @relation(fields: [changedById], references: [id], onDelete: Restrict)
 
+  @@unique([capabilityId, revision])
   @@index([capabilityId, changedAt])
   @@map("participant_capability_changes")
+}
+
+/// A supervisor's recorded authorization for one COIII assignment to manage
+/// participant inquiry and application capabilities at that facility (PRD
+/// sections 3 and 6). A COIII assignment alone never carries it, and neither
+/// does a supervisor or administrator role. It rests on the exact assignment,
+/// so it is unusable while that assignment is suspended, expired or revoked,
+/// and a later assignment needs a new delegation.
+/// CHECK: delegation and revocation each carry a non-blank reason; revocation
+///        actor, time and reason come together and follow the delegation; nobody
+///        delegates to themselves.
+/// Partial unique index: one open delegation per assignment.
+/// Composite foreign key: account and facility match the assignment.
+/// Triggers: only COIII facility assignments are delegable; rows are never
+///        deleted and only a single revocation may be recorded on a row.
+model CapabilityDelegation {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  assignmentId     String    @map("assignment_id") @db.Uuid
+  facilityId       String    @map("facility_id") @db.Uuid
+  accountId        String    @map("account_id") @db.Uuid
+  delegatedById    String    @map("delegated_by_id") @db.Uuid
+  delegatedAt      DateTime  @map("delegated_at") @db.Timestamptz(3)
+  delegationReason String    @map("delegation_reason") @db.VarChar(500)
+  revokedById      String?   @map("revoked_by_id") @db.Uuid
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revocationReason String?   @map("revocation_reason") @db.VarChar(500)
+
+  assignment  AccessAssignment @relation(fields: [assignmentId, facilityId, accountId], references: [id, facilityId, accountId], onDelete: Restrict)
+  facility    Facility         @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  account     Account          @relation("DelegationDelegate", fields: [accountId], references: [id], onDelete: Restrict)
+  delegatedBy Account          @relation("DelegationGrantor", fields: [delegatedById], references: [id], onDelete: Restrict)
+  revokedBy   Account?         @relation("DelegationRevoker", fields: [revokedById], references: [id], onDelete: Restrict)
+
+  @@unique([assignmentId], map: "capability_delegations_one_open", where: raw("revoked_at IS NULL"))
+  @@index([facilityId, delegatedAt])
+  @@map("capability_delegations")
 }
 
 // ---------------------------------------------------------------------------

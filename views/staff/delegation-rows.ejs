@@ -1,0 +1,35 @@
+<% const typedHere = (item) => locals.typed && typed.assignmentId === item.id; %>
+<ul class="staff-list">
+<% for (const item of rows) { %>
+  <li class="staff-row" id="delegation-<%= item.id %>">
+    <h3 class="staff-row__name"><%= item.name %><% if (item.self) { %> <span class="badge">You</span><% } %></h3>
+    <p class="staff-row__meta">
+      <%= item.role %> · <span class="status status--<%= item.state.key %>"><%= item.state.label %></span> ·
+      <% if (item.delegation) { %><span class="status">Authorized to manage participant permissions</span><% } else { %>Not authorized to manage participant permissions<% } %>
+    </p>
+    <% if (item.delegation) { %>
+      <p class="reference">Authorized <%= formatTime(item.delegation.at) %> by <%= item.delegation.by %>. Reason: <%= item.delegation.reason %></p>
+      <% if (!item.delegation.usable) { %><p class="reference">Not usable now: the assignment or account is not active. Restoring access makes it usable again unless you revoke it.</p><% } %>
+    <% } %>
+    <% if (item.canDelegate || item.canRevokeDelegation) { %>
+      <% const act = item.canDelegate ? "delegate" : "revoke-delegation"; const prefix = item.canDelegate ? "delegate" : "revoke"; const mine = typedHere(item) && typed.action === act; const fields = mine && locals.problem ? problem.fields : {}; %>
+      <details class="disclosure"<%= mine ? " open" : "" %>>
+        <summary><%= item.canDelegate ? "Authorize permission management" : "Revoke permission management" %><span class="visually-hidden"> for <%= item.name %></span></summary>
+        <form class="staff-form" method="post" action="<%= basePath %>/<%= item.id %>/<%= act %>">
+          <input type="hidden" name="csrf" value="<%= formToken(act, item.id) %>">
+          <div class="field<%= fields.reason ? " field--error" : "" %>">
+            <label class="field__label" for="<%= prefix %>-reason-<%= item.id %>"><%= item.canDelegate ? "Reason for authorization (required)" : "Reason for revocation (required)" %></label>
+            <p class="field__hint" id="<%= prefix %>-reason-hint-<%= item.id %>"><%= item.canDelegate
+              ? "Recorded with your name and the time. This lets the COIII turn new inquiries and applications on or off at this facility. It is not review authority."
+              : "Recorded with your name and the time. Permissions already set for participants stay as they are." %> One line, up to 500 characters. Do not enter applicant information.</p>
+            <% if (fields.reason) { %><p class="field__error" id="<%= prefix %>-reason-error-<%= item.id %>"><%= fields.reason %></p><% } %>
+            <input class="input" id="<%= prefix %>-reason-<%= item.id %>" name="reason" maxlength="500" autocomplete="off" value="<%= mine ? typed.reason : "" %>"
+              aria-describedby="<%= prefix %>-reason-hint-<%= item.id %><%= fields.reason ? " " + prefix + "-reason-error-" + item.id : "" %>"<%- fields.reason ? ' aria-invalid="true"' : "" %>>
+          </div>
+          <div class="form-actions"><button class="button button--primary" type="submit"><%= item.canDelegate ? "Authorize permission management" : "Revoke permission management" %></button></div>
+        </form>
+      </details>
+    <% } %>
+  </li>
+<% } %>
+</ul>

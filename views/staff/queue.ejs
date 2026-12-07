@@ -5,6 +5,7 @@
   <div class="notice">
     <p><strong>Fictional demonstration.</strong> The items below are read-only examples. No real participant, application or task is behind them, and claiming or opening work is not built yet.</p>
   </div>
+  <% if (canManageCapabilities) { %><p><a class="action-link" href="/staff/capabilities/<%= facility.id %>">Manage participant inquiry and application permissions</a></p><% } %>
   <h2>Work items</h2>
   <% if (!items.length) { %>
     <p>No work items for this facility yet. Your access is working: tasks will appear here when facility workflows arrive.</p>

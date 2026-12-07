@@ -2,35 +2,16 @@ import { verifiedActor } from "../auth/professional-actor.js";
 import { isToken, tokenDigest } from "../auth/secrets.js";
 import { demoDocAccount } from "../auth/professional-enrollment.js";
 import { examplesForFacility } from "./queue-examples.js";
+import { StaffProblem, changed, denied, holds, idPattern, reasonText } from "./common.js";
+import { createCapabilityManagement, delegatedFacilities, delegationHistory } from "./capabilities.js";
 
-// kind: "session" (no current session), "denied" (not authorized; one uniform answer, so a response
-// never confirms that another facility's record exists), "invalid" (fix the form) or "changed"
-// (the record moved on; check its current status).
-export class StaffProblem extends Error {
-  constructor(kind, message, fields = {}) {
-    super(message);
-    this.kind = kind;
-    this.fields = fields;
-  }
-}
+export { StaffProblem };
 
-const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const enrollmentRoles = ["ADMINISTRATOR", "SUPERVISOR", "DESIGNATED_REVIEWER", "PROVIDER_MANAGER"];
 const roleLabel = { COIII: "COIII", SUPERVISOR: "Facility supervisor" };
-const denied = () => new StaffProblem("denied", "This workspace isn't available.");
-const changed = (message = "This assignment changed. Check its current status.") => new StaffProblem("changed", message);
-
-function holds(actor, group, facilityId) {
-  return actor.assignments.some((g) => g.permissionGroup === group && g.scopeType === "FACILITY" && g.facilityId === facilityId);
-}
 const isAdministrator = (actor) => actor.assignments.some((g) => g.permissionGroup === "ADMINISTRATOR");
 const facilitiesFor = (actor, group) => [...new Set(actor.assignments
   .filter((g) => g.permissionGroup === group && g.scopeType === "FACILITY").map((g) => g.facilityId))];
-
-function reasonText(value) {
-  const text = typeof value === "string" ? value.trim() : "";
-  return text.length >= 1 && text.length <= 500 && !/[\x00-\x1f\x7f]/.test(text) ? text : "";
-}
 
 function stateOf(row, now) {
   if (row.status === "SUSPENDED") return { key: "suspended", label: "Suspended" };
@@ -45,6 +26,10 @@ const assignmentFields = {
   suspendedBy: { select: { displayName: true } },
   account: { select: { id: true, displayName: true, status: true } },
   facility: { select: { name: true } },
+  capabilityDelegations: {
+    where: { revokedAt: null }, take: 1,
+    select: { delegatedAt: true, delegationReason: true, delegatedBy: { select: { displayName: true } } },
+  },
 };
 
 // Facility-scoped COIII and supervisor workspaces. Every call re-reads the signed-in account inside a
@@ -77,6 +62,18 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount = demoDocAccount
   const read = (token, work) => run(token, work);
   const atomic = (token, work) => run(token, work, { isolationLevel: "Serializable" });
 
+  // Capability-management delegation applies to COIII rows only. A delegation stays on record while its
+  // assignment is suspended but cannot be used then; the supervisor can still revoke it.
+  function delegationOf(raw, state, { manages, self, accountActive }) {
+    if (raw.permissionGroup !== "COIII") return { delegation: null, canDelegate: false, canRevokeDelegation: false };
+    const open = raw.capabilityDelegations[0] ?? null;
+    return {
+      delegation: open && { at: open.delegatedAt, by: open.delegatedBy.displayName, reason: open.delegationReason, usable: state.key === "active" && accountActive },
+      canDelegate: manages && !self && !open && state.key === "active" && accountActive,
+      canRevokeDelegation: manages && !self && !!open,
+    };
+  }
+
   function row(raw, now, actor, { manages }) {
     const state = stateOf(raw, now);
     const self = raw.account.id === actor.id;
@@ -88,6 +85,7 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount = demoDocAccount
       accountNote: accountActive ? null : "Account " + raw.account.status.toLowerCase(), self,
       canSuspend: manages && !self && raw.status === "ACTIVE",
       canRestore: manages && !self && raw.status === "SUSPENDED" && accountActive,
+      ...delegationOf(raw, state, { manages, self, accountActive }),
     };
   }
 
@@ -100,14 +98,17 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount = demoDocAccount
   });
 
   return {
+    ...createCapabilityManagement({ read, atomic }),
+
     // The workspaces this account's current assignments authorize. A facility appears only when held.
     async destinations(token) {
-      return read(token, async (tx, actor) => {
+      return read(token, async (tx, actor, now) => {
         const names = async (ids) => ids.length
           ? tx.facility.findMany({ where: { id: { in: ids } }, select: { id: true, name: true }, orderBy: { name: "asc" } }) : [];
         return {
           queues: await names(facilitiesFor(actor, "COIII")),
           coverage: await names(facilitiesFor(actor, "SUPERVISOR")),
+          capabilities: await delegatedFacilities(tx, actor, now),
           supervisorAccess: isAdministrator(actor),
           enrollment: actor.assignments.some((g) => enrollmentRoles.includes(g.permissionGroup)),
         };
@@ -116,11 +117,12 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount = demoDocAccount
 
     async queue(token, facilityId) {
       if (!idPattern.test(facilityId)) throw denied();
-      return read(token, async (tx, actor) => {
+      return read(token, async (tx, actor, now) => {
         if (!holds(actor, "COIII", facilityId)) throw denied();
         const facility = await tx.facility.findUnique({ where: { id: facilityId }, select: { id: true, code: true, name: true } });
         if (!facility) throw denied();
-        return { facility: { id: facility.id, name: facility.name }, items: examplesForFacility(facility.code), name: actor.displayName };
+        const manager = (await delegatedFacilities(tx, actor, now)).some((item) => item.id === facilityId);
+        return { facility: { id: facility.id, name: facility.name }, items: examplesForFacility(facility.code), name: actor.displayName, canManageCapabilities: manager };
       });
     },
 
@@ -139,6 +141,7 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount = demoDocAccount
           facility, name: actor.displayName,
           coiiis: staff.filter((item) => item.group === "COIII"), supervisors: staff.filter((item) => item.group === "SUPERVISOR"),
           changes: await recentChanges(tx, { facilityId, permissionGroup: "COIII" }),
+          delegationChanges: await delegationHistory(tx, facilityId),
         };
       });
     },

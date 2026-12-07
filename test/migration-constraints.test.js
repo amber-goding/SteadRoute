@@ -26,6 +26,17 @@ INSERT INTO locations (id, city, state, is_fictional, updated_at) VALUES ('${L1}
 INSERT INTO program_locations (id, program_id, location_id, updated_at) VALUES ('${Q1}','${G1}','${L1}',now());
 `;
 
+// A recorded participant capability change on the capability row from capability().
+const CAP_COLS = "inquiries_enabled, applications_enabled, previous_inquiries_enabled, previous_applications_enabled, revision";
+const capChange = (cols, vals) =>
+  `INSERT INTO participant_capability_changes (id, capability_id, changed_by_id, changed_at, reason, ${cols}) VALUES (gen_random_uuid(), '${id("d2")}', '${S2}', now(), 'Fictional: change', ${vals})`;
+// A capability-management delegation on a COIII (or other) assignment, and a second facility for mismatches.
+const delegatable = (group = "COIII", scope = "FACILITY", facility = F1) =>
+  `INSERT INTO access_assignments (id, updated_at, account_id, permission_group, scope_type, facility_id, status, granted_at, grant_source, granted_by_id) VALUES ('${id("c9")}', now(), '${S1}', '${group}', '${scope}', ${facility ? `'${facility}'` : "NULL"}, 'ACTIVE', now(), 'ACCOUNT', '${S2}')`;
+const delegation = ({ cols = "", vals = "", assignment = delegatable(), facility = F1, delegate = S1, by = S2, reason = "Fictional: delegated" } = {}) =>
+  `${assignment}; INSERT INTO capability_delegations (id, assignment_id, facility_id, account_id, delegated_by_id, delegated_at, delegation_reason${cols}) VALUES (gen_random_uuid(), '${id("c9")}', '${facility}', '${delegate}', '${by}', now(), '${reason}'${vals})`;
+const otherFacility = `INSERT INTO facilities (id, agency_id, code, name, city, state, is_fictional, updated_at) VALUES ('${id("f2")}','${A1}','F2','Other facility','Prescott','AZ',true,now())`;
+const revoke = (set) => `UPDATE capability_delegations SET ${set}`;
 const acct = (cols, vals) => `INSERT INTO accounts (id, display_name, is_fictional, updated_at, ${cols}) VALUES (gen_random_uuid(), 'X', true, now(), ${vals})`;
 const assign = (cols, vals) => `INSERT INTO access_assignments (id, updated_at, ${cols}) VALUES (gen_random_uuid(), now(), ${vals})`;
 const granted = (extraCols = "", extraVals = "") =>
@@ -60,6 +71,7 @@ const wait = (vals, waitId = id("da1")) =>
   `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; INSERT INTO listing_wait_periods (id, listing_version_id, activity, state, days, note, updated_at) VALUES ('${waitId}', '${factVersion}', ${vals}, now())`;
 const profile = `INSERT INTO participant_profiles (id, account_id, current_facility_id, updated_at) VALUES ('${id("d1")}', '${P1}', '${F1}', now())`;
 const capability = (cols, vals) => `${profile}; INSERT INTO participant_capabilities (id, participant_profile_id, facility_id, updated_at, ${cols}) VALUES ('${id("d2")}', '${id("d1")}', '${F1}', now(), ${vals})`;
+const attributed = capability("inquiries_enabled, last_changed_by_id, last_changed_at", `true, '${S2}', now()`);
 // A recorded suspension or restoration of the issuer's facility COIII assignment.
 const change = (action, actorGroup, reason, confirmed) =>
   `${createIssuer}; INSERT INTO access_assignment_changes (id, assignment_id, action, actor_id, actor_permission_group, reason, authority_confirmed, occurred_at)
@@ -161,7 +173,15 @@ const GROUPS = {
     ["enabled capability without actor", capability("inquiries_enabled", "true"), "participant_capabilities_attribution_check"],
     ["capability change time without actor", capability("last_changed_at", "now()"), "participant_capabilities_attribution_check"],
     ["attributed capability change", capability("inquiries_enabled, last_changed_by_id, last_changed_at", `true, '${S2}', now()`), null],
-    ["blank capability change reason", `${capability("inquiries_enabled, last_changed_by_id, last_changed_at", `true, '${S2}', now()`)}; INSERT INTO participant_capability_changes (id, capability_id, inquiries_enabled, applications_enabled, changed_by_id, changed_at, reason) VALUES (gen_random_uuid(), '${id("d2")}', true, false, '${S2}', now(), '  ')`, "participant_capability_changes_reason_check"],
+    ["blank capability change reason", `${capability("inquiries_enabled, last_changed_by_id, last_changed_at", `true, '${S2}', now()`)}; INSERT INTO participant_capability_changes (id, capability_id, inquiries_enabled, applications_enabled, previous_inquiries_enabled, previous_applications_enabled, revision, changed_by_id, changed_at, reason) VALUES (gen_random_uuid(), '${id("d2")}', true, false, false, false, 1, '${S2}', now(), '  ')`, "participant_capability_changes_reason_check"],
+    ["a recorded capability change", `${attributed}; ${capChange(CAP_COLS, "true, false, false, false, 1")}`, null],
+    ["a change that changes no value", `${attributed}; ${capChange(CAP_COLS, "true, false, true, false, 1")}`, "participant_capability_changes_changed_check"],
+    ["a change with revision zero", `${attributed}; ${capChange(CAP_COLS, "true, false, false, false, 0")}`, "participant_capability_changes_revision_check"],
+    ["two changes with the same revision", `${attributed}; ${capChange(CAP_COLS, "true, false, false, false, 1")}; ${capChange(CAP_COLS, "false, false, true, false, 1")}`, "participant_capability_changes_capability_id_revision_key"],
+    ["a change without before values", `${attributed}; ${capChange("inquiries_enabled, applications_enabled, revision", "true, false, 1")}`, "error without constraint: null value in column \"previous_inquiries_enabled\" of relation \"participant_capability_changes\" violates not-null constraint"],
+    ["editing a recorded capability change", `${attributed}; ${capChange(CAP_COLS, "true, false, false, false, 1")}; UPDATE participant_capability_changes SET reason = 'edited'`, "error without constraint: participant_capability_changes is append-only"],
+    ["deleting a recorded capability change", `${attributed}; ${capChange(CAP_COLS, "true, false, false, false, 1")}; DELETE FROM participant_capability_changes`, "error without constraint: participant_capability_changes is append-only"],
+    ["a negative capability revision", capability("revision", "-1"), "participant_capabilities_revision_check"],
   ],
   "catalog facts and publication": [
     ["unknown recurring cost stored as zero (period and basis present)", listing("version_number, recurring_cost_state, recurring_cost_min_cents, recurring_cost_max_cents, recurring_billing_period, recurring_cost_basis", "1,'UNKNOWN',0,0,'WEEKLY','PER_PERSON'"), "listing_versions_recurring_cost_state_check"],
@@ -362,6 +382,27 @@ const GROUPS = {
     ["deleting a recorded change", `${change("SUSPENDED", "SUPERVISOR", "Fictional: leave pending review.", false)}; DELETE FROM access_assignment_changes`, "error without constraint: access_assignment_changes is append-only"],
     ["a change for a missing assignment", `INSERT INTO access_assignment_changes (id, assignment_id, action, actor_id, actor_permission_group, reason, occurred_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'SUSPENDED', '${S2}', 'SUPERVISOR', 'Fictional.', now())`, "access_assignment_changes_assignment_id_fkey"],
   ],
+  capability_delegations: [
+    ["a delegation to a COIII facility assignment", delegation(), null],
+    ["a delegation with a blank reason", delegation({ reason: "   " }), "capability_delegations_reason_check"],
+    ["a delegation to oneself", delegation({ by: S1 }), "capability_delegations_not_self_check"],
+    ["a delegation on a supervisor assignment", delegation({ assignment: delegatable("SUPERVISOR") }), "error without constraint: capability_delegations require a COIII facility assignment"],
+    ["a delegation on a platform administrator assignment", delegation({ assignment: delegatable("ADMINISTRATOR", "PLATFORM", null) }), "error without constraint: capability_delegations require a COIII facility assignment"],
+    ["a delegation for another facility than its assignment", delegation({ assignment: `${otherFacility}; ${delegatable()}`, facility: id("f2") }), "capability_delegations_assignment_id_facility_id_account_i_fkey"],
+    ["a delegation for another account than its assignment", delegation({ delegate: S2, by: S1 }), "capability_delegations_assignment_id_facility_id_account_i_fkey"],
+    ["a delegation for a missing assignment", `INSERT INTO capability_delegations (id, assignment_id, facility_id, account_id, delegated_by_id, delegated_at, delegation_reason) VALUES (gen_random_uuid(), '${id("ffff")}', '${F1}', '${S1}', '${S2}', now(), 'Fictional.')`, "error without constraint: capability_delegations require a COIII facility assignment"],
+    ["two open delegations for one assignment", `${delegation()}; INSERT INTO capability_delegations (id, assignment_id, facility_id, account_id, delegated_by_id, delegated_at, delegation_reason) VALUES (gen_random_uuid(), '${id("c9")}', '${F1}', '${S1}', '${S2}', now(), 'Fictional: again')`, "capability_delegations_one_open"],
+    ["a new delegation after a revocation", `${delegation()}; ${revoke(`revoked_by_id = '${S2}', revoked_at = now(), revocation_reason = 'Fictional: revoked'`)}; INSERT INTO capability_delegations (id, assignment_id, facility_id, account_id, delegated_by_id, delegated_at, delegation_reason) VALUES (gen_random_uuid(), '${id("c9")}', '${F1}', '${S1}', '${S2}', now(), 'Fictional: again')`, null],
+    ["a revocation with its actor, time and reason", `${delegation()}; ${revoke(`revoked_by_id = '${S2}', revoked_at = now(), revocation_reason = 'Fictional: revoked'`)}`, null],
+    ["a revocation without a reason", `${delegation()}; ${revoke(`revoked_by_id = '${S2}', revoked_at = now()`)}`, "capability_delegations_revocation_record_check"],
+    ["a revocation with a blank reason", `${delegation()}; ${revoke(`revoked_by_id = '${S2}', revoked_at = now(), revocation_reason = '  '`)}`, "capability_delegations_revocation_record_check"],
+    ["a revocation reason without an actor", `${delegation()}; ${revoke("revoked_at = now(), revocation_reason = 'Fictional: revoked'")}`, "capability_delegations_revocation_record_check"],
+    ["a revocation before the delegation", `${delegation()}; ${revoke(`revoked_by_id = '${S2}', revoked_at = now() - interval '1 day', revocation_reason = 'Fictional: revoked'`)}`, "capability_delegations_revocation_record_check"],
+    ["revoking twice", `${delegation()}; ${revoke(`revoked_by_id = '${S2}', revoked_at = now(), revocation_reason = 'Fictional: revoked'`)}; ${revoke("revocation_reason = 'edited'")}`, "error without constraint: capability_delegations is append-only"],
+    ["editing the reason of a delegation", `${delegation()}; ${revoke("delegation_reason = 'edited'")}`, "error without constraint: capability_delegations is append-only"],
+    ["changing who delegated", `${delegation()}; ${revoke(`delegated_by_id = '${S1}'`)}`, "error without constraint: capability_delegations is append-only"],
+    ["deleting a delegation", `${delegation()}; DELETE FROM capability_delegations`, "error without constraint: capability_delegations is append-only"],
+  ],
 };
 
 describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
@@ -397,7 +438,7 @@ describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
     const tables = (await db.query("select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")).rows[0].n;
     const checks = (await db.query("select count(*)::int as n from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace")).rows[0].n;
     t.diagnostic(`engine: PGlite 0.4.3 (${version}, WebAssembly, in-process); ${tables} tables; ${checks} CHECK constraints`);
-    assert.equal(tables, 31);
+    assert.equal(tables, 32);
     assert.ok(checks >= 30);
   });
 

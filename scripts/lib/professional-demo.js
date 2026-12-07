@@ -46,6 +46,10 @@ export async function createEnrollmentDemo({ adminPassword, operatorPassword, de
       await engine.exec(await readFile(new URL(name + "/migration.sql", root), "utf8"));
     }
     await db.$transaction((tx) => applyFixtures(tx, fixtures), { timeout: 30000 });
+    // Facility-wide settings management is not built yet. The local demo sets these fictional facility
+    // settings directly so a walkthrough shows both an enabled and a disabled facility setting.
+    await db.facility.update({ where: { id: fixtures.ids.facilities.saguaro }, data: { inquiriesEnabled: true, applicationsEnabled: false } });
+    await db.facility.update({ where: { id: fixtures.ids.facilities.mesquite }, data: { inquiriesEnabled: true, applicationsEnabled: true } });
     const admin = fixtures.ids.accounts.administrator;
     await db.professionalCredential.create({ data: { accountId: admin, passwordHash: await hashParticipantPassword(adminPassword) } });
     let operatorId = null;

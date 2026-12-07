@@ -89,6 +89,86 @@ export function staffRouter(auth, workspaces, config) {
       mutation(action, () => ({ administrator: true }), supervisors));
   }
 
+  // Delegation: a supervisor authorizes or revokes one COIII assignment's capability management.
+  const delegationNotice = (result) => result.delegated
+    ? `${result.name} can now manage participant inquiry and application permissions at this facility. This is not review authority and grants no access to drafts or applications.`
+    : `${result.name} can no longer manage participant inquiry and application permissions. Permissions already set for participants are unchanged.`;
+  for (const [path, action] of [["delegate", "delegate"], ["revoke-delegation", "revoke"]]) {
+    router.post(`/coverage/:facilityId/assignments/:assignmentId/${path}`, form, async (req, res) => {
+      const token = sessionToken(req);
+      const { assignmentId, facilityId } = req.params;
+      if (!token) throw new StaffProblem("session", "Your session ended.");
+      if (!sameSecret(req.body?.csrf, actionToken(`staff-${path}-${assignmentId}`, token))) throw notAvailable();
+      try {
+        const result = await workspaces.changeDelegation({ token, facilityId, assignmentId, action, reason: req.body.reason });
+        return await coverage(req, res, { notice: delegationNotice(result) });
+      } catch (error) {
+        if (!(error instanceof StaffProblem) || !["invalid", "changed"].includes(error.kind)) throw error;
+        return coverage(req, res, {
+          status: error.kind === "invalid" ? 400 : 409, problem: error,
+          typed: { assignmentId, action: path, reason: typeof req.body.reason === "string" ? req.body.reason.slice(0, 500) : "" },
+        });
+      }
+    });
+  }
+
+  // Participant capability management: only a COIII holding a delegation for this facility. The URL names a
+  // candidate facility and participant; the service re-checks the delegation and the participant's current
+  // facility on every request, and search criteria never appear in a URL.
+  const base = (req) => `/staff/capabilities/${req.params.facilityId}`;
+  const lookupPage = (req, res, { results = null, ...extra } = {}) => render(req, res, "staff/capabilities", async (token) => ({
+    pageTitle: "Participant permissions", basePath: base(req), results,
+    ...(results ?? await workspaces.facilityPage(token, req.params.facilityId)),
+  }), extra);
+  const participantPage = (req, res, extra) => render(req, res, "staff/capability-participant", async (token) => ({
+    pageTitle: "Participant permissions", basePath: base(req), ...await workspaces.participantCapabilities(token, req.params.facilityId, req.params.profileId),
+  }), extra);
+
+  router.get("/capabilities", (req, res) => choose(req, res, "capabilities", "Choose a facility", "/staff/capabilities"));
+  router.get("/capabilities/:facilityId", (req, res) => lookupPage(req, res));
+  router.post("/capabilities/:facilityId/lookup", form, async (req, res) => {
+    const token = sessionToken(req);
+    if (!token) throw new StaffProblem("session", "Your session ended.");
+    if (!sameSecret(req.body?.csrf, actionToken(`staff-lookup-${req.params.facilityId}`, token))) throw notAvailable();
+    try {
+      const results = await workspaces.lookupParticipants(token, req.params.facilityId, req.body.q);
+      return await lookupPage(req, res, { results });
+    } catch (error) {
+      if (!(error instanceof StaffProblem) || error.kind !== "invalid") throw error;
+      return lookupPage(req, res, { status: 400, problem: error, typedQuery: typeof req.body.q === "string" ? req.body.q.slice(0, 64) : "" });
+    }
+  });
+  router.get("/capabilities/:facilityId/participants/:profileId", (req, res) => participantPage(req, res));
+
+  const capabilityNotice = (result) => {
+    const state = `${result.label} turned ${result.enabled ? "on" : "off"} for ${result.name}.`;
+    if (!result.enabled) return `${state} Drafts and any permitted existing responses or withdrawal are not affected.`;
+    return result.effective.allowed
+      ? `${state} New ${result.kind} can be started at this facility. Consent, review and provider checks still apply to each one.`
+      : `${state} It is saved, but new ${result.kind} are still not available: ${result.effective.blockerText.join(" ")}`;
+  };
+  for (const kind of ["inquiries", "applications"]) {
+    router.post(`/capabilities/:facilityId/participants/:profileId/${kind}`, form, async (req, res) => {
+      const token = sessionToken(req);
+      const { facilityId, profileId } = req.params;
+      if (!token) throw new StaffProblem("session", "Your session ended.");
+      if (!sameSecret(req.body?.csrf, actionToken(`staff-${kind}-${profileId}`, token))) throw notAvailable();
+      try {
+        const result = await workspaces.setCapability({
+          token, facilityId, profileId, kind, enabled: req.body.set === "on" ? true : req.body.set === "off" ? false : null,
+          reason: req.body.reason, revision: req.body.revision,
+        });
+        return await participantPage(req, res, { notice: capabilityNotice(result) });
+      } catch (error) {
+        if (!(error instanceof StaffProblem) || !["invalid", "changed"].includes(error.kind)) throw error;
+        return participantPage(req, res, {
+          status: error.kind === "invalid" ? 400 : 409, problem: error,
+          typed: { kind, set: req.body.set === "on" ? "on" : "off", reason: typeof req.body.reason === "string" ? req.body.reason.slice(0, 500) : "" },
+        });
+      }
+    });
+  }
+
   router.use((error, req, res, next) => {
     if (!(error instanceof StaffProblem)) return next(error);
     if (error.kind === "session") {

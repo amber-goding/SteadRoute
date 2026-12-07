@@ -1,0 +1,41 @@
+<%- include("../partials/top") %>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1>Participant permissions</h1>
+  <p class="lede"><strong><%= facility.name %></strong> · Signed in as <%= name %></p>
+  <% if (locals.problem) { %>
+  <div class="error-summary" role="alert" tabindex="-1" autofocus aria-labelledby="lookup-error-title">
+    <h2 class="error-summary__title" id="lookup-error-title">There is a problem with this search</h2>
+    <ul class="error-summary__list"><li><a href="#q"><%= problem.fields.query %></a></li></ul>
+  </div>
+  <% } %>
+  <p>Find a participant currently at this facility to turn new inquiries or new applications on or off. Only participants at this facility can be found.</p>
+  <form class="staff-form" method="post" action="<%= basePath %>/lookup">
+    <input type="hidden" name="csrf" value="<%= formToken("lookup", facility.id) %>">
+    <div class="field<%= locals.problem ? " field--error" : "" %>">
+      <label class="field__label" for="q">Name or DOC number</label>
+      <p class="field__hint" id="q-hint">At least 2 characters. A DOC number must match exactly. The search is not saved or shown in the address bar.</p>
+      <% if (locals.problem) { %><p class="field__error" id="q-error"><%= problem.fields.query %></p><% } %>
+      <input class="input" id="q" name="q" maxlength="64" autocomplete="off" value="<%= locals.typedQuery ?? (locals.query || "") %>"
+        aria-describedby="q-hint<%= locals.problem ? " q-error" : "" %>"<%- locals.problem ? ' aria-invalid="true"' : "" %>>
+    </div>
+    <div class="form-actions"><button class="button button--primary" type="submit">Search participants</button></div>
+  </form>
+  <% if (locals.results) { %>
+  <h2>Search results</h2>
+  <% if (!results.length) { %><p role="status">No participant at this facility matches that search.</p><% } else { %>
+  <ul class="staff-list">
+    <% for (const person of results) { %>
+    <li class="staff-row">
+      <h3 class="staff-row__name"><%= person.name %></h3>
+      <p class="staff-row__meta">DOC number <%= person.docNumber %> · Primary COIII: <%= person.primaryCoiii || "None assigned" %> · Account <%= person.status.toLowerCase() %></p>
+      <p><a class="action-link" href="<%= basePath %>/participants/<%= person.id %>">Manage permissions<span class="visually-hidden"> for <%= person.name %></span></a></p>
+    </li>
+    <% } %>
+  </ul>
+  <% if (more) { %><p class="reference">More than <%= results.length %> participants match. Enter more of the name or the full DOC number.</p><% } %>
+  <% } %>
+  <% } %>
+  <p class="reference">Lookup shows name, DOC number, primary COIII and account status only. It opens no applications, drafts, messages or attachments.</p>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>
