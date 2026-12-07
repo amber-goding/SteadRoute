@@ -1,0 +1,30 @@
+<%- include("../partials/top") %>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1>Listing responsibilities</h1>
+  <p class="lede"><strong><%= program.name %></strong> · <%= program.organization %> · Signed in as <%= name %></p>
+  <%- include("nav", { current: "listing" }) %>
+  <div class="notice">
+    <p><strong>Not built yet.</strong> Listing drafts, form maintenance, optional AI drafting and saving for review arrive in a later step. Nothing on this page can change a listing. Changes will need review before they are published.</p>
+  </div>
+  <h2>Published listing and maintenance</h2>
+  <% if (!listings.length) { %><p>This program has no location record yet.</p><% } %>
+  <ul class="staff-list">
+    <% for (const item of listings) { %>
+    <li class="staff-row">
+      <h3 class="staff-row__name"><%= item.city %>, <%= item.state %></h3>
+      <% if (!item.published) { %>
+        <p>No published listing is visible to participants right now.</p>
+      <% } else { %>
+        <p>Published version <%= item.published.number %> · <%= item.published.providerManaged ? "Provider-managed listing" : "Reviewed research listing" %></p>
+        <% if (item.published.confirmedAt) { %>
+        <p>Last confirmed <%= formatDay(item.published.confirmedAt) %>. A review request is due after <%= formatDay(item.published.requestAt) %>; the listing is temporarily unpublished after <%= formatDay(item.published.unpublishAt) %> without a valid confirmation.</p>
+        <% } else { %><p>No valid confirmation is recorded.</p><% } %>
+      <% } %>
+    </li>
+    <% } %>
+  </ul>
+  <p class="reference">Reinstatement after unpublishing always needs a reviewer. This role has no access to applications or applicants.</p>
+  <p><a class="action-link" href="/provider/programs/<%= program.id %>">Back to program overview</a></p>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

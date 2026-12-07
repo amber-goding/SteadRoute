@@ -1,8 +1,7 @@
-import { verifiedActor } from "../auth/professional-actor.js";
-import { isToken, tokenDigest } from "../auth/secrets.js";
 import { demoDocAccount } from "../auth/professional-enrollment.js";
 import { examplesForFacility } from "./queue-examples.js";
-import { StaffProblem, changed, denied, holds, idPattern, reasonText } from "./common.js";
+import { StaffProblem, changed, denied, holds, idPattern, reasonText, stateOf } from "./common.js";
+import { createRunner } from "./transaction.js";
 import { createCapabilityManagement, delegatedFacilities, delegationHistory } from "./capabilities.js";
 
 export { StaffProblem };
@@ -12,13 +11,6 @@ const roleLabel = { COIII: "COIII", SUPERVISOR: "Facility supervisor" };
 const isAdministrator = (actor) => actor.assignments.some((g) => g.permissionGroup === "ADMINISTRATOR");
 const facilitiesFor = (actor, group) => [...new Set(actor.assignments
   .filter((g) => g.permissionGroup === group && g.scopeType === "FACILITY").map((g) => g.facilityId))];
-
-function stateOf(row, now) {
-  if (row.status === "SUSPENDED") return { key: "suspended", label: "Suspended" };
-  if (row.effectiveFrom && row.effectiveFrom > now) return { key: "pending", label: "Not yet effective" };
-  if (row.effectiveUntil && row.effectiveUntil <= now) return { key: "expired", label: "Expired" };
-  return { key: "active", label: "Active" };
-}
 
 const assignmentFields = {
   id: true, permissionGroup: true, status: true, effectiveFrom: true, effectiveUntil: true, grantedAt: true,
@@ -36,31 +28,7 @@ const assignmentFields = {
 // transaction (verifiedActor) and checks the actor's own current assignments; nothing from the browser
 // grants a scope. No applicant, draft, message or attachment content is read here.
 export function createStaffWorkspaces({ db, passwordOnlyAccount = demoDocAccount, clock = () => new Date() }) {
-  // A session that no longer verifies (expired, account or assignment no longer active, sign-in method no
-  // longer allowed) is ended, so it cannot silently resume if authority later returns. Sign in again.
-  async function endSession(token) {
-    if (isToken(token)) await db.professionalSession.deleteMany({ where: { tokenHash: tokenDigest(token) } });
-  }
-
-  async function run(token, work, options) {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        return await db.$transaction(async (tx) => {
-          const now = clock();
-          const actor = await verifiedActor(tx, token, now, passwordOnlyAccount);
-          if (!actor) throw new StaffProblem("session", "Your session ended.");
-          return work(tx, actor, now);
-        }, options);
-      } catch (error) {
-        if (error instanceof StaffProblem && error.kind === "session") await endSession(token);
-        if (error.code === "P2034" && attempt < 2) continue;
-        if (["P2034", "P2002"].includes(error.code)) throw changed("The request changed. Check its current status.");
-        throw error;
-      }
-    }
-  }
-  const read = (token, work) => run(token, work);
-  const atomic = (token, work) => run(token, work, { isolationLevel: "Serializable" });
+  const { read, atomic } = createRunner({ db, passwordOnlyAccount, clock });
 
   // Capability-management delegation applies to COIII rows only. A delegation stays on record while its
   // assignment is suspended but cannot be used then; the supervisor can still revoke it.

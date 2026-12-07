@@ -1,0 +1,32 @@
+<%- include("../partials/top") %>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1>Colleague access</h1>
+  <p class="lede"><strong><%= program.name %></strong> · <%= program.organization %> · Signed in as <%= name %></p>
+  <%- include("nav", { current: "colleagues" }) %>
+  <%- include("../staff/problem") %>
+  <p>A manager role alone gives no intake or applicant access. Each colleague holds only the roles listed below. You can suspend a colleague's access within your own scope immediately. Only a designated reviewer can restore it, and an invitation cannot.</p>
+  <p class="reference">Active verified representatives for this program: <%= representatives %>. If none remain, provider interactions pause; the program stays searchable.</p>
+  <% if (locals.professionalEnrollment) { %>
+  <p><a class="action-link" href="/professional/access/manage">Invite a colleague and approve their role</a></p>
+  <p class="reference">An invitation starts independent verification. Your explicit grant is still needed after a reviewer verifies the person.</p>
+  <% } %>
+  <h2>Colleagues with access to this program</h2>
+  <% if (!colleagues.length) { %><p>No colleague holds a role for this program.</p><% } else { %>
+    <%- include("../staff/assignment-rows", { rows: colleagues, basePath: "/provider/programs/" + program.id + "/colleagues" }) %>
+  <% } %>
+  <h2>Recent access changes</h2>
+  <% if (!changes.length) { %><p>No suspensions or restorations have been recorded yet.</p><% } else { %>
+  <ul class="staff-list">
+    <% for (const change of changes) { %>
+    <li class="staff-row">
+      <strong><%= change.assignment.account.displayName %></strong> · <%= change.action === "SUSPENDED" ? "Suspended" : "Restored" %>
+      by <%= change.actor.displayName %> · <%= formatTime(change.occurredAt) %>
+      <p class="reference">Reason: <%= change.reason %></p>
+    </li>
+    <% } %>
+  </ul>
+  <% } %>
+  <p><a class="action-link" href="/provider/programs/<%= program.id %>">Back to program overview</a></p>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

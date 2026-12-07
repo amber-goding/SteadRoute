@@ -726,12 +726,16 @@ enum AssignmentChangeAction {
 /// restoration clears the current suspension fields. No applicant content.
 /// CHECK: the reason is not blank; a restoration records the explicit
 /// authority confirmation. A trigger rejects UPDATE and DELETE.
+/// Provider assignments (PRD sections 3 and 8): a PROVIDER_MANAGER suspends,
+/// a DESIGNATED_REVIEWER restores; a trigger refuses any other combination and
+/// any change to one's own assignment. Facility rules are unchanged.
 model AccessAssignmentChange {
   id                   String                 @id @default(uuid(7)) @db.Uuid
   assignmentId         String                 @map("assignment_id") @db.Uuid
   action               AssignmentChangeAction
   actorId              String                 @map("actor_id") @db.Uuid
-  /// The role the actor used: SUPERVISOR for a COIII change, ADMINISTRATOR for a supervisor change.
+  /// The role the actor used: SUPERVISOR for a COIII change, ADMINISTRATOR for a supervisor change,
+  /// PROVIDER_MANAGER to suspend and DESIGNATED_REVIEWER to restore provider access.
   actorPermissionGroup PermissionGroup        @map("actor_permission_group")
   reason               String                 @db.VarChar(500)
   authorityConfirmed   Boolean                @default(false) @map("authority_confirmed")

@@ -76,6 +76,13 @@ const attributed = capability("inquiries_enabled, last_changed_by_id, last_chang
 const change = (action, actorGroup, reason, confirmed) =>
   `${createIssuer}; INSERT INTO access_assignment_changes (id, assignment_id, action, actor_id, actor_permission_group, reason, authority_confirmed, occurred_at)
     VALUES ('${id("ac1")}','${issuer}','${action}','${S2}','${actorGroup}','${reason}',${confirmed},now())`;
+// A recorded change to a provider assignment (a listing editor at the program) or to the facility COIII
+// assignment, with a chosen actor account and role.
+const providerAssignment = (group = "LISTING_EDITOR") => `INSERT INTO access_assignments (id, account_id, permission_group, scope_type, program_id, status, granted_at, grant_source, granted_by_id, updated_at)
+  VALUES ('${issuer}','${S1}','${group}','PROGRAM','${G1}','ACTIVE',now(),'ACCOUNT','${S2}',now())`;
+const providerChange = (action, actorGroup, { actor = S2, group = "LISTING_EDITOR", facility = false } = {}) =>
+  `${facility ? createIssuer : providerAssignment(group)}; INSERT INTO access_assignment_changes (id, assignment_id, action, actor_id, actor_permission_group, reason, authority_confirmed, occurred_at)
+    VALUES ('${id("ac2")}','${issuer}','${action}','${actor}','${actorGroup}','Fictional: provider change',${action === "RESTORED"},now())`;
 const validPasswordHash = `scrypt-v1$${"a".repeat(32)}$${"b".repeat(64)}`;
 const credential = (account = P1, category = "PARTICIPANT", hash = validPasswordHash) =>
   `INSERT INTO participant_credentials (account_id, account_category, password_hash) VALUES ('${account}','${category}','${hash}')`;
@@ -380,6 +387,18 @@ const GROUPS = {
     ["an actor role that cannot change assignments", change("SUSPENDED", "COIII", "Fictional: not allowed.", false), "access_assignment_changes_actor_role_check"],
     ["editing a recorded change", `${change("SUSPENDED", "SUPERVISOR", "Fictional: leave pending review.", false)}; UPDATE access_assignment_changes SET reason = 'edited'`, "error without constraint: access_assignment_changes is append-only"],
     ["deleting a recorded change", `${change("SUSPENDED", "SUPERVISOR", "Fictional: leave pending review.", false)}; DELETE FROM access_assignment_changes`, "error without constraint: access_assignment_changes is append-only"],
+    ["a manager's suspension of a listing editor", providerChange("SUSPENDED", "PROVIDER_MANAGER"), null],
+    ["a manager's suspension of intake staff", providerChange("SUSPENDED", "PROVIDER_MANAGER", { group: "INTAKE_STAFF" }), null],
+    ["a manager's suspension of another provider manager", providerChange("SUSPENDED", "PROVIDER_MANAGER", { group: "PROVIDER_MANAGER" }), null],
+    ["a designated reviewer's restoration of provider access", providerChange("RESTORED", "DESIGNATED_REVIEWER"), null],
+    ["a manager's restoration of provider access", providerChange("RESTORED", "PROVIDER_MANAGER"), "error without constraint: access_assignment_changes: provider access is suspended by a provider manager and restored by a designated reviewer"],
+    ["a designated reviewer's suspension of provider access", providerChange("SUSPENDED", "DESIGNATED_REVIEWER"), "error without constraint: access_assignment_changes: provider access is suspended by a provider manager and restored by a designated reviewer"],
+    ["a supervisor's suspension of provider access", providerChange("SUSPENDED", "SUPERVISOR"), "error without constraint: access_assignment_changes: provider access is suspended by a provider manager and restored by a designated reviewer"],
+    ["an administrator's restoration of provider access", providerChange("RESTORED", "ADMINISTRATOR"), "error without constraint: access_assignment_changes: provider access is suspended by a provider manager and restored by a designated reviewer"],
+    ["a manager's change to a facility COIII assignment", providerChange("SUSPENDED", "PROVIDER_MANAGER", { facility: true }), "error without constraint: access_assignment_changes: provider authority does not change this assignment"],
+    ["a designated reviewer's change to a facility COIII assignment", providerChange("RESTORED", "DESIGNATED_REVIEWER", { facility: true }), "error without constraint: access_assignment_changes: provider authority does not change this assignment"],
+    ["a change recorded by the assignment's own holder", providerChange("SUSPENDED", "PROVIDER_MANAGER", { actor: S1 }), "error without constraint: access_assignment_changes: nobody changes their own assignment"],
+    ["a facility change recorded by the assignment's own holder", providerChange("SUSPENDED", "SUPERVISOR", { actor: S1, facility: true }), "error without constraint: access_assignment_changes: nobody changes their own assignment"],
     ["a change for a missing assignment", `INSERT INTO access_assignment_changes (id, assignment_id, action, actor_id, actor_permission_group, reason, occurred_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'SUSPENDED', '${S2}', 'SUPERVISOR', 'Fictional.', now())`, "access_assignment_changes_assignment_id_fkey"],
   ],
   capability_delegations: [

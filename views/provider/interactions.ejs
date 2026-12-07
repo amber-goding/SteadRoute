@@ -1,0 +1,20 @@
+<% /* locations: [{ city, state, participation, available, blockers, representatives }] */ %>
+<% if (!locations.length) { %><p>This program has no location record yet.</p><% } else { %>
+<ul class="staff-list">
+  <% for (const place of locations) { %>
+  <li class="staff-row">
+    <h3 class="staff-row__name"><%= place.city %>, <%= place.state %></h3>
+    <p class="staff-row__meta">
+      Provider interactions:
+      <% if (place.available) { %><span class="status status--active">Available</span><% } else { %><span class="status status--suspended">Not available</span><% } %>
+    </p>
+    <% if (!place.available) { %>
+    <ul>
+      <% for (const reason of place.blockers) { %><li><%= reason %></li><% } %>
+    </ul>
+    <% } %>
+  </li>
+  <% } %>
+</ul>
+<p class="reference">Provider interactions cover new inquiries, applications and offers. Pausing them does not remove this program from search, change its listing or freshness dates, or settle any safety concern, and it does not say anything about housing quality.</p>
+<% } %>

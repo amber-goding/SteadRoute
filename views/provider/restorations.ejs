@@ -1,0 +1,36 @@
+<%- include("../partials/top") %>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1>Restore provider access</h1>
+  <p class="lede">Designated reviewer · Signed in as <%= name %></p>
+  <%- include("../staff/problem") %>
+  <p>Only a designated reviewer restores suspended provider access. Check the person's current authority first. You cannot restore your own access, and an invitation never restores access.</p>
+  <h2>Suspended provider access</h2>
+  <% if (!suspended.length) { %><p>No provider access is suspended.</p><% } else { %>
+    <%- include("../staff/assignment-rows", { rows: suspended, basePath: "/provider/restorations" }) %>
+  <% } %>
+  <h2>Programs without an active verified representative</h2>
+  <% if (!unrepresented.length) { %><p>Every participating program has an active verified representative.</p><% } else { %>
+  <ul class="staff-list">
+    <% for (const program of unrepresented) { %>
+    <li class="staff-row"><strong><%= program.name %></strong> · <%= program.organization %>
+      <p class="reference">Provider interactions are paused. The listing stays searchable and its freshness dates are unchanged. Notifications are not built yet.</p>
+    </li>
+    <% } %>
+  </ul>
+  <% } %>
+  <h2>Recent provider access changes</h2>
+  <% if (!changes.length) { %><p>No suspensions or restorations have been recorded yet.</p><% } else { %>
+  <ul class="staff-list">
+    <% for (const change of changes) { %>
+    <li class="staff-row">
+      <strong><%= change.assignment.account.displayName %></strong> · <%= change.action === "SUSPENDED" ? "Suspended" : "Restored" %>
+      by <%= change.actor.displayName %> · <%= formatTime(change.occurredAt) %>
+      <p class="reference">Reason: <%= change.reason %></p>
+    </li>
+    <% } %>
+  </ul>
+  <% } %>
+  <p><a class="action-link" href="/professional">Return to professional workspace</a></p>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

@@ -1059,6 +1059,25 @@ main {
   margin: 0 0 var(--space-2);
 }
 
+/* ---------- Provider workspaces (provisional) ---------- */
+.provider-nav__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.provider-nav__list a[aria-current="page"] {
+  font-weight: 700;
+  text-decoration-thickness: 3px;
+}
+
+.status--active {
+  color: var(--color-text);
+}
+
 /* ---------- Saved programs ---------- */
 
 .saved-count {

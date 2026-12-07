@@ -1,0 +1,17 @@
+<%- include("../partials/top") %>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1>Choose a program</h1>
+  <p>Only programs where you currently hold a verified provider role are listed.</p>
+  <ul class="staff-list">
+    <% for (const program of programs) { %>
+    <li class="staff-row">
+      <a class="action-link" href="/provider/programs/<%= program.id %>"><%= program.name %></a>
+      <p class="staff-row__meta"><%= program.organization %> · <%= program.roles.join(", ") %></p>
+    </li>
+    <% } %>
+  </ul>
+  <% if (restorations) { %><p><a class="action-link" href="/provider/restorations">Restore provider access</a></p><% } %>
+  <p><a class="action-link" href="/professional">Return to professional workspace</a></p>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

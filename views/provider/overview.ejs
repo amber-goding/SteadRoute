@@ -1,0 +1,24 @@
+<%- include("../partials/top") %>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1>Program workspace</h1>
+  <p class="lede"><strong><%= program.name %></strong> · <%= program.organization %> · Signed in as <%= name %></p>
+  <p>Your roles for this program: <%= roles.join(", ") %></p>
+  <div class="notice">
+    <p><strong>Fictional demonstration.</strong> Listing, form, inquiry and application workflows are not built yet. Each responsibility below is separate: a role shows only what it covers.</p>
+  </div>
+  <%- include("nav", { current: "overview" }) %>
+  <h2>Participation</h2>
+  <%- include("interactions") %>
+  <% if (manager) { %>
+  <p class="reference">Active verified representatives for this program's locations: <%= locations.length ? Math.max(...locations.map((l) => l.representatives)) : 0 %>.</p>
+  <% } %>
+  <h2>Your responsibilities</h2>
+  <ul class="staff-list">
+    <% if (sections.listing) { %><li class="staff-row"><a class="action-link" href="/provider/programs/<%= program.id %>/listing">Listing responsibilities</a><p class="reference">Listing drafts, form maintenance and freshness.</p></li><% } %>
+    <% if (sections.intake) { %><li class="staff-row"><a class="action-link" href="/provider/programs/<%= program.id %>/intake">Intake responsibilities</a><p class="reference">Permitted inquiries and delivered applications.</p></li><% } %>
+    <% if (sections.colleagues) { %><li class="staff-row"><a class="action-link" href="/provider/programs/<%= program.id %>/colleagues">Colleague access</a><p class="reference">Invite scoped colleagues and suspend access.</p></li><% } %>
+  </ul>
+  <p><a class="action-link" href="/professional">Return to professional workspace</a></p>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

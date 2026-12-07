@@ -1,0 +1,303 @@
+import { demoDocAccount } from "../auth/professional-enrollment.js";
+import { StaffProblem, changed, denied, idPattern, reasonText, stateOf } from "../staff/common.js";
+import { createRunner } from "../staff/transaction.js";
+import {
+  PROVIDER_ROLES, PROVIDER_ROLE_LABELS, PARTICIPATION_BLOCKERS, coversProgram, coversScope, programRepresentatives, providerGrants, providerInteractions,
+} from "./representation.js";
+
+export { StaffProblem };
+
+const MANAGER = "PROVIDER_MANAGER";
+const EDITOR = "LISTING_EDITOR";
+const INTAKE = "INTAKE_STAFF";
+const DAY_MS = 24 * 60 * 60 * 1000;
+const organizationName = (organization) => organization.publicName ?? organization.legalName;
+const isReviewer = (actor) => actor.assignments.some((g) => g.permissionGroup === "DESIGNATED_REVIEWER" && g.scopeType === "PLATFORM");
+
+const programFields = { id: true, name: true, organizationId: true, organization: { select: { publicName: true, legalName: true } } };
+const latestChange = { orderBy: [{ occurredAt: "desc" }, { id: "desc" }], take: 1, select: { id: true } };
+const targetFields = {
+  id: true, accountId: true, permissionGroup: true, scopeType: true, organizationId: true, programId: true, status: true,
+  effectiveUntil: true,
+  account: { select: { id: true, displayName: true, status: true, isFictional: true, category: true, emailVerifiedAt: true, activatedAt: true } },
+  organization: { select: { status: true } },
+  program: { select: { organizationId: true, organization: { select: { status: true } } } },
+  changes: latestChange,
+};
+
+// The version a form was built from: the latest recorded change to the assignment, or "none". A change
+// applies only if the assignment still has that latest change, so a stale form (even one whose status
+// happens to look the same again) loses cleanly instead of overwriting a newer decision.
+const versionOf = (assignment) => assignment.changes[0]?.id ?? "none";
+
+// Provider workspaces scoped to explicit organization and program assignments (PRD sections 3 and 8).
+// Every call re-reads the signed-in account inside a transaction and re-derives the actor's current,
+// verified provider authority from the database (representation.js). Nothing from the browser names a
+// scope: the URL names a candidate program or assignment and the service re-checks it. No applicant,
+// draft, message or attachment content is read here, and none exists in this build for providers.
+export function createProviderWorkspaces({ db, passwordOnlyAccount = demoDocAccount, clock = () => new Date() }) {
+  const { read, atomic } = createRunner({ db, passwordOnlyAccount, clock });
+
+  // Programs an actor's grants cover, with the roles held for each.
+  async function programsFor(tx, grants) {
+    const programIds = grants.filter((g) => g.scopeType === "PROGRAM").map((g) => g.programId);
+    const organizationIds = grants.filter((g) => g.scopeType === "ORGANIZATION").map((g) => g.organizationId);
+    if (!programIds.length && !organizationIds.length) return [];
+    const programs = await tx.program.findMany({
+      where: { OR: [{ id: { in: programIds } }, { organizationId: { in: organizationIds } }] },
+      select: programFields, orderBy: [{ name: "asc" }, { id: "asc" }],
+    });
+    return programs.map((program) => ({
+      id: program.id, name: program.name, organization: organizationName(program.organization), organizationId: program.organizationId,
+      roles: PROVIDER_ROLES.filter((role) => grants.some((g) => g.permissionGroup === role && coversProgram(g, program))),
+    })).filter((program) => program.roles.length);
+  }
+
+  // The program the URL names, if the actor currently holds `role` (or any provider role) for it.
+  async function context(tx, actor, now, programId, role = null) {
+    if (!idPattern.test(programId)) throw denied();
+    const grants = await providerGrants(tx, actor.id, now);
+    const program = await tx.program.findUnique({ where: { id: programId }, select: programFields });
+    if (!program) throw denied();
+    const roles = PROVIDER_ROLES.filter((r) => grants.some((g) => g.permissionGroup === r && coversProgram(g, program)));
+    if (!roles.length || (role && !roles.includes(role))) throw denied();
+    return { program, grants, roles };
+  }
+
+  const header = (program, roles, actor) => ({
+    program: { id: program.id, name: program.name, organization: organizationName(program.organization) },
+    roles: roles.map((r) => PROVIDER_ROLE_LABELS[r]), name: actor.displayName,
+    sections: { listing: roles.includes(EDITOR), intake: roles.includes(INTAKE), colleagues: roles.includes(MANAGER) },
+  });
+
+  async function locations(tx, program, now) {
+    const rows = await tx.programLocation.findMany({
+      where: { programId: program.id }, orderBy: { id: "asc" },
+      select: { id: true, participationStatus: true, location: { select: { city: true, state: true } } },
+    });
+    const result = [];
+    for (const row of rows) {
+      const interactions = await providerInteractions(tx, row.id, now);
+      result.push({ id: row.id, city: row.location.city, state: row.location.state, participation: row.participationStatus,
+        available: interactions.available, blockers: interactions.blockers.map((key) => PARTICIPATION_BLOCKERS[key]), representatives: interactions.representatives });
+    }
+    return result;
+  }
+
+  const recentChanges = (tx, where) => tx.accessAssignmentChange.findMany({
+    where: { assignment: where }, orderBy: [{ occurredAt: "desc" }, { id: "desc" }], take: 10,
+    select: {
+      action: true, reason: true, occurredAt: true, actor: { select: { displayName: true } },
+      assignment: { select: { permissionGroup: true, account: { select: { displayName: true } } } },
+    },
+  });
+
+  return {
+    // Only the programs where the account currently holds a verified provider assignment, and the reviewer
+    // restoration page for a designated reviewer.
+    async destinations(token) {
+      return read(token, async (tx, actor, now) => {
+        const programs = await programsFor(tx, await providerGrants(tx, actor.id, now));
+        return {
+          programs: programs.map((p) => ({ id: p.id, name: p.name, organization: p.organization, roles: p.roles.map((r) => PROVIDER_ROLE_LABELS[r]) })),
+          restorations: isReviewer(actor),
+        };
+      });
+    },
+
+    async overview(token, programId) {
+      return read(token, async (tx, actor, now) => {
+        const { program, roles } = await context(tx, actor, now, programId);
+        const where = await locations(tx, program, now);
+        return { ...header(program, roles, actor), locations: where, manager: roles.includes(MANAGER) };
+      });
+    },
+
+    // Listing responsibilities: a read-only summary for listing editors. Editing, forms and publication are
+    // not built; the current published version and its freshness dates come from the listing record.
+    async listing(token, programId) {
+      return read(token, async (tx, actor, now) => {
+        const { program, roles } = await context(tx, actor, now, programId, EDITOR);
+        const rows = await tx.programLocation.findMany({
+          where: { programId: program.id }, orderBy: { id: "asc" },
+          select: {
+            id: true, location: { select: { city: true, state: true } },
+            listingVersions: { where: { status: "PUBLISHED" }, take: 1, select: { versionNumber: true, listingType: true, publishedAt: true, lastValidConfirmationAt: true } },
+          },
+        });
+        return {
+          ...header(program, roles, actor),
+          listings: rows.map((row) => {
+            const version = row.listingVersions[0] ?? null;
+            const confirmed = version?.lastValidConfirmationAt ?? null;
+            return {
+              id: row.id, city: row.location.city, state: row.location.state,
+              published: version && { number: version.versionNumber, providerManaged: version.listingType === "PROVIDER_MANAGED", confirmedAt: confirmed,
+                requestAt: confirmed && new Date(+confirmed + 30 * DAY_MS), unpublishAt: confirmed && new Date(+confirmed + 60 * DAY_MS) },
+            };
+          }),
+        };
+      });
+    },
+
+    // Intake responsibilities. Inquiries and delivered applications are not built, so this is an honest empty
+    // state that still reports whether provider interactions are available for each location.
+    async intake(token, programId) {
+      return read(token, async (tx, actor, now) => {
+        const { program, roles } = await context(tx, actor, now, programId, INTAKE);
+        return { ...header(program, roles, actor), locations: await locations(tx, program, now), items: [] };
+      });
+    },
+
+    // Colleague management for a manager: the provider assignments that cover this program.
+    async colleagues(token, programId) {
+      return read(token, async (tx, actor, now) => {
+        const { program, grants, roles } = await context(tx, actor, now, programId, MANAGER);
+        const scope = { OR: [{ scopeType: "PROGRAM", programId: program.id }, { scopeType: "ORGANIZATION", organizationId: program.organizationId }] };
+        const rows = await tx.accessAssignment.findMany({
+          where: { permissionGroup: { in: PROVIDER_ROLES }, status: { in: ["ACTIVE", "SUSPENDED"] }, account: { category: "PROFESSIONAL" }, ...scope },
+          select: {
+            ...targetFields, effectiveFrom: true, grantedAt: true, suspendedAt: true, suspensionReason: true,
+            suspendedBy: { select: { displayName: true } },
+          },
+          orderBy: [{ account: { displayName: "asc" } }, { id: "asc" }],
+        });
+        const colleagues = rows.map((raw) => {
+          const state = stateOf(raw, now);
+          const self = raw.accountId === actor.id;
+          const managerGrant = grants.some((g) => g.permissionGroup === MANAGER && coversScope(g, raw, raw.program?.organizationId));
+          return {
+            id: raw.id, name: raw.account.displayName, role: PROVIDER_ROLE_LABELS[raw.permissionGroup], self, state,
+            scopeLabel: raw.scopeType === "ORGANIZATION" ? "Whole organization" : "This program",
+            note: raw.status === "SUSPENDED" ? "Only a designated reviewer can restore this access." : null,
+            grantedAt: raw.grantedAt, effectiveUntil: raw.effectiveUntil, suspendedAt: raw.suspendedAt,
+            suspendedBy: raw.suspendedBy?.displayName ?? null, suspensionReason: raw.suspensionReason,
+            accountNote: raw.account.status === "ACTIVE" ? null : "Account " + raw.account.status.toLowerCase(),
+            canSuspend: managerGrant && !self && raw.status === "ACTIVE" && raw.account.isFictional,
+            version: versionOf(raw),
+          };
+        });
+        const representatives = (await programRepresentatives(tx, program, now)).length;
+        return {
+          ...header(program, roles, actor), colleagues, representatives,
+          changes: await recentChanges(tx, { permissionGroup: { in: PROVIDER_ROLES }, ...scope }),
+        };
+      });
+    },
+
+    // A manager suspends a colleague within scope, immediately and with a reason. The target assignment, the
+    // URL's program, the actor's own current authority over that scope and every account status are re-read
+    // inside this transaction, so a stale page, a spoofed field or a concurrent change cannot widen it.
+    async suspend({ token, programId, assignmentId, reason, version }) {
+      if (!idPattern.test(assignmentId)) throw denied();
+      return atomic(token, async (tx, actor, now) => {
+        const { program, grants } = await context(tx, actor, now, programId, MANAGER);
+        const target = await tx.accessAssignment.findUnique({ where: { id: assignmentId }, select: targetFields });
+        const inScope = target && PROVIDER_ROLES.includes(target.permissionGroup) && target.account.isFictional && target.account.category === "PROFESSIONAL" &&
+          coversProgram(target, program) &&
+          grants.some((g) => g.permissionGroup === MANAGER && coversScope(g, target, target.program?.organizationId));
+        // Nobody acts on their own assignment, whatever other authority they hold.
+        if (!inScope || target.accountId === actor.id) throw denied();
+
+        const text = reasonText(reason);
+        if (!text) throw new StaffProblem("invalid", "Check the highlighted fields.", { reason: "Enter a reason of up to 500 characters on one line." });
+        if (target.status !== "ACTIVE") throw changed("This assignment is no longer active.");
+        if (version !== versionOf(target)) throw changed("This assignment changed after the page was loaded.");
+        const { count } = await tx.accessAssignment.updateMany({
+          where: { id: target.id, status: "ACTIVE" },
+          data: { status: "SUSPENDED", suspendedAt: now, suspendedById: actor.id, suspensionReason: text },
+        });
+        if (count !== 1) throw changed();
+        await tx.accessAssignmentChange.create({ data: {
+          assignmentId: target.id, action: "SUSPENDED", actorId: actor.id, actorPermissionGroup: MANAGER, reason: text, authorityConfirmed: false, occurredAt: now,
+        } });
+        return { restored: false, name: target.account.displayName, role: PROVIDER_ROLE_LABELS[target.permissionGroup] };
+      });
+    },
+
+    // Designated reviewers see every suspended provider assignment, the programs currently without an active
+    // verified representative, and recent history. Nothing here carries applicant content.
+    async restorations(token) {
+      return read(token, async (tx, actor, now) => {
+        if (!isReviewer(actor)) throw denied();
+        const rows = await tx.accessAssignment.findMany({
+          where: { permissionGroup: { in: PROVIDER_ROLES }, status: "SUSPENDED", account: { category: "PROFESSIONAL" } },
+          select: {
+            ...targetFields, grantedAt: true, suspendedAt: true, suspensionReason: true, suspendedBy: { select: { displayName: true } },
+            organization: { select: { status: true, publicName: true, legalName: true } },
+            program: { select: { name: true, organizationId: true, organization: { select: { status: true, publicName: true, legalName: true } } } },
+          },
+          orderBy: [{ suspendedAt: "asc" }, { id: "asc" }],
+        });
+        const suspended = rows.map((raw) => {
+          const self = raw.accountId === actor.id;
+          const organization = raw.organization ?? raw.program.organization;
+          const blockers = [];
+          if (raw.account.status !== "ACTIVE" || !raw.account.emailVerifiedAt || !raw.account.activatedAt) blockers.push("The account is not active.");
+          if (organization.status !== "ACTIVE") blockers.push("The organization is not active.");
+          if (raw.effectiveUntil && raw.effectiveUntil <= now) blockers.push("The assignment's effective period has ended; a new grant is needed.");
+          if (self) blockers.push("You can't restore your own access.");
+          return {
+            id: raw.id, name: raw.account.displayName, role: PROVIDER_ROLE_LABELS[raw.permissionGroup], self,
+            state: stateOf(raw, now), grantedAt: raw.grantedAt, effectiveUntil: raw.effectiveUntil,
+            scopeLabel: raw.program ? raw.program.name : organizationName(organization) + " (whole organization)",
+            note: blockers.length ? "Can't be restored yet: " + blockers.join(" ") : null,
+            suspendedAt: raw.suspendedAt, suspendedBy: raw.suspendedBy?.displayName ?? null, suspensionReason: raw.suspensionReason,
+            canRestore: blockers.length === 0 && raw.account.isFictional, version: versionOf(raw),
+          };
+        });
+        const participating = await tx.program.findMany({
+          where: { programLocations: { some: { participationStatus: "PARTICIPATING" } } }, select: programFields, orderBy: [{ name: "asc" }, { id: "asc" }],
+        });
+        const unrepresented = [];
+        for (const program of participating) {
+          if (!(await programRepresentatives(tx, program, now)).length) unrepresented.push({ id: program.id, name: program.name, organization: organizationName(program.organization) });
+        }
+        return {
+          name: actor.displayName, suspended, unrepresented,
+          changes: await recentChanges(tx, { permissionGroup: { in: PROVIDER_ROLES } }),
+        };
+      });
+    },
+
+    // Only a designated reviewer restores provider access, never the manager who suspended it, never the
+    // suspended person, and never by invitation. Identity, scope, current authority and account status are
+    // re-read here; a restoration cannot revive an expired grant.
+    async restore({ token, assignmentId, reason, authorityConfirmed, version }) {
+      if (!idPattern.test(assignmentId)) throw denied();
+      return atomic(token, async (tx, actor, now) => {
+        if (!isReviewer(actor)) throw denied();
+        const target = await tx.accessAssignment.findUnique({
+          where: { id: assignmentId },
+          select: targetFields,
+        });
+        if (!target || !PROVIDER_ROLES.includes(target.permissionGroup) || !target.account.isFictional || target.account.category !== "PROFESSIONAL" ||
+          target.accountId === actor.id) throw denied();
+
+        const text = reasonText(reason);
+        const fields = {};
+        if (!text) fields.reason = "Enter a reason of up to 500 characters on one line.";
+        if (authorityConfirmed !== true) fields.authority = "Confirm that you checked this person's current authority.";
+        if (Object.keys(fields).length) throw new StaffProblem("invalid", "Check the highlighted fields.", fields);
+
+        if (target.status !== "SUSPENDED") throw changed("This assignment is not suspended.");
+        if (version !== versionOf(target)) throw changed("This suspension changed after the page was loaded.");
+        const organization = target.organization ?? target.program.organization;
+        if (target.account.status !== "ACTIVE" || !target.account.emailVerifiedAt || !target.account.activatedAt || organization.status !== "ACTIVE") {
+          throw changed("Access can't be restored while the account or organization is not active.");
+        }
+        if (target.effectiveUntil && target.effectiveUntil <= now) throw changed("This assignment's effective period has ended. It needs a new grant.");
+        const { count } = await tx.accessAssignment.updateMany({
+          where: { id: target.id, status: "SUSPENDED" },
+          data: { status: "ACTIVE", suspendedAt: null, suspendedById: null, suspensionReason: null },
+        });
+        if (count !== 1) throw changed();
+        await tx.accessAssignmentChange.create({ data: {
+          assignmentId: target.id, action: "RESTORED", actorId: actor.id, actorPermissionGroup: "DESIGNATED_REVIEWER",
+          reason: text, authorityConfirmed: true, occurredAt: now,
+        } });
+        return { restored: true, name: target.account.displayName, role: PROVIDER_ROLE_LABELS[target.permissionGroup] };
+      });
+    },
+  };
+}

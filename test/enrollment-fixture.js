@@ -16,7 +16,7 @@ export async function setup(t) {
   const operatorPassword = phrase();
   const demo = await createEnrollmentDemo({ adminPassword, operatorPassword, clock: () => new Date(time), deliver: (m) => messages.push(m) });
   t.after(demo.close);
-  const { professionalAuth: auth, professionalEnrollment: access, staffWorkspaces: staff, db } = demo;
+  const { professionalAuth: auth, professionalEnrollment: access, staffWorkspaces: staff, providerWorkspaces: provider, db } = demo;
   const start = (email, password) => auth.start({ email, password, ip: "fictional" });
   async function login(email, password, key) {
     time += 30000;
@@ -46,7 +46,7 @@ export async function setup(t) {
     await approve(session, pending.id);
     return { ...pending, ...await login(email, pending.password) };
   }
-  return { auth, access, staff, db, admin, adminPassword, operatorPassword, messages, start, login, invite, approve, onboard, submit, evidence, now: () => new Date(time), advance: (n) => { time += n; } };
+  return { auth, access, staff, provider, db, admin, adminPassword, operatorPassword, messages, start, login, invite, approve, onboard, submit, evidence, now: () => new Date(time), advance: (n) => { time += n; } };
 }
 
 const COOKIE = "demo-enroll-steadroute-professional";
@@ -54,7 +54,7 @@ const COOKIE = "demo-enroll-steadroute-professional";
 // that send a path or form exactly as a browser would.
 export async function web(t) {
   const f = await setup(t);
-  const services = { professionalAuth: f.auth, professionalEnrollment: f.access, staffWorkspaces: f.staff };
+  const services = { professionalAuth: f.auth, professionalEnrollment: f.access, staffWorkspaces: f.staff, providerWorkspaces: f.provider };
   const inside = await startTestServer({ ...services, approvedDemoWorkstation: true });
   t.after(inside.close);
   const outside = await startTestServer(services);
@@ -65,5 +65,6 @@ export async function web(t) {
     get: (origin, path, token, headers = {}) => fetch(origin + path, { redirect: "manual", headers: { ...cookie(token), ...headers } }),
     post: (origin, path, token, body) => fetch(origin + path, { method: "POST", redirect: "manual", body: new URLSearchParams(body), headers: cookie(token) }),
     token: (action, id, session) => actionToken(`staff-${action}-${id}`, session),
+    ptoken: (action, id, session) => actionToken(`provider-${action}-${id}`, session),
   };
 }

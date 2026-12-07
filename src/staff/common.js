@@ -23,3 +23,11 @@ export function reasonText(value) {
   const text = typeof value === "string" ? value.trim() : "";
   return text.length >= 1 && text.length <= 500 && !/[\x00-\x1f\x7f]/.test(text) ? text : "";
 }
+
+// The displayed state of an assignment row at `now`. SUSPENDED wins over its dates.
+export function stateOf(row, now) {
+  if (row.status === "SUSPENDED") return { key: "suspended", label: "Suspended" };
+  if (row.effectiveFrom && row.effectiveFrom > now) return { key: "pending", label: "Not yet effective" };
+  if (row.effectiveUntil && row.effectiveUntil <= now) return { key: "expired", label: "Expired" };
+  return { key: "active", label: "Active" };
+}

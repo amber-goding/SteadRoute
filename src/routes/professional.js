@@ -30,7 +30,7 @@ export function professionalSessionView(session, token) {
   };
 }
 
-export function professionalRouter(auth, config, { workspaces = null } = {}) {
+export function professionalRouter(auth, config, { workspaces = null, providerWorkspaces = null } = {}) {
   const router = Router();
   const cookies = professionalCookies(config, auth.workstationOnly, auth.mixedWorkstation);
   const sessionToken = (req) => readCookie(req, cookies.session);
@@ -136,8 +136,19 @@ export function professionalRouter(auth, config, { workspaces = null } = {}) {
     // Offer only the workspaces the current assignments authorize. A COIII with a single facility and
     // nothing else goes straight to that facility's queue.
     const destinations = workspaces ? await workspaces.destinations(token).catch(() => null) : null;
-    if (destinations && destinations.queues.length === 1 && !destinations.coverage.length && !destinations.capabilities.length && !destinations.supervisorAccess && !destinations.enrollment) {
+    // Provider programs come from verified provider assignments only; a manager role alone adds no intake.
+    const provider = providerWorkspaces ? await providerWorkspaces.destinations(token).catch(() => null) : null;
+    if (destinations) {
+      destinations.programs = provider?.programs ?? [];
+      destinations.restorations = provider?.restorations ?? false;
+    }
+    const noStaffWork = destinations && !destinations.queues.length && !destinations.coverage.length && !destinations.capabilities.length && !destinations.supervisorAccess;
+    if (destinations && destinations.queues.length === 1 && !destinations.coverage.length && !destinations.capabilities.length && !destinations.supervisorAccess && !destinations.enrollment && !destinations.programs.length && !destinations.restorations) {
       return res.redirect(303, `/staff/queue/${destinations.queues[0].id}`);
+    }
+    // Listing editors and intake staff with exactly one program have nothing else to choose.
+    if (noStaffWork && !destinations.enrollment && !destinations.restorations && destinations.programs.length === 1) {
+      return res.redirect(303, `/provider/programs/${destinations.programs[0].id}`);
     }
     res.render("professional/workspace", {
       pageTitle: "Professional workspace", ...professionalSessionView(session, token), isDemo: auth.isDemo, destinations,

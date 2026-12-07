@@ -4,19 +4,21 @@
   <li class="staff-row" id="assignment-<%= item.id %>">
     <h3 class="staff-row__name"><%= item.name %><% if (item.self) { %> <span class="badge">You</span><% } %></h3>
     <p class="staff-row__meta">
-      <%= item.role %><% if (locals.showFacility && item.facilityName) { %> · <%= item.facilityName %><% } %>
+      <%= item.role %><% if (locals.showFacility && item.facilityName) { %> · <%= item.facilityName %><% } %><% if (item.scopeLabel) { %> · <%= item.scopeLabel %><% } %>
       · <span class="status status--<%= item.state.key %>"><%= item.state.label %></span><% if (item.accountNote) { %> · <span class="status status--suspended"><%= item.accountNote %></span><% } %>
     </p>
     <p class="reference">Access granted <%= formatTime(item.grantedAt) %><% if (item.effectiveUntil) { %> · Effective until <%= formatTime(item.effectiveUntil) %><% } %></p>
     <% if (item.state.key === "suspended") { %>
       <p>Suspended <%= formatTime(item.suspendedAt) %> by <%= item.suspendedBy || "an authorized supervisor or administrator" %>. Reason: <%= item.suspensionReason %></p>
     <% } %>
+    <% if (item.note) { %><p class="reference"><%= item.note %></p><% } %>
     <% if (item.canSuspend || item.canRestore) { %>
       <% const act = item.canSuspend ? "suspend" : "restore"; const mine = typedHere(item) && typed.action === act; const fields = mine && locals.problem ? problem.fields : {}; %>
       <details class="disclosure"<%= mine ? " open" : "" %>>
         <summary><%= act === "suspend" ? "Suspend access" : "Restore access" %><span class="visually-hidden"> for <%= item.name %></span></summary>
         <form class="staff-form" method="post" action="<%= basePath %>/<%= item.id %>/<%= act %>">
           <input type="hidden" name="csrf" value="<%= formToken(act, item.id) %>">
+          <% if (item.version) { %><input type="hidden" name="version" value="<%= item.version %>"><% } %>
           <div class="field<%= fields.reason ? " field--error" : "" %>">
             <label class="field__label" for="reason-<%= item.id %>">Reason (required)</label>
             <p class="field__hint" id="reason-hint-<%= item.id %>">Recorded with your name and the time. One line, up to 500 characters. Do not enter applicant information.</p>
@@ -30,7 +32,7 @@
             <label class="checkbox-label" for="authority-<%= item.id %>">I checked this person's current authority for this role and confirm access should be restored.</label>
             <% if (fields.authority) { %><p class="field__error" id="authority-error-<%= item.id %>"><%= fields.authority %></p><% } %>
           </div>
-          <p class="field__hint">Restoring access does not reclaim work handed off during the suspension.</p>
+          <% if (!item.version) { %><p class="field__hint">Restoring access does not reclaim work handed off during the suspension.</p><% } %>
           <% } %>
           <div class="form-actions"><button class="button button--primary" type="submit"><%= act === "suspend" ? "Suspend access" : "Restore access" %></button></div>
         </form>
