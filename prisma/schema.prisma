@@ -469,6 +469,7 @@ model Account {
   capabilityDelegationsHeld    CapabilityDelegation[]  @relation("DelegationDelegate")
   capabilityDelegationsGranted CapabilityDelegation[]  @relation("DelegationGrantor")
   capabilityDelegationsRevoked CapabilityDelegation[]  @relation("DelegationRevoker")
+  savedPrograms          ParticipantSavedProgram[]
   listingVersionsCreated ListingVersion[]              @relation("ListingCreatedBy")
   listingVersionsReview  ListingVersion[]              @relation("ListingReviewedBy")
   listingVersionsPublish ListingVersion[]              @relation("ListingPublishedBy")
@@ -877,6 +878,31 @@ model CapabilityDelegation {
 /// research listing exists. Independently established contacts and
 /// verification cases arrive in milestone 4.
 /// CHECK: ein matches NN-NNNNNNN when present.
+/// PRD section 23: a participant's saved program (shortlist entry). A reference
+/// only: participant, program-location and the time it was saved. It carries no
+/// search criteria, household, employment, accessibility or other preference,
+/// and saving grants no inquiry, application or consent. The participant is the
+/// internal stable account ID, so the shortlist follows a facility transfer.
+/// A listing that is later unpublished or expires keeps its row; the application
+/// decides what is shown (a minimal unavailable entry) and blocks new interaction.
+/// Unique pair: one row per participant and program-location, so repeated or
+///        concurrent saves create one.
+/// Trigger: the account must be a participant account.
+model ParticipantSavedProgram {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  accountId         String   @map("account_id") @db.Uuid
+  programLocationId String   @map("program_location_id") @db.Uuid
+  savedAt           DateTime @map("saved_at") @db.Timestamptz(3)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  account         Account         @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  programLocation ProgramLocation @relation(fields: [programLocationId], references: [id], onDelete: Restrict)
+
+  @@unique([accountId, programLocationId])
+  @@index([programLocationId])
+  @@map("participant_saved_programs")
+}
+
 model Organization {
   id               String             @id @default(uuid(7)) @db.Uuid
   legalName        String             @map("legal_name") @db.VarChar(200)
@@ -971,6 +997,7 @@ model ProgramLocation {
   program         Program          @relation(fields: [programId], references: [id], onDelete: Restrict)
   location        Location         @relation(fields: [locationId], references: [id], onDelete: Restrict)
   listingVersions ListingVersion[]
+  savedBy         ParticipantSavedProgram[]
 
   @@unique([programId, locationId])
   @@index([locationId])

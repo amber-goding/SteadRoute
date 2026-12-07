@@ -52,8 +52,12 @@ describe("participant access", () => {
     const response = await attempt(index, DEMO_DOC_NUMBER, passwords[index]);
     assert.equal(response.status, 303);
     assert.equal(response.headers.get("location"), "/participant");
-    const header = response.headers.getSetCookie().find((cookie) => /^steadroute-participant=/.test(cookie));
-    assert.match(header, /Path=\/participant/);
+    const headers = response.headers.getSetCookie();
+    const header = headers.find((cookie) => /^steadroute-participant=[\w-]{43};/.test(cookie));
+    // The session is readable by search and program pages, not only /participant.
+    assert.match(header, /Path=\/;/);
+    // A copy scoped to /participant by an earlier development build is cleared, never sent alongside.
+    assert.ok(headers.some((cookie) => /^steadroute-participant=;.*Path=\/participant;.*Expires=Thu, 01 Jan 1970/.test(cookie)));
     assert.match(header, /HttpOnly/i);
     assert.match(header, /SameSite=Strict/i);
     assert.doesNotMatch(header, /(?:Max-Age|Expires)=/i);

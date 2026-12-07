@@ -10,7 +10,7 @@ import { demoProfessionalFixture, DEMO_PROFESSIONAL_EMAIL } from "./professional
 
 const passphrase = () => `fictional river ${randomBytes(14).toString("hex")}`;
 const readCsrf = (html) => html.match(/name="csrf" value="([a-f0-9]{64})"/)?.[1];
-const readCookie = (response, name) => response.headers.getSetCookie().find((value) => value.startsWith(`${name}=`))?.split(";")[0];
+const readCookie = (response, name) => response.headers.getSetCookie().find((value) => value.startsWith(`${name}=`) && !value.startsWith(`${name}=;`))?.split(";")[0];
 const publicPath = (action, facility = 0) => `/participant/${action}/${DEMO_FACILITIES[facility].id}`;
 
 async function demo(passwords) {

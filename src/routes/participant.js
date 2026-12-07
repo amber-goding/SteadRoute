@@ -2,18 +2,22 @@ import express, { Router } from "express";
 import { newToken, sameSecret } from "../auth/secrets.js";
 import { actionToken, readCookie } from "../auth/browser-tokens.js";
 import { WARNING_MS } from "../auth/participant-auth.js";
+import { participantCookies } from "../auth/participant-cookies.js";
+import { readSavedAction } from "../participant/saved-programs.js";
 
 const readForm = express.urlencoded({ extended: false, limit: "2kb", parameterLimit: 4 });
 const readAccessForm = express.urlencoded({ extended: false, limit: "4kb", parameterLimit: 5 });
 const signInUrl = (id) => `/participant/sign-in/${id}`;
 
-export function participantRouter(auth, config, enrollment) {
+export function participantRouter(auth, config, enrollment, saved) {
   const router = Router();
-  const prefix = config.isProduction ? "__Host-" : "";
-  const sessionCookie = `${prefix}steadroute-participant`;
-  const loginCookie = `${prefix}steadroute-participant-login`;
-  const cookieOptions = { httpOnly: true, secure: config.isProduction, sameSite: "strict", path: config.isProduction ? "/" : "/participant" };
-  const sessionToken = (req) => readCookie(req, sessionCookie);
+  const { session: sessionCookie, login: loginCookie, options: cookieOptions, sessionToken } = participantCookies(config);
+
+  // Earlier development builds scoped the session cookie to /participant. Clear that copy
+  // when the session changes so two cookies of one name are never sent together.
+  const clearLegacyCookie = (res) => {
+    if (!config.isProduction) res.clearCookie(sessionCookie, { ...cookieOptions, path: "/participant" });
+  };
 
   router.use((req, res, next) => {
     res.set("Cache-Control", "no-store");
@@ -68,6 +72,7 @@ export function participantRouter(auth, config, enrollment) {
     }
     await auth.signOut(sessionToken(req));
     res.clearCookie(loginCookie, cookieOptions);
+    clearLegacyCookie(res);
     res.cookie(sessionCookie, result.token, cookieOptions);
     res.redirect(303, "/participant");
   });
@@ -110,7 +115,9 @@ export function participantRouter(auth, config, enrollment) {
     }
   }
 
-  router.get("/", async (req, res) => {
+  // The workspace, with the saved programs read for this request. After a
+  // removal the shortlist shown is read back from the store with the outcome.
+  async function renderWorkspace(req, res, { status = 200, outcome = null } = {}) {
     const token = sessionToken(req);
     const session = await auth.readSession(token);
     if (!session) {
@@ -123,11 +130,29 @@ export function participantRouter(auth, config, enrollment) {
     const warningMessage = session.absoluteFirst
       ? "Your session is about to end. Sign in again after it ends."
       : "Your session is about to end. Choose Continue session to stay signed in.";
-    res.render("participant/workspace", {
+    const viewer = outcome?.viewer ?? await saved.viewer(req);
+    res.status(status).render("participant/workspace", {
       pageTitle: "Participant workspace", ...session, warningMs: WARNING_MS, warningMessage, isDemo: auth.isDemo,
       continueToken: actionToken("continue", token), signOutToken: actionToken("sign-out", token),
+      saved: viewer?.signedIn ? viewer : null,
+      shortlist: viewer?.signedIn ? await saved.shortlist(viewer) : [],
       scripts: ["/assets/js/participant-session.js"],
     });
+  }
+
+  router.get("/", (req, res) => renderWorkspace(req, res));
+
+  // Removing a saved program from the workspace. Saving happens from results
+  // and program pages.
+  router.post("/saved", readForm, async (req, res) => {
+    const request = readSavedAction(req.body);
+    const target = request?.action === "remove" ? request : { action: "remove", programLocationId: "" };
+    const outcome = await saved.act(req, { ...target, csrf: req.body?.csrf });
+    if (!outcome.viewer?.signedIn) {
+      if (sessionToken(req)) res.clearCookie(sessionCookie, cookieOptions);
+      return renderEntry(res, { status: 401, message: outcome.viewer?.notice?.message ?? "Sign in to use the participant workspace." });
+    }
+    return renderWorkspace(req, res, { status: outcome.status, outcome });
   });
 
   const sessionAction = (action) => async (req, res) => {
@@ -142,6 +167,7 @@ export function participantRouter(auth, config, enrollment) {
     }
     await auth.signOut(token);
     res.clearCookie(sessionCookie, cookieOptions);
+    clearLegacyCookie(res);
     return res.redirect(303, "/participant/signed-out");
   };
   router.post("/continue", readForm, sessionAction("continue"));

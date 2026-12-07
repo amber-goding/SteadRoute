@@ -1,8 +1,52 @@
 <%- include("../partials/top") %>
-<section class="measure" data-participant-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>">
+<section class="measure">
   <h1>My workspace</h1>
   <p>Signed in through <strong><%= facility.name %></strong>.</p>
   <% if (isDemo) { %><p>Fictional demo account.</p><% } %>
+</section>
+<% if (saved) { %>
+<section class="measure saved-programs" aria-labelledby="saved-programs">
+  <h2 id="saved-programs" tabindex="-1">Saved programs</h2>
+<% if (saved.notice) { %>
+  <p class="saved-notice saved-notice--<%= saved.notice.kind %>" id="saved-status" role="<%= saved.notice.kind === "error" ? "alert" : "status" %>" tabindex="-1"><%= saved.notice.message %></p>
+<% } %>
+<% if (isDemo) { %>
+  <p class="results__note">Fictional demo shortlist. In this demonstration it is kept in memory, so it resets when the server restarts. Saving a program keeps only a reference to it. It does not contact the provider or start an inquiry or application.</p>
+<% } else { %>
+  <p class="results__note">Saving a program keeps only a reference to it. It does not contact the provider or start an inquiry or application. Your search filters are not saved.</p>
+<% } %>
+<% if (shortlist.length === 0) { %>
+  <p>You haven't saved any programs yet. Choose Save on a search result or a program page, and your shortlist will appear here.</p>
+  <p><a class="button button--secondary" href="/search">Find housing</a></p>
+<% } else { %>
+  <p><%= saved.count %> saved <%= saved.count === 1 ? "program" : "programs" %>, newest first.</p>
+  <ul class="saved-list">
+<% shortlist.forEach((entry, index) => { %>
+    <li class="saved-list__item">
+<% if (entry.available) { %>
+      <h3 class="saved-list__title"><a href="/programs/<%= entry.programLocationId %>"><%= entry.listing.programName %></a></h3>
+      <p class="result-card__meta"><%= entry.listing.city %>, <%= entry.listing.state %> · <%= fmt.listingType(entry.listing.listingType) %></p>
+<% if (entry.listing.listingType === "RESEARCH") { %>
+      <p class="results__note">Available for research. This provider does not receive inquiries or applications through SteadRoute.</p>
+<% } else { %>
+      <p class="results__note">Available for research. Saving a program does not start an inquiry or application.</p>
+<% } %>
+<% } else { %>
+      <h3 class="saved-list__title">Saved program no longer available</h3>
+      <p class="results__note">This program isn't available right now, so its details can't be shown. If it becomes available again, it will open here. You can remove this entry.</p>
+<% } %>
+      <p class="results__note">Saved <%= fmt.date(entry.savedAt) %></p>
+      <form action="/participant/saved#saved-status" method="post">
+        <input type="hidden" name="csrf" value="<%= saved.csrf("remove", entry.programLocationId) %>">
+        <button class="button button--secondary" type="submit" name="unsave" value="<%= entry.programLocationId %>" aria-label="<%= entry.available ? `Remove from saved programs: ${entry.listing.programName}` : `Remove unavailable saved program ${index + 1}, saved ${fmt.date(entry.savedAt)}` %>">Remove</button>
+      </form>
+    </li>
+<% }) %>
+  </ul>
+<% } %>
+</section>
+<% } %>
+<section class="measure" data-participant-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>">
   <p>Your session ends after five minutes of inactivity or after two hours.</p>
   <p role="status" data-session-warning data-warning-message="<%= warningMessage %>"><% if (expiresIn <= warningMs) { %><%= warningMessage %><% } %></p>
   <% if (!absoluteFirst) { %>

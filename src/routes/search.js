@@ -10,6 +10,7 @@ import { TRANSPORT_TOPIC_DEFS, TRANSPORT_LABELS, requestedTransportTopics } from
 import { ENTRY_DEF, SHIFT_DEFS, SUPPORT_DEFS, EMPLOYMENT_LABELS, requestedEmploymentTopics } from "../catalog/employment.js";
 import { CHILD_BANDS, SUPPORT_CHOICES, FAMILY_LABELS, MAX_HOUSEHOLD_COUNT, requestedTopics } from "../catalog/family.js";
 import { MAX_COMPARISON, readComparisonIds, updateComparison } from "../catalog/comparison.js";
+import { readSavedAction } from "../participant/saved-programs.js";
 
 // Search criteria travel only in POST bodies, never in URLs, so a
 // destination or budget is not left in a shared device's browser history.
@@ -29,13 +30,17 @@ export const firstText = (value) => {
 // (from a program profile).
 const RETURN_INTENTS = new Set(["cancel", "back"]);
 
+// Saving or removing a program shows the applied search again (with its
+// filters, sort and comparison) and the outcome of that change.
+const SAVED_INTENT = "saved";
+
 function titleFor({ errors, applied, search }) {
   if (errors.length > 0) return applied ? "Error: Housing search results" : "Error: Housing search";
   if (search.counts.total === 0) return "No matching programs: Housing search results";
   return `${plural(search.counts.total, "program", "programs")}: Housing search results`;
 }
 
-export function searchRouter({ catalog, placeIndex }) {
+export function searchRouter({ catalog, placeIndex, saved }) {
   const router = Router();
   const shared = {
     currentSection: "search",
@@ -47,7 +52,7 @@ export function searchRouter({ catalog, placeIndex }) {
     referenceNotice: placeIndex.isDemo ? DEMO_REFERENCE_POINTS_NOTICE : null,
   };
 
-  async function renderResults(res, { values, errors, applied, showingPrevious, comparison = [], change = {} }) {
+  async function renderResults(res, { values, errors, applied, showingPrevious, comparison = [], change = {}, status = 200, savedViewer }) {
     // One clock reading per request: freshness for results and every count.
     const now = catalog.now();
     const listings = await catalog.listPublished({ now });
@@ -61,8 +66,10 @@ export function searchRouter({ catalog, placeIndex }) {
 
     // A destination search can be sensitive on a shared device.
     res.set("Cache-Control", "no-store");
-    res.render("results", {
+    res.status(status).render("results", {
       ...shared,
+      // After a save or removal this is the state read back from the store.
+      ...(savedViewer ? { saved: savedViewer } : {}),
       pageTitle: titleFor({ errors, applied, search }),
       values,
       errors,
@@ -107,18 +114,18 @@ export function searchRouter({ catalog, placeIndex }) {
     });
   }
 
-  router.get("/", (req, res) => {
+  router.get("/", saved.attach, (req, res) => {
     res.render("home", { ...shared, pageTitle: null, values: formValuesFor(null), errors: [] });
   });
 
   // Browsing all of Arizona. Query parameters are ignored on purpose:
   // criteria are never read from (or written to) URLs.
-  router.get("/search", async (req, res) => {
+  router.get("/search", saved.attach, async (req, res) => {
     const { criteria } = readSearchForm({}, placeIndex);
     await renderResults(res, { values: formValuesFor(criteria), errors: [], applied: criteria, showingPrevious: false });
   });
 
-  router.post("/search", readForm, async (req, res) => {
+  router.post("/search", readForm, saved.attach, async (req, res) => {
     const body = req.body ?? {};
     const previous = parseAppliedCriteria(body.applied, placeIndex);
     const comparison = readComparisonIds(body.comparison);
@@ -135,6 +142,20 @@ export function searchRouter({ catalog, placeIndex }) {
         ? { toggle: body.toggle, replacement: body.replacement, remove: body.remove }
         : {};
       await renderResults(res, { values: formValuesFor(previous), errors: [], applied: previous, showingPrevious: false, comparison, change });
+      return;
+    }
+
+    if (intent === SAVED_INTENT) {
+      if (!previous) {
+        res.redirect(303, "/");
+        return;
+      }
+      const request = readSavedAction(body) ?? { action: "save", programLocationId: "" };
+      const outcome = await saved.act(req, { ...request, csrf: firstText(body.csrf) });
+      await renderResults(res, {
+        values: formValuesFor(previous), errors: [], applied: previous, showingPrevious: false, comparison,
+        status: outcome.status, savedViewer: outcome.viewer ?? undefined,
+      });
       return;
     }
 

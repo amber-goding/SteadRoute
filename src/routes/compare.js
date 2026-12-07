@@ -5,7 +5,7 @@ import { findVisibleProfile } from "../catalog/profile.js";
 import { parseAppliedCriteria, toQueryString } from "../catalog/search.js";
 import { readForm } from "./search.js";
 
-export function compareRouter({ catalog, placeIndex }) {
+export function compareRouter({ catalog, placeIndex, saved }) {
   const router = Router();
 
   async function renderComparison(req, res) {
@@ -32,7 +32,7 @@ export function compareRouter({ catalog, placeIndex }) {
     });
   }
 
-  router.get("/compare", renderComparison);
-  router.post("/compare", readForm, renderComparison);
+  router.get("/compare", saved.attach, renderComparison);
+  router.post("/compare", readForm, saved.attach, renderComparison);
   return router;
 }

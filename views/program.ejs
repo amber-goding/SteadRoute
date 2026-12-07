@@ -26,6 +26,21 @@
       <h1><%= listing.programName %></h1>
       <p class="profile-header__meta"><%= listing.city %>, <%= listing.state %> · <%= fmt.listingType(listing.listingType) %></p>
       <p class="profile-header__meta">Intake: <%= fmt.intake(listing.intakeStatus) %><% if (listing.isFictional) { %> · Fictional demonstration program<% } %></p>
+<% if (locals.saved && saved.enabled) { %>
+      <div class="profile-save">
+<% if (saved.notice) { %>
+        <p class="saved-notice saved-notice--<%= saved.notice.kind %>" id="saved-status-<%= listing.programLocationId %>" role="<%= saved.notice.kind === "error" ? "alert" : "status" %>"><%= saved.notice.message %></p>
+<% } else if (saved.signedIn && saved.ids.has(listing.programLocationId)) { %>
+        <p class="badge badge--saved">Saved</p>
+<% } %>
+<%- include("partials/saved-control", { id: listing.programLocationId, name: listing.programName, action: `/programs/${listing.programLocationId}` }) %>
+<% if (!saved.signedIn) { %>
+        <p class="results__note">Saving needs a participant sign-in. Your filters are not kept while you sign in. Saving a program does not contact the provider or start an inquiry or application.</p>
+<% } else { %>
+        <p class="results__note">Saving keeps only a reference to this program in your shortlist. It does not contact the provider or start an inquiry or application.</p>
+<% } %>
+      </div>
+<% } %>
 <% if (listing.intakeStatus === "ACCEPTING_APPLICATIONS") { %>
       <p class="profile-header__note">Accepting applications does not mean a bed is available.</p>
 <% } %>

@@ -11,13 +11,13 @@ export function cleanDocNumber(docNumber) {
     ? docNumber.trim() : "";
 }
 
-function eligible(account, facility) {
+export function eligible(account, facility) {
   return account?.status === "ACTIVE" && account.category === "PARTICIPANT" && !!account.activatedAt &&
     !!facility && facility.status === "ACTIVE" && facility.agency.status === "ACTIVE" &&
     account.issuingAgencyId === facility.agency.id && account.currentFacilityId === facility.id;
 }
 
-function sessionLimit(session) {
+export function sessionLimit(session) {
   return Math.min(+session.lastActivityAt + IDLE_MS, +session.createdAt + ABSOLUTE_MS);
 }
 
@@ -94,6 +94,8 @@ export function createParticipantAuth(store, { clock = () => new Date(), isDemo 
 
   return {
     isDemo,
+    // The clock that decides session expiry, shared with changes that must be judged at the same time.
+    now: () => clock(),
     findFacility,
     listDemoFacilities: () => isDemo ? store.listDemoFacilities() : [],
     signIn,

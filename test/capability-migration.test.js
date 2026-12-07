@@ -21,8 +21,10 @@ describe("capability_delegations migration on existing history (PGlite)", () => 
     db = await PGlite.create();
     const dir = path.join(PROJECT_ROOT, "prisma", "migrations");
     const names = readdirSync(dir).filter((n) => /^\d{14}_/.test(n)).sort();
-    assert.equal(names.at(-1), NEW_MIGRATION, "this is the newest migration");
-    for (const name of names.slice(0, -1)) await db.exec(readFileSync(path.join(dir, name, "migration.sql"), "utf8"));
+    const position = names.indexOf(NEW_MIGRATION);
+    assert.ok(position > 0, "the migration under test exists");
+    // Later migrations are not applied: this checks the backfill against the history that existed then.
+    for (const name of names.slice(0, position)) await db.exec(readFileSync(path.join(dir, name, "migration.sql"), "utf8"));
     await db.exec(`
       INSERT INTO agencies (id, code, name, is_fictional, updated_at) VALUES ('${AGENCY}','T1','Test agency',true,now());
       INSERT INTO facilities (id, agency_id, code, name, city, state, is_fictional, updated_at) VALUES ('${FACILITY}','${AGENCY}','F1','Test facility','Flagstaff','AZ',true,now());

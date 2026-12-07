@@ -9,6 +9,8 @@ import { createApp } from "./app.js";
 import { createParticipantAuth } from "./auth/participant-auth.js";
 import { createDatabaseParticipantStore } from "./auth/database-store.js";
 import { createParticipantEnrollment } from "./auth/participant-enrollment.js";
+import { participantCookies } from "./auth/participant-cookies.js";
+import { createSavedPrograms } from "./participant/saved-programs.js";
 import { createProfessionalAuth } from "./auth/professional-auth.js";
 import { createProfessionalDatabaseStore } from "./auth/professional-database.js";
 
@@ -45,6 +47,7 @@ const participantStore = config.catalogSource === "demo"
   : createDatabaseParticipantStore(database.getClient);
 const participantAuth = createParticipantAuth(participantStore, { isDemo: config.catalogSource === "demo" });
 const participantEnrollment = createParticipantEnrollment(participantStore);
+const savedPrograms = createSavedPrograms({ store: participantStore, auth: participantAuth, catalog, cookies: participantCookies(config), logger });
 let professionalAuth = null;
 if (config.demoEnrollmentStaffPassword) {
   const { createDemoProfessionalStore } = await import("./auth/professional-demo.js");
@@ -54,7 +57,7 @@ if (config.demoEnrollmentStaffPassword) {
   const store = createProfessionalDatabaseStore(database.getClient, participantStore.consumeAttempt);
   professionalAuth = createProfessionalAuth(store, { key: Buffer.from(config.professionalMfaKey, "base64url") });
 }
-const services = { config, logger, checkDatabase: database.check, catalog, participantAuth, participantEnrollment, professionalAuth };
+const services = { config, logger, checkDatabase: database.check, catalog, participantAuth, participantEnrollment, savedPrograms, professionalAuth };
 const server = createServer(createApp(services));
 const workstation = professionalAuth?.workstationOnly
   ? createServer(createApp({ ...services, approvedDemoWorkstation: true }))

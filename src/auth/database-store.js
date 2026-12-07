@@ -11,6 +11,42 @@ function identity(account) {
   return { ...record, currentFacilityId: participantProfile?.currentFacilityId };
 }
 
+// Inside the caller's transaction: share-locks the participant's account and
+// profile, then the session, its facility and the facility's agency, and
+// reports whether the session is live at `now` (idle and absolute limits) and
+// the account, current facility and agency are eligible: the same rule as
+// sign-in and every session read. The locks last until the transaction ends,
+// so a suspension, transfer, agency or facility status change, sign-out or
+// password reset (which delete or update these rows) waits for the change or
+// is ordered before it, and the check cannot go stale before the write.
+// Accounts and profiles are locked first, the order enrollment and reset use.
+async function liveSession(tx, { tokenHash, accountId, now }) {
+  await tx.$queryRaw`
+    SELECT account.id
+    FROM accounts AS account
+    JOIN participant_profiles AS profile ON profile.account_id = account.id
+    WHERE account.id = ${accountId}::uuid
+    FOR SHARE OF account, profile
+  `;
+  const idleAfter = new Date(+now - IDLE_MS);
+  const createdAfter = new Date(+now - ABSOLUTE_MS);
+  const rows = await tx.$queryRaw`
+    SELECT session.token_hash
+    FROM participant_sessions AS session
+    JOIN accounts AS account ON account.id = session.account_id
+    JOIN participant_profiles AS profile ON profile.account_id = account.id
+    JOIN facilities AS facility ON facility.id = session.facility_id
+    JOIN agencies AS agency ON agency.id = facility.agency_id
+    WHERE session.token_hash = ${tokenHash} AND session.account_id = ${accountId}::uuid
+      AND session.last_activity_at > ${idleAfter} AND session.created_at > ${createdAfter}
+      AND account.status = 'ACTIVE' AND account.category = 'PARTICIPANT' AND account.activated_at IS NOT NULL
+      AND facility.status = 'ACTIVE' AND agency.status = 'ACTIVE'
+      AND account.issuing_agency_id = agency.id AND profile.current_facility_id = facility.id
+    FOR SHARE OF session, facility, agency
+  `;
+  return rows.length === 1;
+}
+
 export function createDatabaseParticipantStore(getClient) {
   return {
     async enrollmentAssignment(staffId, facilityId, now) {
@@ -87,6 +123,46 @@ export function createDatabaseParticipantStore(getClient) {
     async deleteSession(tokenHash) {
       const db = await getClient();
       await db.participantSession.deleteMany({ where: { tokenHash } });
+    },
+    async listSavedPrograms(accountId) {
+      const db = await getClient();
+      return db.participantSavedProgram.findMany({
+        where: { accountId }, orderBy: [{ savedAt: "desc" }, { id: "desc" }],
+        select: { programLocationId: true, savedAt: true },
+      });
+    },
+    // Saving and removal run in one transaction that first locks and checks
+    // the live, eligible session (see liveSession), so a sign-out, expiry
+    // cleanup, password reset, suspension or transfer cannot interleave with
+    // the change. `now` is both the time eligibility is judged and the saved
+    // time. The participant always comes from the session, never from the
+    // request. The unique pair makes a repeated or simultaneous save create
+    // one row.
+    async saveProgram({ tokenHash, accountId, programLocationId, now }) {
+      const db = await getClient();
+      try {
+        return await db.$transaction(async (tx) => {
+          if (!await liveSession(tx, { tokenHash, accountId, now })) return { status: "session" };
+          const result = await tx.participantSavedProgram.createMany({
+            data: [{ accountId, programLocationId, savedAt: now }], skipDuplicates: true,
+          });
+          return { status: result.count === 1 ? "saved" : "exists" };
+        });
+      } catch (error) {
+        // The program-location was removed between the visibility check and the write.
+        if (error?.code === "P2003" || error?.meta?.driverAdapterError?.cause?.kind === "ForeignKeyConstraintViolation") {
+          return { status: "unavailable" };
+        }
+        throw error;
+      }
+    },
+    async removeSavedProgram({ tokenHash, accountId, programLocationId, now }) {
+      const db = await getClient();
+      return db.$transaction(async (tx) => {
+        if (!await liveSession(tx, { tokenHash, accountId, now })) return { status: "session" };
+        const { count } = await tx.participantSavedProgram.deleteMany({ where: { accountId, programLocationId } });
+        return { status: count === 1 ? "removed" : "absent" };
+      });
     },
     async consumeAttempt(key, windowStart, limit) {
       const db = await getClient();

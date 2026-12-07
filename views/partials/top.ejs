@@ -19,6 +19,9 @@
         <% if (locals.participantAccess) { %>
           <a class="site-nav__link" href="/participant"<% if (locals.currentSection === "participant") { %> aria-current="page"<% } %>>Participant access</a>
         <% } %>
+        <% if (locals.saved && locals.saved.signedIn) { %>
+          <a class="site-nav__link" href="/participant#saved-programs">Saved programs<span class="saved-count" aria-hidden="true"><%= saved.count %></span><span class="visually-hidden">: <%= saved.count %></span></a>
+        <% } %>
       </nav>
       <p class="build-label">Development build</p>
     </div>

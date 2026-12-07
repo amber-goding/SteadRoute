@@ -13,18 +13,19 @@ import { Router } from "express";
 import { findVisibleProfile, interactionAvailability, PROFILE_SECTIONS, FACT_TOPICS, factKeysFor } from "../catalog/profile.js";
 import { parseAppliedCriteria, toQueryString } from "../catalog/search.js";
 import { recurringCostSummary, upfrontCostSummary } from "../catalog/costs.js";
-import { readForm } from "./search.js";
+import { readForm, firstText } from "./search.js";
 import { AID_GROUPS, AID_LABELS, aidTopicsIn } from "../catalog/aid.js";
 import { ACCESS_GROUPS, ACCESS_LABELS, accessTopicsIn } from "../catalog/accessibility.js";
 import { TRANSPORT_LABELS, TRANSPORT_TOPICS } from "../catalog/transportation.js";
 import { EMPLOYMENT_LABELS, ENTRY_DEF, SHIFT_DEFS, SUPPORT_DEFS } from "../catalog/employment.js";
 import { FAMILY_LABELS, HOUSEHOLD_TOPICS, SUPPORT_TOPICS } from "../catalog/family.js";
 import { readComparisonIds } from "../catalog/comparison.js";
+import { readSavedAction } from "../participant/saved-programs.js";
 
-export function programRouter({ catalog, placeIndex }) {
+export function programRouter({ catalog, placeIndex, saved }) {
   const router = Router();
 
-  async function renderProfile(req, res, applied) {
+  async function renderProfile(req, res, applied, outcome = null) {
     const now = catalog.now();
     const profile = await findVisibleProfile(catalog, req.params.id, { now });
     // The page may carry the applied search, and which program someone
@@ -42,11 +43,13 @@ export function programRouter({ catalog, placeIndex }) {
       fromComparison,
     };
 
+    // After a save or removal this is the state read back from the store.
+    if (outcome?.viewer) shared.saved = outcome.viewer;
     if (!profile) {
       res.status(404).render("program-unavailable", { ...shared, pageTitle: "Program not available" });
       return;
     }
-    res.render("program", {
+    res.status(outcome?.status ?? 200).render("program", {
       ...shared,
       pageTitle: `${profile.listing.programName}: Program profile`,
       profile,
@@ -74,12 +77,20 @@ export function programRouter({ catalog, placeIndex }) {
     });
   }
 
-  router.get("/programs/:id", async (req, res) => {
+  router.get("/programs/:id", saved.attach, async (req, res) => {
     await renderProfile(req, res, null);
   });
 
-  router.post("/programs/:id", readForm, async (req, res) => {
-    await renderProfile(req, res, parseAppliedCriteria(req.body?.applied, placeIndex));
+  router.post("/programs/:id", readForm, saved.attach, async (req, res) => {
+    const applied = parseAppliedCriteria(req.body?.applied, placeIndex);
+    let outcome = null;
+    if (firstText(req.body?.intent) === "saved") {
+      // The program in the path is the only one this page can save or remove.
+      const request = readSavedAction(req.body);
+      const target = request?.programLocationId === req.params.id ? request : { action: "save", programLocationId: "" };
+      outcome = await saved.act(req, { ...target, csrf: firstText(req.body?.csrf) });
+    }
+    await renderProfile(req, res, applied, outcome);
   });
 
   return router;

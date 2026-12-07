@@ -48,6 +48,10 @@
       </form>
 
       <section class="results" aria-labelledby="results-heading">
+<%# An outcome whose program card is not in these results is shown here instead, so it is never lost. %>
+<% if (locals.saved && saved.notice && !(applied && search && search.results.some(({ listing }) => listing.programLocationId === saved.notice.programLocationId))) { %>
+        <p class="saved-notice saved-notice--<%= saved.notice.kind %>" role="<%= saved.notice.kind === "error" ? "alert" : "status" %>"><%= saved.notice.message %></p>
+<% } %>
 <% if (applied && (search.counts.total > 0 || comparisonListings.length > 0 || comparisonUnavailable)) { %>
 <%- include("partials/comparison-selection") %>
 <% } %>
@@ -125,6 +129,9 @@
         <p class="results__note">Waiting periods count from arrival. Only a confirmed number of days matches a limit; waits that depend on conditions or have no set end do not.</p>
 <% } %>
         <p class="results__note">Accepting applications does not mean a bed is available.</p>
+<% if (locals.saved && saved.enabled && !saved.signedIn) { %>
+        <p class="results__note">You can browse and compare without signing in. <a href="/participant">Sign in</a> to save programs to your shortlist. Your filters are not kept while you sign in.</p>
+<% } %>
         <ol class="result-list">
 <% for (const result of search.results) { %>
 <%- include("partials/result-card", { result }) %>

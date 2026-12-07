@@ -1,0 +1,29 @@
+<%
+  // Save or remove one program. A POST form, so the applied search, sort and
+  // comparison travel in the body. Without participant access there is no
+  // control; signed out, a link to sign in.
+  // Expects: id, name, action (form action path), fragment prefix is fixed.
+  const isSaved = locals.saved.signedIn && locals.saved.ids.has(id);
+  // The control keeps focus after a change, and the outcome is read with it.
+  const described = locals.saved.notice && locals.saved.notice.programLocationId === id ? ` aria-describedby="saved-status-${id}"` : "";
+%>
+<% if (!locals.saved.signedIn) { %>
+                <a class="button button--secondary" id="save-<%= id %>" href="/participant"<%- described %>>Sign in to save<span class="visually-hidden">: <%= name %></span></a>
+<% } else { %>
+                <form action="<%= action %>#save-<%= id %>" method="post">
+<% if (locals.appliedQuery !== null && locals.appliedQuery !== undefined) { %>
+                  <input type="hidden" name="applied" value="<%= appliedQuery %>">
+<% } %>
+<% if (locals.fromComparison) { %>
+                  <input type="hidden" name="from" value="compare">
+<% } %>
+                  <input type="hidden" name="intent" value="saved">
+                  <input type="hidden" name="csrf" value="<%= saved.csrf(isSaved ? "remove" : "save", id) %>">
+<%- include("comparison-state") %>
+<% if (isSaved) { %>
+                  <button class="button button--secondary saved-toggle" id="save-<%= id %>"<%- described %> type="submit" name="unsave" value="<%= id %>" aria-label="Remove from saved programs: <%= name %>">Remove from saved</button>
+<% } else { %>
+                  <button class="button button--secondary saved-toggle" id="save-<%= id %>"<%- described %> type="submit" name="save" value="<%= id %>" aria-label="Save program: <%= name %>">Save</button>
+<% } %>
+                </form>
+<% } %>

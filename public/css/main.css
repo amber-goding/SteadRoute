@@ -1058,3 +1058,82 @@ main {
 .staff-facts dd {
   margin: 0 0 var(--space-2);
 }
+
+/* ---------- Saved programs ---------- */
+
+.saved-count {
+  display: inline-block;
+  min-width: 1.5rem;
+  margin-left: var(--space-2);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 0.875rem;
+  line-height: 1.5rem;
+  text-align: center;
+}
+
+.badge--saved {
+  border-color: var(--color-border-strong);
+  font-weight: 700;
+}
+
+.saved-notice {
+  margin: var(--space-3) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 4px solid var(--color-link);
+  background: var(--color-notice-bg);
+  font-weight: 600;
+}
+
+.saved-notice--error {
+  border-left-color: var(--color-error);
+}
+
+.saved-notice:focus {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.profile-save {
+  margin-top: var(--space-3);
+  max-width: 40rem;
+}
+
+.profile-save .saved-notice {
+  margin-top: 0;
+  margin-bottom: var(--space-2);
+}
+
+.saved-programs h2:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.saved-list {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.saved-list__item {
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.saved-list__title {
+  margin: 0 0 var(--space-1);
+}
+
+.saved-list__item form {
+  margin-top: var(--space-2);
+}
+
+.saved-programs {
+  margin-block: var(--space-4);
+}

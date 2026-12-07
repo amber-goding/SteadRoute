@@ -39,6 +39,22 @@ Run `npm run dev`, open `http://127.0.0.1:3000`, enter `86442`, keep **Within 10
 
 The demo store keeps its password hashes and sessions in memory. In database mode, credentials and sessions use the participant access migrations. The normal database seed does not grant sign-in access.
 
+### Try saved programs
+
+Run `npm run dev` with `DEMO_SAGUARO_PASSWORD` and `DEMO_JUNIPER_PASSWORD` set as described in **Try fictional participant access**. Everything here is fictional. The demo shortlist is kept **in memory, so it resets when the server restarts** (a database-backed shortlist persists in the `participant_saved_programs` table).
+
+1. Open `http://127.0.0.1:3000/search` while signed out. Each result offers **Sign in to save** and a note that filters are not kept during sign-in. Browsing and comparing work without signing in.
+2. Sign in at **Participant access** (Saguaro, DOC number **0007A**), then open **Find housing**. Enter a maximum weekly cost of `400`, choose **Program name (A to Z)**, select **Apply filters**, and use **Compare** on Riverbend Transition House.
+3. Select **Save** on Canyon Path Residence. The page returns with the same filters, sort and comparison, a **Saved** badge, the message “Saved Canyon Path Residence. It is in your saved programs.” beside the control, which now reads **Remove from saved**, and **Saved programs 1** in the header. Select **Remove from saved** to see the removal message, then save it again. Selecting Save a second time from an older page reports that it was already saved instead of claiming a new save.
+4. Select **View program**, then **Save** or **Remove from saved** on the profile page. **Back to results** (or **Back to comparison** when opened from a comparison) keeps the search and comparison.
+5. Choose **Saved programs** in the header (or open **My workspace**). The shortlist lists each saved program, newest first, with **Remove**. Select the program name to reopen it. With nothing saved the page says so and links to **Find housing**.
+6. Select **Sign out**, sign in again, and the shortlist is still there. Sign in through **Juniper Demo Facility** (a different account) and its shortlist is empty.
+7. Keyboard: after Save or Remove, focus stays on that control, and the outcome is read with it. The same works at a 390 px window and with JavaScript off, because every action is an ordinary form post.
+
+A listing that is later unpublished or reaches day 60 without confirmation stays in the shortlist as **Saved program no longer available**, which shows only when it was saved and a **Remove** button, nothing from the listing, its confidential location or its sources. If the listing becomes current again it reopens normally. A listing that is not visible cannot be saved.
+
+Saving stores only the participant, the program-location and the time. Search criteria, household, employment, accessibility and other preferences stay temporary and never reach the shortlist, a URL or a log. Saving grants no inquiry or application permission and contacts no provider. Every save and removal checks the participant session, requires a form token for that exact action and program, and is refused for a missing, expired or signed-out session and for staff, provider or other participants' credentials. The participant session cookie now has path `/` (it was `/participant` outside production) so search and program pages can see it; it stays HttpOnly and SameSite=Strict, and a sign-in or sign-out clears any older `/participant` copy.
+
 ### Try fictional DOC workstation sign-in
 
 1. Use the local demo catalog. Set `DEMO_ENROLLMENT_STAFF_PASSWORD` in your untracked `.env` to a separate demo passphrase of 12 to 64 characters, or reuse your existing local staff passphrase. Restart `npm run dev`.
@@ -146,7 +162,7 @@ Search criteria travel only in POST bodies, which are never logged; server logs 
 
 ### Layout
 
-- `src/` server code: `server.js` (entry), `app.js` (Express app factory), `config.js`, `db.js`, `log-safety.js`, `routes/` (search, program profiles, health, closed areas), `middleware/`, and `catalog/` (search and sort rules in `search.js`, program profiles in `profile.js`, the day-60 freshness rule in `freshness.js`, cost conversion in `costs.js`, distance in `geo.js`, demo reference points, the shared listing shape, the demo and database catalog sources, and display text in `format.js`).
+- `src/` server code: `server.js` (entry), `app.js` (Express app factory), `config.js`, `db.js`, `log-safety.js`, `routes/` (search, program profiles, health, closed areas), `participant/` (saved programs), `middleware/`, and `catalog/` (search and sort rules in `search.js`, program profiles in `profile.js`, the day-60 freshness rule in `freshness.js`, cost conversion in `costs.js`, distance in `geo.js`, demo reference points, the shared listing shape, the demo and database catalog sources, and display text in `format.js`).
 - `views/` EJS pages and partials. `public/` static assets served at `/assets` (CSS, icon and `js/search-form.js`).
 - `prisma/` schema, migrations, fictional seed (`seed-data.js`, `seed-apply.js`, `seed.js`). `scripts/` syntax check and seed verification (`scripts/lib/seed-report.js`). `test/` automated tests.
 - `private-storage/` (untracked) is the default private file directory. Configuration rejects any location physically inside `public/` or `views/`, following symbolic links and Windows junctions, and checks again after creating the directory.

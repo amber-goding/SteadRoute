@@ -10,6 +10,7 @@ import { demoStaffRouter } from "./routes/demo-staff.js";
 import { professionalRouter } from "./routes/professional.js";
 import { professionalEnrollmentRouter } from "./routes/professional-enrollment.js";
 import { staffRouter } from "./routes/staff.js";
+import { NO_SAVED_PROGRAMS } from "./participant/saved-programs.js";
 import { isLocalBrowser } from "./auth/browser-tokens.js";
 import { closedAreasRouter } from "./routes/closed-areas.js";
 import { notFoundHandler, errorHandler } from "./middleware/errors.js";
@@ -20,7 +21,7 @@ import * as fmt from "./catalog/format.js";
 // in-process. `catalog` supplies published listings (demo fixtures or the
 // database). `extraRoutes` exists for tests that need a controlled failure
 // route mounted before the 404 and error handlers; production never passes it.
-export function createApp({ config, logger, checkDatabase, catalog, placeIndex = createPlaceIndex(), participantAuth, participantEnrollment, professionalAuth, professionalEnrollment, staffWorkspaces, approvedDemoWorkstation = false, extraRoutes } = {}) {
+export function createApp({ config, logger, checkDatabase, catalog, placeIndex = createPlaceIndex(), participantAuth, participantEnrollment, savedPrograms, professionalAuth, professionalEnrollment, staffWorkspaces, approvedDemoWorkstation = false, extraRoutes } = {}) {
   if (!config || !logger || !checkDatabase || !catalog || typeof catalog.now !== "function" || typeof catalog.getProfile !== "function") {
     throw new Error("createApp requires config, logger, checkDatabase and a catalog with a clock (catalog.now) and profile lookup (catalog.getProfile).");
   }
@@ -48,11 +49,13 @@ export function createApp({ config, logger, checkDatabase, catalog, placeIndex =
     }),
   );
 
-  app.use(searchRouter({ catalog, placeIndex }));
-  app.use(programRouter({ catalog, placeIndex }));
-  app.use(compareRouter({ catalog, placeIndex }));
+  // Saved programs need participant sign-in. Without it the pages show no save controls.
+  const saved = participantAuth && savedPrograms ? savedPrograms : NO_SAVED_PROGRAMS;
+  app.use(searchRouter({ catalog, placeIndex, saved }));
+  app.use(programRouter({ catalog, placeIndex, saved }));
+  app.use(compareRouter({ catalog, placeIndex, saved }));
   app.use(healthRouter({ checkDatabase }));
-  if (participantAuth) app.use("/participant", participantRouter(participantAuth, config, participantEnrollment));
+  if (participantAuth) app.use("/participant", participantRouter(participantAuth, config, participantEnrollment, saved));
   if (professionalAuth && (!professionalAuth.isDemo || (!config.isProduction && config.catalogSource === "demo"))) {
     // Fictional enrollment demo: enrollment, recovery and the facility workspaces share one workstation
     // gate and one session. Production and database mode never reach this branch.

@@ -1,4 +1,4 @@
-import { ABSOLUTE_MS, IDLE_MS } from "./participant-auth.js";
+import { ABSOLUTE_MS, IDLE_MS, eligible, sessionLimit } from "./participant-auth.js";
 import { hashParticipantPassword } from "./secrets.js";
 
 export const DEMO_DOC_NUMBER = "0007A";
@@ -28,12 +28,20 @@ export async function createDemoParticipantStore(passwords = []) {
     category: "PARTICIPANT", status: "PENDING", activatedAt: null, passwordHash: null,
   });
   const sessions = new Map();
+  // Saved programs by participant account, newest first. In memory only: the
+  // fictional demo shortlist resets when the server restarts.
+  const saved = new Map();
   const enrollmentCodes = new Map();
   const attempts = new Map();
   let attemptWindow = -Infinity;
   let enrollmentQueue = Promise.resolve();
   const findAccount = (agencyId, doc) => accounts.find((account) => account.issuingAgencyId === agencyId && account.docNumber === doc);
   const findFacility = (id) => facilities.find((facility) => facility.id === id);
+  function liveSession(tokenHash, accountId, now) {
+    const session = sessions.get(tokenHash);
+    if (!session || session.accountId !== accountId || sessionLimit(session) <= +now) return false;
+    return eligible(accounts.find((account) => account.id === accountId), findFacility(session.facilityId));
+  }
   const enrollmentAssignment = (staffId, facilityId) =>
     staffId === DEMO_ENROLLMENT_STAFF_ID && facilityId === facilities[0].id ? "demo-saguaro-assignment" : null;
 
@@ -68,6 +76,26 @@ export async function createDemoParticipantStore(passwords = []) {
       return true;
     },
     deleteSession: (key) => sessions.delete(key),
+    listSavedPrograms: (accountId) => (saved.get(accountId) ?? []).map((entry) => ({ ...entry })),
+    // Both changes run only while the session is live at `now` (idle and
+    // absolute limits) and the account, current facility and agency are
+    // eligible, judged here with the same rule as sign-in and every session
+    // read. Synchronous, so nothing can change between that check and the
+    // write, and a repeated or simultaneous save finds the entry and creates one.
+    saveProgram({ tokenHash, accountId, programLocationId, now }) {
+      if (!liveSession(tokenHash, accountId, now)) return { status: "session" };
+      const mine = saved.get(accountId) ?? [];
+      if (mine.some((entry) => entry.programLocationId === programLocationId)) return { status: "exists" };
+      saved.set(accountId, [{ programLocationId, savedAt: new Date(+now) }, ...mine]);
+      return { status: "saved" };
+    },
+    removeSavedProgram({ tokenHash, accountId, programLocationId, now }) {
+      if (!liveSession(tokenHash, accountId, now)) return { status: "session" };
+      const mine = saved.get(accountId) ?? [];
+      const kept = mine.filter((entry) => entry.programLocationId !== programLocationId);
+      saved.set(accountId, kept);
+      return { status: kept.length < mine.length ? "removed" : "absent" };
+    },
     consumeAttempt(key, startedAt, limit) {
       if (+startedAt > attemptWindow) {
         attempts.clear();

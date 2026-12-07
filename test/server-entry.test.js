@@ -117,7 +117,7 @@ describe("entry point", () => {
         body: new URLSearchParams({ csrf, docNumber: DEMO_DOC_NUMBER, password: secret }),
       });
       assert.equal(response.status, 303);
-      const session = response.headers.getSetCookie().find((cookie) => cookie.startsWith("steadroute-participant="));
+      const session = response.headers.getSetCookie().find((cookie) => /^steadroute-participant=[\w-]{43};/.test(cookie));
       const workspace = await fetch(`${listening.url}/participant`, { headers: { Cookie: session.split(";")[0] } });
       assert.equal(workspace.status, 200);
       assert.match(await workspace.text(), /My workspace/);
