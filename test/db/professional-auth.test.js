@@ -7,9 +7,9 @@ import { createProfessionalDatabaseStore } from "../../src/auth/professional-dat
 import { createProfessionalAuth } from "../../src/auth/professional-auth.js";
 import { hashParticipantPassword, tokenDigest } from "../../src/auth/secrets.js";
 import { authenticatorCode } from "../professional-fixtures.js";
+import { testDatabaseTarget } from "../postgresql-harness.js";
 
-const url = process.env.TEST_DATABASE_URL;
-const skip = url ? false : "TEST_DATABASE_URL is not set; the database test did not run.";
+const { url, skip } = testDatabaseTarget();
 
 it("professional MFA persists encrypted setup and one-time proofs and rechecks database roles", { skip }, async () => {
   const db = await createPrismaClient(url);

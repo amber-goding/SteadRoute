@@ -15,6 +15,7 @@
     "test": "node --test --test-reporter=spec \"test/*.test.js\"",
     "test:browser": "node --test --test-reporter=spec \"test/browser/*.test.js\"",
     "test:db": "node --env-file-if-exists=.env --test --test-reporter=spec \"test/db/*.test.js\"",
+    "test:postgresql": "node --env-file-if-exists=.env scripts/test-postgresql.js",
     "check": "npm run check:syntax && npm run prisma:validate && npm test",
     "check:syntax": "node scripts/check-syntax.js",
     "prisma:validate": "prisma validate",
@@ -35,6 +36,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.4.3",
+    "pg": "8.23.1",
     "pglite-prisma-adapter": "0.7.2",
     "playwright-core": "1.64.1",
     "prisma": "7.10.1"

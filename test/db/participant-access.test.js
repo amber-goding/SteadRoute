@@ -5,9 +5,9 @@ import { createDatabaseParticipantStore } from "../../src/auth/database-store.js
 import { ABSOLUTE_MS, IDLE_MS, createParticipantAuth } from "../../src/auth/participant-auth.js";
 import { hashParticipantPassword, tokenDigest } from "../../src/auth/secrets.js";
 import { createPrismaClient } from "../../src/db.js";
+import { testDatabaseTarget } from "../postgresql-harness.js";
 
-const url = process.env.TEST_DATABASE_URL;
-const skip = url ? false : "TEST_DATABASE_URL is not set; the database test did not run.";
+const { url, skip } = testDatabaseTarget();
 const makePassword = () => `fictional passphrase ${randomBytes(16).toString("hex")}`;
 
 it("uses database-backed participant scope, attempt limits, expiry and revocation across app instances", { skip }, async () => {

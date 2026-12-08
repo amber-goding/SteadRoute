@@ -218,9 +218,10 @@ Put real values only in the untracked `.env` file or the host's environment vari
 | `npm run dev` | Start with automatic restart on file changes (`node --watch`). Uses the fictional demo catalog unless `CATALOG_SOURCE=database`. |
 | `npm start` | Start the server (documented entry point: `src/server.js`). Default `http://127.0.0.1:3000`. |
 | `npm run check` | Syntax-check project files, validate the Prisma schema and run `npm test`. |
-| `npm test` | Unit, HTTP, search, log-privacy, seed and migration-rule tests. The migration rules run on the in-process PGlite engine (PostgreSQL compiled to WebAssembly); no database service or browser is needed. |
+| `npm test` | Unit, HTTP, search, log-privacy, seed and migration-rule tests. The migration rules run on the in-process PGlite engine (PostgreSQL compiled to WebAssembly); no database service or browser is needed. The prior-revision upgrade rehearsal also reads pinned commit `abc148d` from local Git history into a temporary directory (read-only Git commands) and reports a skip when that commit is unavailable. |
 | `npm run test:browser` | Keyboard, search-journey and responsive-layout checks in Chrome at 320, 390, 768 and 1280 px. Screenshots go to `test-results/browser/` (untracked). |
-| `npm run test:db` | Prisma-level database tests against a real PostgreSQL database. Runs only when `TEST_DATABASE_URL` points to a disposable, already-migrated database; otherwise every test is reported as skipped. |
+| `npm run test:db` | Prisma-level database tests against a real PostgreSQL database. Runs only when `TEST_DATABASE_URL` points to a disposable database (never the `DATABASE_URL` database, which is refused); otherwise every test is reported as skipped. The older files expect that database to be migrated; the race and upgrade-rehearsal files create, migrate and drop their own `steadroute_test_*` schemas inside it. |
+| `npm run test:postgresql` | The PostgreSQL checks of deployment step H0: every suite that uses the shared enrollment fixture, run with `STEADROUTE_TEST_ENGINE=postgresql` (one new schema per case), plus all of `test/db`. Refuses to start without a usable `TEST_DATABASE_URL`. Pass file paths to run only those. |
 | `npm run prisma:validate` / `npm run prisma:generate` | Validate the schema / regenerate the client. |
 | `npm run db:migrate` | Apply committed migrations (`prisma migrate deploy`). |
 | `npm run db:migrate:status` | Show migration status. |

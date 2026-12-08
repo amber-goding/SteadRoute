@@ -18,9 +18,9 @@ import { createDatabaseCatalog } from "../../src/catalog/database-catalog.js";
 import { createDemoCatalog, DEMO_AS_OF } from "../../src/catalog/demo-catalog.js";
 import { searchListings } from "../../src/catalog/search.js";
 import { createPlaceIndex } from "../../src/catalog/reference-points.js";
+import { testDatabaseTarget } from "../postgresql-harness.js";
 
-const url = process.env.TEST_DATABASE_URL;
-const skip = url ? false : "TEST_DATABASE_URL is not set; this database test did not run.";
+const { url, skip } = testDatabaseTarget();
 // Skip each case individually (not the whole suite) so the runner's summary
 // counts every database test that did not run.
 const it = (name, fn) => runnerIt(name, { skip }, fn);

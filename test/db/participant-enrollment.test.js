@@ -6,9 +6,9 @@ import { createParticipantEnrollment } from "../../src/auth/participant-enrollme
 import { createParticipantAuth } from "../../src/auth/participant-auth.js";
 import { newToken, tokenDigest } from "../../src/auth/secrets.js";
 import { createPrismaClient } from "../../src/db.js";
+import { testDatabaseTarget } from "../postgresql-harness.js";
 
-const url = process.env.TEST_DATABASE_URL;
-const skip = url ? false : "TEST_DATABASE_URL is not set; the database test did not run.";
+const { url, skip } = testDatabaseTarget();
 const unique = () => randomBytes(8).toString("hex");
 
 it("Prisma records authorized activation and reset, rejects retired hashes and revokes sessions", { skip }, async () => {
