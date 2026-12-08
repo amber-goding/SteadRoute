@@ -177,6 +177,8 @@ The 8-character minimum is an explicitly approved usability choice. It does not 
 
 ## 5 Professional enrollment authentication and recovery
 
+December 8 hosted fictional demo amendment to the local-only exceptions below. A fictional professional whose current assignments consist exclusively of one or more facility COIII or supervisor roles may sign in with an individual password on the configured DOC entry when their browser holds a current presenter-authorized, server-verified, short-lived and revocable workstation grant. Enforce both that grant and current facility authority throughout the staff session. Hosted administrators, reviewers and providers require MFA. Actual DOC device and network authorization remain outside this simulation.
+
 | Professional user | Account and role route |
 | --- | --- |
 | COIII and other DOC staff | Invitation by an authorized facility supervisor; verified organizational email and facility-scoped permission assignment. |
@@ -579,6 +581,8 @@ As a COIII, I want to take over work without losing its history.
 Acceptance: Only one concurrent claim succeeds. Takeover records a reason and notifies the previous owner. Ownership does not change deadline, consent, or sensitive access rights.
 
 ### AC09 Professional security
+
+In the approved hosted fictional demo, check the workstation grant at sign-in and on each protected DOC operation. Deny access from a fresh browser on the same DOC address, after grant revocation or expiry, and on the main site even with a valid DOC staff session. Reject DOC-only sign-in on the main site before MFA setup. Verify hosted administrator, provider and reviewer MFA separately.
 
 As an authorized professional, I want protected access and recoverable credentials.
 
