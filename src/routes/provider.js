@@ -4,6 +4,7 @@ import { sameSecret } from "../auth/secrets.js";
 import { StaffProblem } from "../provider/workspaces.js";
 import { BASES, DRAFT_FIELDS, FORM_FIELDS, LIMITS, PERIODS, STATES, describeStrings, echoStrings, typedDifferences } from "../provider/listing-draft.js";
 import { CHECK_LABELS, CONFIRMATION_BASIS_LABELS, EVIDENCE_LIMITS, EVIDENCE_TYPES, REQUIRED_CHECKS, WHOLE_CHECK, echoEvidence, evidenceFieldName } from "../provider/listing-review.js";
+import { LIFECYCLE_LIMITS } from "../provider/listing-lifecycle.js";
 import { professionalCookies, professionalSessionView } from "./professional.js";
 
 // Six fields at most (token, reason, confirmation, version) plus room for a spoofed field, which is ignored.
@@ -16,6 +17,9 @@ const draftForm = express.urlencoded({ extended: false, limit: "40kb", parameter
 const submitForm = express.urlencoded({ extended: false, limit: "16kb", parameterLimit: 32 });
 // A publication decision: the token, submission and revision, six required checks, one optional whole-listing check.
 const decisionForm = express.urlencoded({ extended: false, limit: "4kb", parameterLimit: 16 });
+// Withdrawing from review or discarding a draft: the token, draft ID, submission ID, revision, a reason of up to 500
+// characters and the confirmation, with room for a spoofed field (ignored).
+const lifecycleForm = express.urlencoded({ extended: false, limit: "8kb", parameterLimit: 10 });
 const when = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Phoenix" });
 const day = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "America/Phoenix" });
 const formatTime = (value) => (value ? `${when.format(value)} MST` : "");
@@ -127,8 +131,53 @@ export function providerRouter(auth, workspaces, config) {
     // A whole-listing confirmation refused because the snapshot changed comes back unticked: it must be made again on what is shown.
     (body, error) => ({ evidenceTyped: echoEvidence(body), submitTyped: { attest: body?.attest === "yes", whole: body?.whole === "yes" && !error?.fields?.whole } })));
 
+  // Withdrawing a submission from review and discarding a draft: a listing editor's two explicit, confirmed actions.
+  // The GET pages only describe and ask for confirmation (and offer Cancel back to the draft); the POST rechecks
+  // authority, the exact draft, submission and revision, and the state inside the writing transaction.
+  const lifecycleView = (req, res, action, extra = {}) => render(req, res, "provider/draft-lifecycle", async (token) => {
+    const { programId, locationId } = req.params;
+    return {
+      pageTitle: action === "withdraw" ? "Withdraw from review" : "Discard draft", programId, locationId, action, limits: LIFECYCLE_LIMITS,
+      typed: extra.typed ?? { reason: "", confirm: false }, ...await workspaces.draft(token, programId, locationId),
+    };
+  }, extra);
+  router.get("/programs/:programId/listing/:locationId/draft/withdraw", (req, res) => lifecycleView(req, res, "withdraw"));
+  router.get("/programs/:programId/listing/:locationId/draft/discard", (req, res) => lifecycleView(req, res, "discard"));
+
+  async function lifecycleAction(req, res, action, perform, notice) {
+    const token = sessionToken(req);
+    const { locationId } = req.params;
+    if (!token) throw new StaffProblem("session", "Your session ended.");
+    if (!sameSecret(req.body?.csrf, actionToken(`provider-draft-${action}-${locationId}`, token))) throw notAvailable();
+    try {
+      const result = await perform(token);
+      return await draftView(req, res, { notice: notice(result) });
+    } catch (error) {
+      if (!(error instanceof StaffProblem) || !["invalid", "changed"].includes(error.kind)) throw error;
+      // A missing reason or confirmation keeps the person on the confirmation page with their entries. A stale
+      // draft, submission or revision shows the draft page as it is now, so the state to act on is visible.
+      if (error.kind === "invalid") {
+        return lifecycleView(req, res, action, { status: 400, problem: error, typed: { reason: typeof req.body.reason === "string" ? req.body.reason.slice(0, 540) : "", confirm: req.body?.confirm === "yes" } });
+      }
+      return draftView(req, res, { status: 409, problem: error, problemHeading: action === "withdraw" ? "Nothing was withdrawn" : "Nothing was discarded" });
+    }
+  }
+  const stringField = (value) => (typeof value === "string" ? value : "");
+  router.post("/programs/:programId/listing/:locationId/draft/withdraw", lifecycleForm, (req, res) => lifecycleAction(req, res, "withdraw",
+    (token) => workspaces.withdrawSubmission({
+      token, programId: req.params.programId, locationId: req.params.locationId,
+      draftId: stringField(req.body.draftId), submissionId: stringField(req.body.submissionId), revision: stringField(req.body.revision), body: req.body,
+    }),
+    (result) => `Draft ${result.number} was withdrawn from review. It is editable again at revision ${result.revision}. Nothing was published, and participants still see the published version. To send it for review again, submit it again.`));
+  router.post("/programs/:programId/listing/:locationId/draft/discard", lifecycleForm, (req, res) => lifecycleAction(req, res, "discard",
+    (token) => workspaces.discardDraft({
+      token, programId: req.params.programId, locationId: req.params.locationId,
+      draftId: stringField(req.body.draftId), revision: stringField(req.body.revision), body: req.body,
+    }),
+    (result) => `Draft ${result.number} was discarded. Nothing was published, and participants still see the published version. You can start a new draft from the current published version.`));
+
   // Publication review: designated reviewers only, rechecked on every read and every decision.
-  const reviews = (req, res, extra) => render(req, res, "provider/reviews", async (token) => ({ pageTitle: "Publication review", ...await workspaces.reviews(token) }), extra);
+  const reviews =(req, res, extra) => render(req, res, "provider/reviews", async (token) => ({ pageTitle: "Publication review", ...await workspaces.reviews(token) }), extra);
   router.get("/reviews", (req, res) => reviews(req, res));
   const reviewView = (req, res, extra = {}) => render(req, res, "provider/review", async (token) => ({
     pageTitle: "Review listing changes", versionId: req.params.versionId, ...await workspaces.review(token, req.params.versionId),

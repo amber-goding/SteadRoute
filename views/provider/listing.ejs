@@ -22,10 +22,11 @@
       <% } %>
       <% if (item.draft && item.draft.status === "DRAFT") { %>
         <% if (item.draft.changesRequested) { %><p><strong>A reviewer returned draft <%= item.draft.number %> with a reason.</strong> Open it to read the reason, edit and submit again.</p><% } %>
+        <% if (item.draft.withdrawn) { %><p><strong>You withdrew draft <%= item.draft.number %> from review.</strong> It is editable again and must be submitted again to be reviewed.</p><% } %>
         <p><strong>Draft <%= item.draft.number %> in progress. Not published.</strong><% if (item.draft.lastEditedAt) { %> Last saved <%= formatTime(item.draft.lastEditedAt) %><% if (item.draft.lastEditedBy) { %> by <%= item.draft.lastEditedBy %><% } %>.<% } %></p>
         <p><a class="action-link" href="/provider/programs/<%= program.id %>/listing/<%= item.id %>/draft">Open the draft for <%= item.city %>, <%= item.state %></a></p>
       <% } else if (item.draft) { %>
-        <p><strong>Changes are in review.</strong> Draft <%= item.draft.number %> is locked while a designated reviewer decides it, and a new draft can't be started until then. <a class="action-link" href="/provider/programs/<%= program.id %>/listing/<%= item.id %>/draft">View the submitted changes for <%= item.city %>, <%= item.state %></a></p>
+        <p><strong>Changes are in review.</strong> Draft <%= item.draft.number %> is locked while a designated reviewer decides it, and a new draft can't be started until then; an editor can withdraw it from review on the draft page. <a class="action-link" href="/provider/programs/<%= program.id %>/listing/<%= item.id %>/draft">View the submitted changes for <%= item.city %>, <%= item.state %></a></p>
       <% } else if (item.published) { %>
         <p><a class="action-link" href="/provider/programs/<%= program.id %>/listing/<%= item.id %>/draft">Start a draft for <%= item.city %>, <%= item.state %></a></p>
       <% } %>

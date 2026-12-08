@@ -1,0 +1,110 @@
+<%- include("../partials/top") %>
+<%
+  const base = "/provider/programs/" + program.id + "/listing/" + location.id + "/draft";
+  const errors = locals.problem && problem.kind === "invalid" ? problem.fields : {};
+  const withdrawing = action === "withdraw";
+  const inReview = Boolean(draft) && draft.status === "IN_REVIEW";
+  const available = withdrawing ? inReview && Boolean(lifecycle.pending) : Boolean(draft) && draft.status === "DRAFT";
+  const errorList = ["reason", "confirm"].filter((name) => errors[name]);
+  const describedBy = (...ids) => ids.filter(Boolean).join(" ");
+%>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1><%= withdrawing ? "Withdraw from review" : "Discard this draft" %></h1>
+  <p class="lede"><strong><%= program.name %></strong> · <%= location.city %>, <%= location.state %> · Signed in as <%= name %></p>
+  <%- include("nav", { current: "listing" }) %>
+
+  <% if (locals.problem && problem.kind === "invalid") { %>
+  <div class="error-summary" role="alert" tabindex="-1" autofocus aria-labelledby="lifecycle-error-title">
+    <h2 class="error-summary__title" id="lifecycle-error-title">There is a problem with this <%= withdrawing ? "withdrawal" : "discard" %></h2>
+    <p>Nothing was <%= withdrawing ? "withdrawn" : "discarded" %>. Your entries are still in the form.</p>
+    <ul class="error-summary__list">
+      <% for (const name of errorList) { %><li><a href="#<%= name === "confirm" ? "confirm" : "reason" %>"><%= errors[name] %></a></li><% } %>
+    </ul>
+  </div>
+  <% } %>
+
+  <% if (!available) { %>
+  <div class="notice" id="unavailable" role="status">
+    <% if (withdrawing) { %>
+      <% if (!draft) { %>
+        <p><strong>Nothing is in review.</strong> This listing has no open draft, so there is nothing to withdraw.</p>
+      <% } else if (lifecycle.withdrawn) { %>
+        <p><strong>Already withdrawn.</strong> Draft <%= draft.number %> was withdrawn from review by <%= lifecycle.withdrawn.by %> on <%= formatTime(lifecycle.withdrawn.at) %> and is editable.</p>
+      <% } else if (review.returned) { %>
+        <p><strong>A reviewer returned this draft.</strong> Draft <%= draft.number %> is not in review; it is editable, with the reviewer's reason on the draft page.</p>
+      <% } else { %>
+        <p><strong>Not in review.</strong> Draft <%= draft.number %> has not been submitted, or is not in review any more, so there is nothing to withdraw.</p>
+      <% } %>
+    <% } else { %>
+      <% if (!draft) { %>
+        <p><strong>No open draft.</strong> This listing has no draft to discard.</p>
+      <% } else { %>
+        <p><strong>This draft is in review.</strong> Draft <%= draft.number %> is locked while a designated reviewer decides it, so it can't be discarded. <a class="action-link" href="<%= base %>/withdraw">Withdraw it from review first</a>, then discard it if you still want to.</p>
+      <% } %>
+    <% } %>
+  </div>
+  <p><a class="action-link" href="<%= base %>">Back to the draft page</a></p>
+  <% } else { %>
+  <h2>Draft <%= draft.number %></h2>
+  <dl class="staff-facts">
+    <dt>Started from</dt><dd>Published version <%= draft.baseNumber ?? "(unknown)" %><% if (draft.startedBy) { %>, by <%= draft.startedBy %> on <%= formatTime(draft.startedAt) %><% } %></dd>
+    <dt>Saved revision</dt><dd><%= draft.revision %><% if (draft.lastEditedBy) { %> · last saved by <%= draft.lastEditedBy %> on <%= formatTime(draft.lastEditedAt) %><% } %></dd>
+    <dt>Changes proposed</dt><dd><%= draft.changedCount %> field group<%= draft.changedCount === 1 ? "" : "s" %>, not published</dd>
+    <% if (withdrawing) { %><dt>In review</dt><dd>Submitted by <%= review.submittedBy ?? "an editor" %><% if (review.submittedAt) { %> on <%= formatTime(review.submittedAt) %><% } %>, waiting for a designated reviewer</dd><% } %>
+  </dl>
+  <% if (draft.publishedMovedTo) { %>
+  <div class="notice"><p><strong>The published listing has changed since this draft started.</strong> Version <%= draft.publishedMovedTo %> is published now; this draft still compares to base version <%= draft.baseNumber ?? "(unknown)" %>. It can't be submitted<%= withdrawing ? " again" : "" %> or published as it is. <%= withdrawing ? "After you withdraw it you can discard it and start again from the current version." : "Discarding it lets you start a new draft from the current published version." %></p></div>
+  <% } else if (review.blockers && review.blockers.length && !withdrawing) { %>
+  <div class="notice"><p><strong>This draft can't be submitted right now.</strong> <%= review.blockers[0] %> Discarding it lets you start again once the listing can accept changes.</p></div>
+  <% } %>
+
+  <h2>What happens</h2>
+  <% if (withdrawing) { %>
+  <ul>
+    <li>The draft is taken back from review before anyone decides it, and becomes editable again at revision <%= draft.revision + 1 %>. It is still the one open draft for this listing.</li>
+    <li>A reviewer reading it is told you withdrew it, and any decision form they already have stops working. Nothing is published.</li>
+    <li>To send it for review again you must submit it again: its evidence is checked again, you give a new accuracy confirmation, and a whole-listing confirmation, if you want one, must be made again on the exact version shown then. Nothing from this submission carries over as approval.</li>
+    <li>The submission, its evidence and its history are kept. The withdrawal records your name, the time and your reason.</li>
+    <li>Withdrawing does not publish anything, renew the listing's confirmation, or change program participation, inquiries or applications. Participants keep seeing the published version.</li>
+  </ul>
+  <% } else { %>
+  <ul>
+    <li>The draft is closed. Its proposed changes are not published and are not shown again as current, in the editor or to reviewers.</li>
+    <li>The listing's open-draft slot is released. A new draft starts from the <strong>currently published</strong> version, <%= published ? "version " + published.number : "when one is published" %>. Nothing is rebased: the proposed changes, the evidence recorded for them and any earlier approval or whole-listing confirmation do not transfer.</li>
+    <li>The draft, its earlier submissions and decisions, and its evidence are kept for the record, with your name, the time and your reason. Discarding is final: a discarded draft cannot be reopened.</li>
+    <li>Discarding does not publish anything, renew the listing's confirmation, or change program participation, inquiries or applications. Participants keep seeing the published version.</li>
+  </ul>
+  <% } %>
+
+  <h2 id="confirm-title">Confirm</h2>
+  <form method="post" action="<%= base %>/<%= action %>" novalidate>
+    <input type="hidden" name="csrf" value="<%= formToken("draft-" + action, location.id) %>">
+    <input type="hidden" name="draftId" value="<%= draft.id %>">
+    <% if (withdrawing) { %><input type="hidden" name="submissionId" value="<%= lifecycle.pending.id %>"><% } %>
+    <input type="hidden" name="revision" value="<%= withdrawing ? lifecycle.pending.revision : draft.revision %>">
+    <% { const bad = errors.reason; %>
+    <div class="field<%= bad ? " field--error" : "" %>">
+      <label class="field__label" for="reason">Reason for <%= withdrawing ? "withdrawing these changes" : "discarding this draft" %></label>
+      <p class="field__hint" id="reason-hint">One line, up to <%= limits.reason %> characters. It is kept with your name and the time. Do not include applicant or resident information.</p>
+      <% if (bad) { %><p class="field__error" id="reason-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+      <input class="input" id="reason" name="reason" type="text" autocomplete="off" maxlength="<%= limits.reason + 40 %>" value="<%= typed.reason %>" aria-describedby="<%= describedBy("reason-hint", bad && "reason-error") %>"<%- bad ? ' aria-invalid="true"' : "" %>>
+    </div>
+    <% } %>
+    <% { const bad = errors.confirm; %>
+    <div class="field field--check<%= bad ? " field--error" : "" %>">
+      <input class="checkbox" type="checkbox" id="confirm" name="confirm" value="yes"<%= typed.confirm ? " checked" : "" %><% if (bad) { %> aria-describedby="confirm-error" aria-invalid="true"<% } %>>
+      <label class="checkbox-label" for="confirm"><%= withdrawing ? "I confirm I want to withdraw draft " + draft.number + " from review" : "I confirm I want to discard draft " + draft.number + ", and I understand it can't be reopened" %></label>
+      <% if (bad) { %><p class="field__error" id="confirm-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+    </div>
+    <% } %>
+    <div class="form-actions">
+      <button class="button button--primary" type="submit"><%= withdrawing ? "Withdraw from review" : "Discard draft" %></button>
+      <a class="action-link" href="<%= base %>">Cancel and go back to the draft</a>
+    </div>
+  </form>
+  <% } %>
+
+  <p><a class="action-link" href="/provider/programs/<%= program.id %>/listing">Back to listing responsibilities</a></p>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

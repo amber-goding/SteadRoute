@@ -29,7 +29,9 @@
   </div>
   <% } %>
 
-  <% if (!pending) { %>
+  <% if (closed) { %>
+  <div class="notice" id="closed-notice"><p><strong><%= version.status === "DISCARDED" ? "This draft was discarded." : "The editor withdrew these changes from review." %></strong> There is nothing to decide, and the draft's content is not shown as current. Its record is below. Nothing on this page can change it.</p></div>
+  <% } else if (!pending) { %>
   <div class="notice"><p><strong>This submission is no longer waiting for review.</strong> Its outcome is recorded below. Nothing on this page can change it.</p></div>
   <% } else if (own) { %>
   <div class="notice"><p><strong>You submitted these changes.</strong> You can read them here, but another designated reviewer must decide them.</p></div>
@@ -46,6 +48,7 @@
   <% if (pending && baseMoved) { %><div class="notice"><p><strong>The published listing changed after these changes were submitted.</strong> They can't be published. You can return them with a reason.</p></div><% } %>
   <% if (pending && overdue) { %><div class="notice"><p><strong>The published listing is past its 60-day freshness date.</strong> Reinstatement of an overdue listing needs checks that are not built yet, so these changes can't be published. You can return them with a reason.</p></div><% } %>
 
+  <% if (!closed) { %>
   <h2>Proposed changes</h2>
   <ul class="staff-list">
     <% for (const item of fields) { %>
@@ -159,13 +162,15 @@
   </form>
   <% } %>
   <% } %>
+  <% } %>
 
   <h2 id="history-title" tabindex="-1">Review history</h2>
   <ul class="staff-list">
     <% for (const item of history) { %>
     <li class="staff-row">
-      <strong><%= item.outcome === "PENDING" ? "Waiting for review" : item.outcome === "PUBLISHED" ? "Published" : "Changes requested" %></strong> · draft revision <%= item.revision %> submitted by <%= item.submittedBy %> on <%= formatTime(item.submittedAt) %>
+      <strong><%= item.outcome === "PENDING" ? "Waiting for review" : item.outcome === "PUBLISHED" ? "Published" : item.outcome === "WITHDRAWN" ? "Withdrawn by the editor" : "Changes requested" %></strong> · draft revision <%= item.revision %> submitted by <%= item.submittedBy %> on <%= formatTime(item.submittedAt) %>
       <% if (item.decidedAt) { %><p>Decided by <%= item.decidedBy %> on <%= formatTime(item.decidedAt) %>.</p><% } %>
+      <% if (item.outcome === "WITHDRAWN") { %><p>Withdrawn<% if (item.withdrawnBy) { %> by <%= item.withdrawnBy %><% } %><% if (item.withdrawnAt) { %> on <%= formatTime(item.withdrawnAt) %><% } %>. This is the editor's action, not a reviewer's decision.</p><% if (item.withdrawalReason) { %><p class="reference">Reason: <%= item.withdrawalReason %></p><% } %><% } %>
       <% if (item.reason) { %><p class="reference">Reason: <%= item.reason %></p><% } %>
       <% if (item.outcome === "PUBLISHED" && item.appliedAt) { %><p class="reference">Last valid confirmation set to <%= formatDay(item.appliedAt) %>, from <%= basisLabels[item.basis] %>.</p><% } %>
     </li>

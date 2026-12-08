@@ -109,6 +109,28 @@ function assertOk(result) {
   if (result.status !== 200) throw new Error(`expected 200, got ${result.status}: ${result.html.slice(0, 400)}`);
 }
 
+// The draft lifecycle's two confirmation forms: withdraw the submission in review, discard the open draft. Everything is
+// derived from the database the way the confirmation page builds it, and overridable. A field set to null is left out.
+export const lifecyclePath = (action, program = CANYON, location = LOCATION) => `${draftPath(program, location)}/${action}`;
+const present = (body) => Object.fromEntries(Object.entries(body).filter(([, value]) => value !== null && value !== undefined));
+export const WITHDRAW_REASON = "Fictional: the amount needs another check with the office";
+export async function withdraw(w, actor, { reason = WITHDRAW_REASON, confirm = true, csrf, draftId, submissionId, revision, program = CANYON, location = LOCATION, over = {} } = {}) {
+  const row = await openRow(w, location);
+  const pending = row ? await w.db.listingSubmission.findFirst({ where: { listingVersionId: row.id, outcome: "PENDING" } }) : null;
+  return send(w, lifecyclePath("withdraw", program, location), actor, present({
+    csrf: csrf ?? w.ptoken("draft-withdraw", location, actor.session), draftId: draftId ?? row?.id ?? "", submissionId: submissionId ?? pending?.id ?? "",
+    revision: String(revision ?? pending?.submittedRevision ?? row?.revision ?? 1), reason, confirm: confirm ? "yes" : null, ...over,
+  }));
+}
+export const DISCARD_REASON = "Fictional: this change is not needed any more";
+export async function discard(w, actor, { reason = DISCARD_REASON, confirm = true, csrf, draftId, revision, program = CANYON, location = LOCATION, over = {} } = {}) {
+  const row = await openRow(w, location);
+  return send(w, lifecyclePath("discard", program, location), actor, present({
+    csrf: csrf ?? w.ptoken("draft-discard", location, actor.session), draftId: draftId ?? row?.id ?? "", revision: String(revision ?? row?.revision ?? 1),
+    reason, confirm: confirm ? "yes" : null, ...over,
+  }));
+}
+
 export const allChecks = (extra = {}) => ({ ...Object.fromEntries(REQUIRED_CHECKS.map((key) => [`check_${key}`, "yes"])), ...extra });
 export async function review(w, actor, versionId) { return page(w, reviewPath(versionId), actor); }
 export async function publishChanges(w, actor, versionId, { checks = allChecks(), csrf, submission, revision, snapshot } = {}) {

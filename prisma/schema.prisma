@@ -151,6 +151,9 @@ enum ListingStatus {
   SUPERSEDED
   UNPUBLISHED
   REJECTED
+  /// A draft its editors closed without submitting it. Final; never published;
+  /// releases the one-open-draft slot (migration 20261212120000).
+  DISCARDED
 }
 
 /// Known/unknown state for a catalog fact. CONDITIONAL means confirmed but
@@ -480,6 +483,7 @@ model Account {
   listingSubmissionsMade ListingSubmission[]           @relation("SubmissionSubmittedBy")
   listingSubmissionsDecided ListingSubmission[]        @relation("SubmissionDecidedBy")
   listingReviewChecks    ListingReviewCheck[]          @relation("ReviewCheckReviewer")
+  listingLifecycleEvents ListingLifecycleEvent[]       @relation("LifecycleActor")
   reentryFactsReviewed   ListingReentryFact[]          @relation("ReentryFactReviewer")
 
   /// Agency + DOC number is unique when present (NULLs do not collide, so
@@ -1081,6 +1085,7 @@ model ListingVersion {
   draftEdits         ListingDraftEdit[]
   submissions        ListingSubmission[]        @relation("SubmissionVersion")
   submissionsBasedOn ListingSubmission[]        @relation("SubmissionBase")
+  lifecycleEvents    ListingLifecycleEvent[]
   createdBy          Account?                   @relation("ListingCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   reviewedBy         Account?                   @relation("ListingReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
   lastEditedBy       Account?                   @relation("ListingLastEditedBy", fields: [lastEditedById], references: [id], onDelete: Restrict)
@@ -1132,6 +1137,9 @@ enum ListingSubmissionOutcome {
   PENDING
   CHANGES_REQUESTED
   PUBLISHED
+  /// Taken back from review by a listing editor before any decision. Carries no
+  /// reviewer decision; the withdrawal is recorded in listing_lifecycle_events.
+  WITHDRAWN
 }
 
 /// One submission of a draft for publication review (PRD sections 8 and 9),
@@ -1178,6 +1186,7 @@ model ListingSubmission {
   submittedBy    Account              @relation("SubmissionSubmittedBy", fields: [submittedById], references: [id], onDelete: Restrict)
   decidedBy      Account?             @relation("SubmissionDecidedBy", fields: [decidedById], references: [id], onDelete: Restrict)
   checks         ListingReviewCheck[]
+  lifecycleEvents ListingLifecycleEvent[]
 
   @@unique([listingVersionId, submittedRevision])
   @@unique([listingVersionId], map: "listing_submissions_one_pending_per_version", where: raw("outcome = 'PENDING'"))
@@ -1185,6 +1194,49 @@ model ListingSubmission {
   @@index([baseVersionId])
   @@index([submittedById])
   @@map("listing_submissions")
+}
+
+enum ListingLifecycleAction {
+  WITHDRAWN
+  DISCARDED
+}
+
+/// Draft lifecycle (PRD sections 8, 9 and 23): one append-only row each time a
+/// listing editor withdraws a submission from review (the version returns to
+/// DRAFT at the next revision; the submission becomes WITHDRAWN) or discards a
+/// DRAFT (the version becomes DISCARDED). Names the actor, time, exact version,
+/// revision and, for a withdrawal, submission, with the reason and the explicit
+/// confirmation. Earlier submissions, evidence, checks and decisions are kept.
+/// CHECK: reason is not blank; confirmed is true; the actor's role is
+///        LISTING_EDITOR; a withdrawal names a submission and a discard none.
+/// Unique: one discard per version; one withdrawal per submission. A trigger
+/// accepts a row only for the exact state it records (a DRAFT at that revision
+/// for a discard; an IN_REVIEW version with its pending submission at that
+/// revision for a withdrawal) and refuses UPDATE and DELETE. Triggers on
+/// listing_versions and listing_submissions allow DISCARDED and WITHDRAWN only
+/// after the matching row is recorded, and keep DISCARDED final.
+model ListingLifecycleEvent {
+  id                   String                 @id @default(uuid(7)) @db.Uuid
+  listingVersionId     String                 @map("listing_version_id") @db.Uuid
+  submissionId         String?                @map("submission_id") @db.Uuid
+  action               ListingLifecycleAction
+  actorId              String                 @map("actor_id") @db.Uuid
+  actorPermissionGroup PermissionGroup        @map("actor_permission_group")
+  occurredAt           DateTime               @map("occurred_at") @db.Timestamptz(3)
+  revision             Int
+  reason               String                 @db.VarChar(500)
+  confirmed            Boolean
+  createdAt            DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  listingVersion ListingVersion     @relation(fields: [listingVersionId], references: [id], onDelete: Restrict)
+  submission     ListingSubmission? @relation(fields: [submissionId], references: [id], onDelete: Restrict)
+  actor          Account            @relation("LifecycleActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@unique([listingVersionId], map: "listing_lifecycle_events_one_discard_per_version", where: raw("action = 'DISCARDED'"))
+  @@unique([submissionId], map: "listing_lifecycle_events_one_withdrawal_per_submission", where: raw("action = 'WITHDRAWN'"))
+  @@index([listingVersionId, occurredAt])
+  @@index([actorId])
+  @@map("listing_lifecycle_events")
 }
 
 /// A structured check a designated reviewer completed for one publication

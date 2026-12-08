@@ -161,11 +161,28 @@ export async function reviewQueue(tx) {
     listingVersion: { select: { versionNumber: true, listingType: true, programLocation: { select: PROGRAM_SELECT } } },
   };
   const pending = await tx.listingSubmission.findMany({ where: { outcome: "PENDING", listingVersion: { status: "IN_REVIEW" } }, orderBy: [{ submittedAt: "asc" }, { id: "asc" }], select });
-  const decided = await tx.listingSubmission.findMany({ where: { outcome: { not: "PENDING" } }, orderBy: [{ decidedAt: "desc" }, { id: "desc" }], take: 10, select });
-  return { pending: pending.map(row), decided: decided.map(row) };
+  // A withdrawal is an editor's action, not a decision: it is listed separately, with who withdrew it and why, and
+  // never among the reviewers' decisions.
+  const decided = await tx.listingSubmission.findMany({ where: { outcome: { in: ["CHANGES_REQUESTED", "PUBLISHED"] } }, orderBy: [{ decidedAt: "desc" }, { id: "desc" }], take: 10, select });
+  const withdrawn = await tx.listingSubmission.findMany({
+    where: { outcome: "WITHDRAWN" }, orderBy: [{ updatedAt: "desc" }, { id: "desc" }], take: 10,
+    select: { ...select, lifecycleEvents: { where: { action: "WITHDRAWN" }, take: 1, select: { occurredAt: true, reason: true, actor: { select: { displayName: true } } } } },
+  });
+  return {
+    pending: pending.map(row), decided: decided.map(row),
+    withdrawn: withdrawn.map((s) => ({ ...row(s), withdrawnBy: s.lifecycleEvents[0]?.actor.displayName ?? null, withdrawnAt: s.lifecycleEvents[0]?.occurredAt ?? null, reason: s.lifecycleEvents[0]?.reason ?? null })),
+  };
 }
 
 const FIELD_ORDER = Object.keys(DRAFT_FIELDS);
+
+// The decision and withdrawal record of every submission of a version, newest first. A withdrawal is the editor's
+// action (who, when, why), never a reviewer's decision.
+const historyOf = (submissions) => submissions.map((s) => ({
+  outcome: s.outcome, revision: s.submittedRevision, submittedBy: s.submittedBy.displayName, submittedAt: s.submittedAt, decidedBy: s.decidedBy?.displayName ?? null,
+  decidedAt: s.decidedAt, reason: s.decisionReason, appliedAt: s.appliedConfirmationAt, basis: s.confirmationBasis,
+  withdrawnBy: s.lifecycleEvents[0]?.actor.displayName ?? null, withdrawnAt: s.lifecycleEvents[0]?.occurredAt ?? null, withdrawalReason: s.lifecycleEvents[0]?.reason ?? null,
+}));
 
 // Rows a decision depends on, read in the caller's transaction.
 async function loadCase(tx, versionId) {
@@ -180,6 +197,7 @@ async function loadCase(tx, versionId) {
       id: true, outcome: true, submittedRevision: true, submittedAt: true, submittedById: true, baseVersionId: true, confirmsWholeListing: true, changedFields: true,
       decidedAt: true, decisionReason: true, appliedConfirmationAt: true, confirmationBasis: true,
       submittedBy: { select: { displayName: true } }, decidedBy: { select: { displayName: true } },
+      lifecycleEvents: { where: { action: "WITHDRAWN" }, take: 1, select: { occurredAt: true, reason: true, actor: { select: { displayName: true } } } },
     },
   });
   if (!submissions.length) throw denied();
@@ -227,9 +245,23 @@ export async function reviewDetail(tx, actor, now, versionId) {
   const place = version.programLocation;
   const baseMoved = !published || published.id !== latest.baseVersionId;
   const overdue = Boolean(published) && !isFresh(published, now);
+  const own = latest.submittedById === actor.id;
+  const common = {
+    submission: { id: latest.id, revision: latest.submittedRevision, submittedBy: latest.submittedBy.displayName, submittedAt: latest.submittedAt, wholeListing: latest.confirmsWholeListing, outcome: latest.outcome },
+    version: { id: version.id, number: version.versionNumber, status: version.status, revision: version.revision, providerManaged: version.listingType === "PROVIDER_MANAGED" },
+    place: { program: place.program.name, organization: orgName(place.program.organization), city: place.location.city, state: place.location.state },
+    participation: { status: place.participationStatus, inquiries: place.inquiriesEnabled, applications: place.applicationsEnabled },
+    base: { number: base.versionNumber, confirmedAt: base.lastValidConfirmationAt },
+    current: published && { number: published.versionNumber, confirmedAt: published.lastValidConfirmationAt, expiresAt: freshnessExpiresAt(published) },
+    baseMoved, overdue, own, history: historyOf(submissions),
+  };
+  // Once an editor has withdrawn the submission, or discarded the draft, its content is the editor's own work (or
+  // closed) and is not shown to a reviewer as current: only the submission record and its history remain.
+  if (latest.outcome === "WITHDRAWN" || version.status === "DISCARDED") {
+    return { ...common, closed: true, pending: false, canDecide: false };
+  }
   const minimums = await minimumsFor(tx, version);
   const snapshot = await listingSnapshot(tx, version.id);
-  const own = latest.submittedById === actor.id;
   const wholeOffered = version.listingType === "RESEARCH";
   const planFor = (reviewerWhole) => (pending && published && !baseMoved
     ? confirmationPlan({ listingType: version.listingType, base: published, confirmsWholeListing: pending.confirmsWholeListing, submittedAt: pending.submittedAt, reviewerWhole, now })
@@ -237,13 +269,7 @@ export async function reviewDetail(tx, actor, now, versionId) {
   const shown = (plan) => (plan?.ok ? { at: plan.at, basis: plan.basis, notes: plan.notes } : null);
 
   return {
-    pending: Boolean(pending), submission: { id: latest.id, revision: latest.submittedRevision, submittedBy: latest.submittedBy.displayName, submittedAt: latest.submittedAt, wholeListing: latest.confirmsWholeListing, outcome: latest.outcome },
-    version: { id: version.id, number: version.versionNumber, status: version.status, revision: version.revision, providerManaged: version.listingType === "PROVIDER_MANAGED" },
-    place: { program: place.program.name, organization: orgName(place.program.organization), city: place.location.city, state: place.location.state },
-    participation: { status: place.participationStatus, inquiries: place.inquiriesEnabled, applications: place.applicationsEnabled },
-    base: { number: base.versionNumber, confirmedAt: base.lastValidConfirmationAt },
-    current: published && { number: published.versionNumber, confirmedAt: published.lastValidConfirmationAt, expiresAt: freshnessExpiresAt(published) },
-    baseMoved, overdue, own, canDecide: Boolean(pending) && !own && !baseMoved && !overdue,
+    ...common, closed: false, pending: Boolean(pending), canDecide: Boolean(pending) && !own && !baseMoved && !overdue,
     fields: groups.map((key) => {
       const edit = edits.find((e) => e.fieldKey === key);
       const support = supports(evidence, key, values[key], now);
@@ -261,10 +287,6 @@ export async function reviewDetail(tx, actor, now, versionId) {
       lines: key === "REENTRY_ACCEPTANCE" ? reentryLines(minimums[key].observed) : [],
     })),
     plan: shown(planFor(false)), planWithWhole: wholeOffered ? shown(planFor(true)) : null, wholeOffered,
-    history: submissions.map((s) => ({
-      outcome: s.outcome, revision: s.submittedRevision, submittedBy: s.submittedBy.displayName, submittedAt: s.submittedAt, decidedBy: s.decidedBy?.displayName ?? null,
-      decidedAt: s.decidedAt, reason: s.decisionReason, appliedAt: s.appliedConfirmationAt, basis: s.confirmationBasis,
-    })),
   };
 }
 
@@ -275,8 +297,12 @@ export async function reviewDetail(tx, actor, now, versionId) {
 async function pendingFor(tx, actor, { versionId, submissionId, revision }) {
   const id = idOf(versionId);
   if (!id) throw denied();
-  const { version, pending } = await loadCase(tx, id);
-  if (!pending) throw changed("These changes are no longer waiting for review. They were already decided.");
+  const { version, pending, submissions } = await loadCase(tx, id);
+  if (!pending) {
+    throw changed(submissions[0].outcome === "WITHDRAWN"
+      ? "The editor withdrew these changes from review, so there is nothing to decide. They can be submitted again."
+      : "These changes are no longer waiting for review. They were already decided.");
+  }
   if (idOf(submissionId) !== pending.id || revisionOf(revision) !== pending.submittedRevision || version.revision !== pending.submittedRevision) {
     throw changed("This submission changed after the page was loaded. Open it again to see what is waiting for review.");
   }

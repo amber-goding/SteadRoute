@@ -23,7 +23,7 @@
   <% if (locals.problem) { %>
   <div class="error-summary" role="alert" tabindex="-1" autofocus aria-labelledby="draft-error-title">
     <% if (problem.kind === "changed") { %>
-      <h2 class="error-summary__title" id="draft-error-title">Nothing was saved or submitted</h2>
+      <h2 class="error-summary__title" id="draft-error-title"><%= locals.problemHeading || "Nothing was saved or submitted" %></h2>
       <p><%= problem.message %> The page below shows what is saved now.</p>
     <% } else { %>
       <h2 class="error-summary__title" id="draft-error-title">There is a problem with this draft</h2>
@@ -42,6 +42,7 @@
     <p>Published version <%= published.number %> · <%= published.providerManaged ? "Provider-managed listing" : "Reviewed research listing" %><% if (published.confirmedAt) { %> · Last confirmed <%= formatDay(published.confirmedAt) %><% } %></p>
     <div class="notice">
       <p><strong>No draft yet.</strong> Starting a draft copies this published listing, with its facts and sources. Participants keep seeing the published version. A draft is not published, does not renew the listing's confirmation and does not change whether this program takes inquiries or applications.</p>
+      <% if (lifecycle.closed.length) { %><p>A new draft always starts from the published version shown above. Nothing from an earlier discarded draft, including its proposed changes, evidence, approvals or confirmations, carries into it.</p><% } %>
     </div>
     <form method="post" action="<%= base %>/start">
       <input type="hidden" name="csrf" value="<%= formToken("draft-start", location.id) %>">
@@ -63,11 +64,26 @@
       </li>
       <% } %>
     </ul>
+    <section id="withdraw" aria-labelledby="withdraw-title">
+      <h2 id="withdraw-title">Withdraw from review</h2>
+      <% if (lifecycle.pending) { %>
+      <p>You can take these changes back before a reviewer decides them. The draft becomes editable again at revision <%= draft.revision + 1 %>, and submitting it again needs a new submission, with fresh evidence checks and, if you want one, a new whole-listing confirmation. This does not publish anything. You will be asked for a reason and to confirm.</p>
+      <p><a class="button" href="<%= base %>/withdraw">Withdraw from review…</a></p>
+      <% } else { %>
+      <p>These changes are not waiting for a decision, so there is nothing to withdraw.</p>
+      <% } %>
+    </section>
   <% } else { %>
     <% if (review.returned) { %>
     <div class="notice" id="returned-banner" role="status">
       <p><strong>A reviewer returned these changes.</strong> <%= review.returned.at ? "Returned " + formatTime(review.returned.at) + ". " : "" %>Reason: <%= review.returned.reason %></p>
       <p>Edit the draft below and submit it again. Evidence you recorded for a value that is still unchanged is kept; changed values need new evidence.</p>
+    </div>
+    <% } %>
+    <% if (lifecycle.withdrawn) { %>
+    <div class="notice" id="withdrawn-banner" role="status">
+      <p><strong>Withdrawn from review.</strong> <%= lifecycle.withdrawn.by %> withdrew this draft from review on <%= formatTime(lifecycle.withdrawn.at) %>. Reason: <%= lifecycle.withdrawn.reason %></p>
+      <p>It is editable again. To send it for review you must submit it again: evidence is checked again, you give a new accuracy confirmation, and any whole-listing confirmation must be made again on the exact version shown now. The earlier submission is kept in the history below.</p>
     </div>
     <% } %>
     <div class="notice" id="pending-banner">
@@ -325,6 +341,47 @@
       </form>
       <% } %>
     </section>
+
+    <section id="discard" aria-labelledby="discard-title">
+      <h2 id="discard-title">Discard this draft</h2>
+      <% if (draft.publishedMovedTo || review.blockers.length) { %>
+      <p><strong>This draft can't go to review as it is.</strong> Discarding it closes it and lets you start a new draft from the current published version.</p>
+      <% } %>
+      <p>Discarding closes this draft for good: its proposed changes are never published and are not shown again as current, and a new draft starts from the currently published version, not from this one. Nothing is rebased, and no evidence, approval or whole-listing confirmation transfers. The draft and its history are kept for the record. This does not publish anything or change the listing's confirmation or program participation. You will be asked for a reason and to confirm.</p>
+      <p><a class="button" href="<%= base %>/discard">Discard this draft…</a></p>
+    </section>
+  <% } %>
+
+  <% if (lifecycle.submissions.length) { %>
+  <section id="history" aria-labelledby="history-title">
+    <h2 id="history-title">Earlier submissions of draft <%= draft.number %></h2>
+    <ul class="staff-list">
+      <% for (const item of lifecycle.submissions) { %>
+      <li class="staff-row">
+        <strong><%= item.label %></strong> · revision <%= item.revision %> submitted by <%= item.submittedBy %> on <%= formatTime(item.submittedAt) %>
+        <% if (item.decidedAt) { %><p>Decided by <%= item.decidedBy %> on <%= formatTime(item.decidedAt) %>.</p><% } %>
+        <% if (item.reason) { %><p class="reference">Reviewer's reason: <%= item.reason %></p><% } %>
+        <% if (item.withdrawal) { %><p>Withdrawn by <%= item.withdrawal.by %> on <%= formatTime(item.withdrawal.at) %>.</p><p class="reference">Reason: <%= item.withdrawal.reason %></p><% } %>
+      </li>
+      <% } %>
+    </ul>
+  </section>
+  <% } %>
+
+  <% if (lifecycle.closed.length) { %>
+  <section id="closed" aria-labelledby="closed-title">
+    <h2 id="closed-title">Discarded drafts</h2>
+    <p class="reference">Kept for the record. Their content is not shown and never carries into a new draft.</p>
+    <ul class="staff-list">
+      <% for (const item of lifecycle.closed) { %>
+      <li class="staff-row">
+        <strong>Draft <%= item.number %></strong> · started from version <%= item.baseNumber ?? "(unknown)" %><% if (item.startedBy) { %> by <%= item.startedBy %><% } %> on <%= formatTime(item.startedAt) %>
+        <p>Discarded<% if (item.by) { %> by <%= item.by %><% } %><% if (item.at) { %> on <%= formatTime(item.at) %><% } %> at revision <%= item.revision %>. It had been submitted <%= item.submittedTimes %> time<%= item.submittedTimes === 1 ? "" : "s" %>.</p>
+        <% if (item.reason) { %><p class="reference">Reason: <%= item.reason %></p><% } %>
+      </li>
+      <% } %>
+    </ul>
+  </section>
   <% } %>
 
   <p><a class="action-link" href="/provider/programs/<%= program.id %>/listing">Back to listing responsibilities</a></p>

@@ -2,6 +2,7 @@ import { demoDocAccount } from "../auth/professional-enrollment.js";
 import { StaffProblem, changed, denied, idPattern, reasonText, stateOf } from "../staff/common.js";
 import { createRunner } from "../staff/transaction.js";
 import { draftPage, draftSummary, locationFor, saveDraft, startDraft } from "./listing-drafts.js";
+import { discardDraft, lifecyclePanel, withdrawSubmission } from "./listing-lifecycle.js";
 import { publish, requestChanges, reviewDetail, reviewQueue, submissionPanel, submitDraft } from "./listing-submissions.js";
 import {
   PROVIDER_ROLES, PROVIDER_ROLE_LABELS, PARTICIPATION_BLOCKERS, coversProgram, coversScope, programRepresentatives, providerGrants, providerInteractions,
@@ -147,7 +148,25 @@ export function createProviderWorkspaces({ db, passwordOnlyAccount = demoDocAcco
       return read(token, async (tx, actor, now) => {
         const { program, roles } = await context(tx, actor, now, programId, EDITOR);
         const location = await locationFor(tx, program, locationId);
-        return { ...header(program, roles, actor), ...await draftPage(tx, location), ...await submissionPanel(tx, location, now) };
+        return { ...header(program, roles, actor), ...await draftPage(tx, location), ...await submissionPanel(tx, location, now), ...await lifecyclePanel(tx, location) };
+      });
+    },
+
+    // Takes the exact submission in review back to an editable draft, and closes (discards) the exact open draft.
+    // Both are a listing editor's explicit, confirmed action with a reason: authority, the draft or submission ID and
+    // revision, and the state are all read again inside the transaction that writes. Neither publishes, reinstates,
+    // refreshes a confirmation, or touches the published version, participation or the public catalog.
+    async withdrawSubmission({ token, programId, locationId, draftId, submissionId, revision, body }) {
+      return atomic(token, async (tx, actor, now) => {
+        const { program } = await context(tx, actor, now, programId, EDITOR);
+        return withdrawSubmission(tx, actor, await locationFor(tx, program, locationId), now, { draftId, submissionId, revision, body });
+      });
+    },
+
+    async discardDraft({ token, programId, locationId, draftId, revision, body }) {
+      return atomic(token, async (tx, actor, now) => {
+        const { program } = await context(tx, actor, now, programId, EDITOR);
+        return discardDraft(tx, actor, await locationFor(tx, program, locationId), now, { draftId, revision, body });
       });
     },
 

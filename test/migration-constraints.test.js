@@ -68,7 +68,17 @@ const reentryRow = ({ acceptance = "ACCEPTS", conditions = "NULL", by = `'${S2}'
 const noReentry = { by: "NULL", at: "NULL", type: "NULL", title: "NULL", dated: "NULL" };
 const reentering = (options) => `${inReview}; ${reentryRow(options)}`;
 const WHOLE = `true, '${"a".repeat(64)}'`;
-const REQUIRED = ["IDENTITY", "ARIZONA_LOCATION", "CATEGORY", "REENTRY_ACCEPTANCE", "CONTACT_OR_SOURCE", "CHANGES_AND_EVIDENCE"];
+// Draft lifecycle: a lifecycle event for the version d1 (a discard of a DRAFT, or a withdrawal of the pending submission
+// 5b), and the state changes each one permits. The event is always written BEFORE the state it records changes.
+const lifecycleEvent = ({ version = reviewing, submission = "NULL", action = "DISCARDED", actor = S1, group = "LISTING_EDITOR", revision = 1, reason = "'Fictional: not needed'", confirmed = "true" } = {}) =>
+  `INSERT INTO listing_lifecycle_events (id, listing_version_id, submission_id, action, actor_id, actor_permission_group, occurred_at, revision, reason, confirmed) VALUES (gen_random_uuid(), '${version}', ${submission}, '${action}', '${actor}', '${group}', now(), ${revision}, ${reason}, ${confirmed})`;
+const withdrawalEvent = (options) => lifecycleEvent({ action: "WITHDRAWN", submission: `'${submissionId}'`, ...options });
+const draftD1 = draft().replace("gen_random_uuid()", `'${reviewing}'`);
+const returnToDraft = `UPDATE listing_versions SET status = 'DRAFT', revision = 2 WHERE id = '${reviewing}'`;
+const markWithdrawn = `UPDATE listing_submissions SET outcome = 'WITHDRAWN' WHERE id = '${submissionId}'`;
+const withdrawn = `${withdrawalEvent()}; ${returnToDraft}; ${markWithdrawn}`;
+const discard = `UPDATE listing_versions SET status = 'DISCARDED' WHERE id = '${reviewing}'`;
+const REQUIRED =["IDENTITY", "ARIZONA_LOCATION", "CATEGORY", "REENTRY_ACCEPTANCE", "CONTACT_OR_SOURCE", "CHANGES_AND_EVIDENCE"];
 const allChecks = (keys = REQUIRED) => keys.map((key) => reviewCheck(key)).join("; ");
 const evidence = (cols, vals) =>
   `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${id("e0")}', '${Q1}', 'RESEARCH', 1, now()); INSERT INTO source_evidence (id, listing_version_id, field_key, updated_at, ${cols}) VALUES (gen_random_uuid(), '${id("e0")}', 'summary', now(), ${vals})`;
@@ -310,6 +320,51 @@ const GROUPS = {
     ["a value digest that is not a digest", evidence("source_type, retrieved_at, value_digest, recorded_by_id", `'PUBLIC_DOCUMENT', now(), 'not-a-digest', '${S1}'`), "source_evidence_value_digest_check"],
     ["a value digest in capitals", evidence("source_type, retrieved_at, value_digest, recorded_by_id", `'PUBLIC_DOCUMENT', now(), '${"A".repeat(64)}', '${S1}'`), "source_evidence_value_digest_check"],
     ["a value digest with nobody recording the evidence", evidence("source_type, retrieved_at, value_digest", `'PUBLIC_DOCUMENT', now(), '${"a".repeat(64)}'`), "source_evidence_value_digest_check"],
+  ],
+  // BEFORE-row triggers run before CHECKs and unique indexes, so a case that breaks a state rule reports the trigger's message.
+  "draft lifecycle records": [
+    ["withdrawing a submission: the event, the draft back to editing at the next revision, the submission withdrawn", `${submission()}; ${withdrawn}`, null],
+    ["a submission after a withdrawal, at the next revision", `${submission()}; ${withdrawn}; UPDATE listing_versions SET status = 'IN_REVIEW' WHERE id = '${reviewing}'; ${submissionRow({ revision: 2, sid: id("5c") })}`, null],
+    ["a withdrawal event naming no submission", `${submission()}; ${withdrawalEvent({ submission: "NULL" })}`, "error without constraint: a listing submission is withdrawn only while it is pending, in review, at the recorded revision"],
+    ["a discard event naming a submission", `${draftD1}; ${lifecycleEvent({ submission: `'${submissionId}'` })}`, "listing_lifecycle_events_shape_check"],
+    ["a withdrawal with a blank reason", `${submission()}; ${withdrawalEvent({ reason: "'   '" })}`, "listing_lifecycle_events_reason_check"],
+    ["a discard with a blank reason", `${draftD1}; ${lifecycleEvent({ reason: "'  '" })}`, "listing_lifecycle_events_reason_check"],
+    ["a withdrawal that was not confirmed", `${submission()}; ${withdrawalEvent({ confirmed: "false" })}`, "listing_lifecycle_events_confirmed_check"],
+    ["a discard that was not confirmed", `${draftD1}; ${lifecycleEvent({ confirmed: "false" })}`, "listing_lifecycle_events_confirmed_check"],
+    ["a withdrawal made as a provider manager", `${submission()}; ${withdrawalEvent({ group: "PROVIDER_MANAGER" })}`, "listing_lifecycle_events_actor_role_check"],
+    ["a discard made as intake staff", `${draftD1}; ${lifecycleEvent({ group: "INTAKE_STAFF" })}`, "listing_lifecycle_events_actor_role_check"],
+    ["a discard made as a designated reviewer", `${draftD1}; ${lifecycleEvent({ group: "DESIGNATED_REVIEWER" })}`, "listing_lifecycle_events_actor_role_check"],
+    ["an event by a missing account", `${draftD1}; ${lifecycleEvent({ actor: id("ffff") })}`, "listing_lifecycle_events_actor_id_fkey"],
+    ["a withdrawal of a submission that was already decided", `${submission()}; ${decide(returned)}; ${withdrawalEvent()}`, "error without constraint: a listing submission is withdrawn only while it is pending, in review, at the recorded revision"],
+    ["a withdrawal at another revision than the submission's", `${submission()}; ${withdrawalEvent({ revision: 2 })}`, "error without constraint: a listing submission is withdrawn only while it is pending, in review, at the recorded revision"],
+    ["a withdrawal of a draft that is no longer in review", `${submission()}; ${returnToDraft}; ${withdrawalEvent()}`, "error without constraint: a listing submission is withdrawn only while it is pending, in review, at the recorded revision"],
+    ["a withdrawal naming another version than its submission's", `${submission()}; ${withdrawalEvent({ version: id("b0") })}`, "error without constraint: a listing submission is withdrawn only while it is pending, in review, at the recorded revision"],
+    ["two withdrawal events for one submission", `${submission()}; ${withdrawalEvent()}; ${withdrawalEvent()}`, "listing_lifecycle_events_one_withdrawal_per_submission"],
+    ["marking a submission withdrawn without recording the withdrawal", `${submission()}; ${markWithdrawn}`, "error without constraint: a listing submission is withdrawn only after the withdrawal is recorded"],
+    ["a withdrawn submission carrying a reviewer's decision", `${submission()}; ${withdrawalEvent()}; UPDATE listing_submissions SET outcome = 'WITHDRAWN', decided_by_id = '${S2}', decided_at = now(), decision_reason = 'Fictional' WHERE id = '${submissionId}'`, "listing_submissions_decision_check"],
+    ["publishing a withdrawn submission", `${submission()}; ${reentryRow()}; ${allChecks()}; ${withdrawalEvent()}; ${returnToDraft}; ${markWithdrawn}; ${decide(publishing())}`, "error without constraint: a decided listing submission is final"],
+    ["returning a withdrawn submission", `${submission()}; ${withdrawn}; ${decide(returned)}`, "error without constraint: a decided listing submission is final"],
+    ["a review check on a withdrawn submission", `${submission()}; ${withdrawn}; ${reviewCheck("IDENTITY")}`, "error without constraint: listing_review_checks requires an undecided listing submission"],
+    ["deleting a withdrawn submission", `${submission()}; ${withdrawn}; DELETE FROM listing_submissions`, "error without constraint: listing_submissions is append-only"],
+    ["discarding a draft: the event, then the status", `${draftD1}; ${lifecycleEvent()}; ${discard}`, null],
+    ["a new draft after a discard releases the open-draft slot", `${draftD1}; ${lifecycleEvent()}; ${discard}; ${listing("version_number, status, base_version_id", `3, 'DRAFT', '${id("b0")}'`)}`, null],
+    ["a second open draft while a draft is not discarded", `${draftD1}; ${lifecycleEvent()}; ${listing("version_number, status, base_version_id", `3, 'DRAFT', '${id("b0")}'`)}`, "listing_versions_one_open_draft_per_program_location"],
+    ["discarding a draft without recording the discard", `${draftD1}; ${discard}`, "error without constraint: a listing draft is discarded only after the discard is recorded"],
+    ["discarding at another revision than the one recorded", `${draftD1}; ${lifecycleEvent()}; UPDATE listing_versions SET revision = 2 WHERE id = '${reviewing}'; ${discard}`, "error without constraint: a listing draft is discarded only after the discard is recorded"],
+    ["discarding a version that is in review", `${inReview}; ${discard}`, "error without constraint: only a listing draft can be discarded"],
+    ["discarding a published version", `${draftBase}; UPDATE listing_versions SET status = 'DISCARDED' WHERE id = '${id("b0")}'`, "error without constraint: only a listing draft can be discarded"],
+    ["recording a discard of a version in review", `${submission()}; ${lifecycleEvent()}`, "error without constraint: a listing draft is discarded only while it is a DRAFT at the recorded revision"],
+    ["recording a discard of a published version", `${draftBase}; ${lifecycleEvent({ version: id("b0") })}`, "error without constraint: a listing draft is discarded only while it is a DRAFT at the recorded revision"],
+    ["recording a discard at another revision", `${draftD1}; ${lifecycleEvent({ revision: 2 })}`, "error without constraint: a listing draft is discarded only while it is a DRAFT at the recorded revision"],
+    ["two discard events for one draft", `${draftD1}; ${lifecycleEvent()}; ${lifecycleEvent()}`, "listing_lifecycle_events_one_discard_per_version"],
+    ["reopening a discarded draft", `${draftD1}; ${lifecycleEvent()}; ${discard}; UPDATE listing_versions SET status = 'DRAFT' WHERE id = '${reviewing}'`, "error without constraint: a discarded listing draft is final"],
+    ["publishing a discarded draft", `${draftD1}; ${lifecycleEvent()}; ${discard}; UPDATE listing_versions SET status = 'PUBLISHED' WHERE id = '${reviewing}'`, "error without constraint: a discarded listing draft is final"],
+    ["a discarded version carrying a publication date", `${draftD1}; ${lifecycleEvent()}; UPDATE listing_versions SET status = 'DISCARDED', published_at = now(), published_by_id = '${S1}' WHERE id = '${reviewing}'`, "listing_versions_discarded_check"],
+    ["a discarded version carrying a confirmation date", `${draftD1}; ${lifecycleEvent()}; UPDATE listing_versions SET status = 'DISCARDED', last_valid_confirmation_at = now() WHERE id = '${reviewing}'`, "listing_versions_discarded_check"],
+    ["a discarded version carrying a review", `${draftD1}; ${lifecycleEvent()}; UPDATE listing_versions SET status = 'DISCARDED', reviewed_at = now(), reviewed_by_id = '${S1}' WHERE id = '${reviewing}'`, "listing_versions_discarded_check"],
+    ["a discarded version with no base version", listing("version_number, status", "2, 'DISCARDED'"), "listing_versions_discarded_check"],
+    ["editing a lifecycle event", `${draftD1}; ${lifecycleEvent()}; UPDATE listing_lifecycle_events SET reason = 'Fictional: rewritten'`, "error without constraint: listing_lifecycle_events is append-only"],
+    ["deleting a lifecycle event", `${draftD1}; ${lifecycleEvent()}; DELETE FROM listing_lifecycle_events`, "error without constraint: listing_lifecycle_events is append-only"],
   ],
   // CHECK constraints run alphabetically: conditions, support, unknown, url. Each rejected case breaks one rule.
   "typed reentry acceptance": [
@@ -588,7 +643,7 @@ describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
     const tables = (await db.query("select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")).rows[0].n;
     const checks = (await db.query("select count(*)::int as n from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace")).rows[0].n;
     t.diagnostic(`engine: PGlite 0.4.3 (${version}, WebAssembly, in-process); ${tables} tables; ${checks} CHECK constraints`);
-    assert.equal(tables, 37);
+    assert.equal(tables, 38);
     assert.ok(checks >= 30);
   });
 

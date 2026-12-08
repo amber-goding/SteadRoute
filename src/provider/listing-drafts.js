@@ -19,7 +19,7 @@ export const COPIED_VERSION_TABLES = Object.freeze({
   listing_accessibility_facts: "listingAccessibilityFact", listing_aid_facts: "listingAidFact", listing_reentry_facts: "listingReentryFact", source_evidence: "sourceEvidence",
 });
 // Per-version tables that are deliberately NOT copied: attribution and review history belong to one draft.
-export const UNCOPIED_VERSION_TABLES = Object.freeze(["listing_draft_edits", "listing_submissions"]);
+export const UNCOPIED_VERSION_TABLES = Object.freeze(["listing_draft_edits", "listing_lifecycle_events", "listing_submissions"]);
 
 export const SELECT = {
   id: true, versionNumber: true, status: true, listingType: true, revision: true, baseVersionId: true,
@@ -52,6 +52,7 @@ export async function draftSummary(tx, programLocationId) {
   return {
     status: open.status, number: open.versionNumber, lastEditedAt: open.lastEditedAt, lastEditedBy: open.lastEditedBy?.displayName ?? null,
     changesRequested: open.status === "DRAFT" && latest?.outcome === "CHANGES_REQUESTED",
+    withdrawn: open.status === "DRAFT" && latest?.outcome === "WITHDRAWN",
   };
 }
 

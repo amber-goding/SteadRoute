@@ -30,6 +30,19 @@
     <% } %>
   </ul>
   <% } %>
+  <% if (withdrawn.length) { %>
+  <h2>Withdrawn by editors</h2>
+  <p class="reference">An editor took these changes back before any decision. They are not decisions, and their content is not shown here as current.</p>
+  <ul class="staff-list">
+    <% for (const item of withdrawn) { %>
+    <li class="staff-row">
+      <a class="action-link" href="/provider/reviews/<%= item.versionId %>"><%= item.program %> · <%= item.city %>, <%= item.state %> · draft <%= item.number %></a>
+      <p>Withdrawn<% if (item.withdrawnBy) { %> by <%= item.withdrawnBy %><% } %><% if (item.withdrawnAt) { %> on <%= formatTime(item.withdrawnAt) %><% } %>.</p>
+      <% if (item.reason) { %><p class="reference">Reason: <%= item.reason %></p><% } %>
+    </li>
+    <% } %>
+  </ul>
+  <% } %>
   <p><a class="action-link" href="/professional">Return to professional workspace</a></p>
   <%- include("../professional/session-controls") %>
 </section>
