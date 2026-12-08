@@ -1,7 +1,7 @@
 import { evidenceField } from "../catalog/format.js";
 import { freshnessExpiresAt, isFresh } from "../catalog/freshness.js";
 import { StaffProblem, changed, denied, idPattern, reasonText } from "../staff/common.js";
-import { DRAFT_FIELDS, GROUP_LABELS, REENTRY_GROUP, changedGroups, describe, editableValues } from "./listing-draft.js";
+import { DRAFT_FIELDS, GROUP_LABELS, REENTRY_GROUP, changedGroups, describe, editableValues, waitGroupOf } from "./listing-draft.js";
 import { SELECT, openOf, publishedOf } from "./listing-drafts.js";
 import {
   CHANGES_CHECK, CHECK_LABELS, EVIDENCE_PROBLEMS, MINIMUM_CHECKS, OVERDUE_MESSAGE, REENTRY_LABELS, REQUIRED_CHECKS, WHOLE_CHECK,
@@ -9,6 +9,10 @@ import {
 } from "./listing-review.js";
 import { FACT_SELECT, confirmProposal, currentProposal, isReentryEvidence, meaningChanged, proposalAsSubmitted, reentryView, wordingPreview } from "./listing-reentry.js";
 import { REENTRY_SELECT, listingSnapshot } from "./listing-snapshot.js";
+import {
+  WAIT_DEFS, WAIT_SELECT, confirmWait, confirmedWaitRows, currentWaitProposals, evidenceDefOf, removesNote, rowFor, waitBlock, waitDefOf, waitMeaningChanged, waitObserved, waitProposalsAsSubmitted,
+  waitSupport, waitView, wordingPreview as waitWordingPreview,
+} from "./listing-waits.js";
 
 // Publication review (PRD sections 8 and 9). An authorized listing editor submits the exact draft ID and revision;
 // the draft is then IN_REVIEW and locked (the draft service only ever edits DRAFT versions). A designated reviewer
@@ -20,6 +24,7 @@ import { REENTRY_SELECT, listingSnapshot } from "./listing-snapshot.js";
 
 const OWN_SUBMISSION = "You submitted these changes, so another designated reviewer must decide them.";
 const OWN_PROPOSAL = "You proposed the reentry acceptance in these changes, so another designated reviewer must decide them. A proposal is confirmed only by someone who did not propose it.";
+const OWN_WAIT_PROPOSAL = "You proposed a waiting-period value in these changes, so another designated reviewer must decide them. A proposal is confirmed only by someone who did not propose it.";
 const idOf = (value) => (typeof value === "string" && idPattern.test(value) ? value.toLowerCase() : null);
 const revisionOf = (value) => (typeof value === "string" && /^[1-9]\d{0,8}$/.test(value) ? Number(value) : null);
 
@@ -86,9 +91,14 @@ export async function submissionPanel(tx, location, now) {
   // A reentry acceptance proposal is a change to review, with its own support. One that can't be published (a value
   // that is not a supported acceptance, or support that has aged out) is not submitted at all, and says why.
   const proposal = await currentProposal(tx, open.id);
-  if (base && !groups.length && !proposal) blockers.push("Nothing to review yet: this draft has no changes from its base version.");
+  // Each waiting-period proposal is a change to review too, with its own support. One whose support has aged out is not
+  // submitted at all, and says why. Every state, including Not yet confirmed, can otherwise be submitted.
+  const waitProposals = await currentWaitProposals(tx, open.id);
+  if (base && !groups.length && !proposal && !waitProposals.length) blockers.push("Nothing to review yet: this draft has no changes from its base version.");
   const block = proposal ? proposalBlock(proposal, now) : null;
   if (block) blockers.push(block);
+  const waitBlocks = waitProposals.map((p) => ({ p, block: waitBlock(p, now) }));
+  for (const item of waitBlocks) if (item.block) blockers.push(item.block);
   const evidence = await proposalEvidence(tx, open.id);
   const wholeAllowed = Boolean(base) && base.listingType === "PROVIDER_MANAGED";
   return {
@@ -97,6 +107,10 @@ export async function submissionPanel(tx, location, now) {
       groups: [
         ...groups.map((key) => ({ key, label: DRAFT_FIELDS[key], evidence: evidenceView(supports(evidence, key, values[key], now)), lapsed: lapsed(evidence, key, values[key], now) })),
         ...(proposal ? [{ key: REENTRY_GROUP, label: GROUP_LABELS[REENTRY_GROUP], own: true, evidence: block ? null : proposalSupport(proposal), lapsed: null }] : []),
+        ...waitBlocks.map(({ p, block: why }) => {
+          const group = waitGroupOf(p.activity).group;
+          return { key: group, label: GROUP_LABELS[group], own: true, evidence: why || p.state === "UNKNOWN" ? null : waitSupport(p), lapsed: null, resets: p.state === "UNKNOWN" };
+        }),
       ],
     },
   };
@@ -125,10 +139,17 @@ export async function submitDraft(tx, actor, location, now, { draftId, revision,
   // the proposal, so it needs no evidence entry here, but it is judged again as of now: a proposal that is not a
   // supported acceptance, or whose support has aged out, is never submitted.
   const proposal = await currentProposal(tx, draft.id);
-  const groups = [...columnGroups, ...(proposal ? [REENTRY_GROUP] : [])];
+  // A waiting-period proposal is a changed group of its own, one per activity, judged the same way: its support is
+  // recorded with the proposal and checked again as of now.
+  const waitProposals = await currentWaitProposals(tx, draft.id);
+  const groups = [...columnGroups, ...(proposal ? [REENTRY_GROUP] : []), ...waitProposals.map((p) => waitGroupOf(p.activity).group)];
   if (!groups.length) throw changed("Nothing to review: this draft has no changes from base version " + published.versionNumber + ".");
   const block = proposal ? proposalBlock(proposal, now) : null;
   if (block) throw changed(`${block} Nothing was submitted.`);
+  for (const waitProposal of waitProposals) {
+    const waitReason = waitBlock(waitProposal, now);
+    if (waitReason) throw changed(`${waitReason} Nothing was submitted.`);
+  }
 
   const recorded = await proposalEvidence(tx, draft.id);
   const missing = columnGroups.filter((key) => !supports(recorded, key, values[key], now));
@@ -273,7 +294,11 @@ export async function reviewDetail(tx, actor, now, versionId) {
   // Independent review: nobody decides a submission they made, or one carrying a reentry value they proposed.
   const proposal = latest.changedFields.includes(REENTRY_GROUP) ? await proposalAsSubmitted(tx, version.id, latest.submittedAt) : null;
   const ownProposal = Boolean(proposal) && proposal.proposedById === actor.id;
-  const own = latest.submittedById === actor.id || ownProposal;
+  // The same for any waiting-period value in the submission.
+  const waitDefs = WAIT_DEFS.filter((def) => latest.changedFields.includes(def.group));
+  const waitProposals = waitDefs.length ? await waitProposalsAsSubmitted(tx, version.id, latest.submittedAt, waitDefs) : [];
+  const ownWait = waitProposals.some((p) => p.proposedById === actor.id);
+  const own = latest.submittedById === actor.id || ownProposal || ownWait;
   const common = {
     submission: { id: latest.id, revision: latest.submittedRevision, submittedBy: latest.submittedBy.displayName, submittedAt: latest.submittedAt, wholeListing: latest.confirmsWholeListing, outcome: latest.outcome },
     version: { id: version.id, number: version.versionNumber, status: version.status, revision: version.revision, providerManaged: version.listingType === "PROVIDER_MANAGED" },
@@ -281,7 +306,7 @@ export async function reviewDetail(tx, actor, now, versionId) {
     participation: { status: place.participationStatus, inquiries: place.inquiriesEnabled, applications: place.applicationsEnabled },
     base: { number: base.versionNumber, confirmedAt: base.lastValidConfirmationAt },
     current: published && { number: published.versionNumber, confirmedAt: published.lastValidConfirmationAt, expiresAt: freshnessExpiresAt(published) },
-    baseMoved, overdue, own, ownReason: latest.submittedById === actor.id ? "submission" : ownProposal ? "proposal" : null, history: historyOf(submissions),
+    baseMoved, overdue, own, ownReason: latest.submittedById === actor.id ? "submission" : ownProposal ? "proposal" : ownWait ? "waits" : null, history: historyOf(submissions),
   };
   // Once an editor has withdrawn the submission, or discarded the draft, its content is the editor's own work (or
   // closed) and is not shown to a reviewer as current: only the submission record and its history remain.
@@ -300,6 +325,21 @@ export async function reviewDetail(tx, actor, now, versionId) {
     key: REENTRY_GROUP, label: GROUP_LABELS[REENTRY_GROUP], previous: reentryView(previousFact, "CONFIRMED"), proposed: reentryView(proposal, "PROPOSED"),
     support: proposalSupport(proposal), block: proposalBlock(proposal, now), wording: wordingPreview(statement, previousFact, proposal),
   };
+  // For each waiting-period proposal: the value it would replace (the base version's confirmed value, exactly as that
+  // reviewer recorded it), the proposal, its support and what participants would read.
+  const baseWaitRows = waitProposals.length ? await confirmedWaitRows(tx, latest.baseVersionId) : [];
+  const waitFacts = waitProposals.length
+    ? await tx.listingFact.findMany({ where: { listingVersionId: version.id, factKey: { in: WAIT_DEFS.map((d) => d.factKey) } }, select: { factKey: true, state: true, statement: true } })
+    : [];
+  const waits = waitProposals.map((p) => {
+    const def = waitDefOf(p.activity);
+    const previousRow = rowFor(baseWaitRows, p.activity);
+    return {
+      key: def.group, label: GROUP_LABELS[def.group], activity: def.activity, previous: waitView(def, previousRow, "CONFIRMED"), proposed: waitView(def, p, "PROPOSED"),
+      support: waitSupport(p), block: pending ? waitBlock(p, now) : null, removesNote: removesNote(previousRow, p), meaningChanged: waitMeaningChanged(previousRow, p),
+      wording: waitWordingPreview(def, waitFacts.find((f) => f.factKey === def.factKey) ?? null, previousRow, p),
+    };
+  });
   const planFor = (reviewerWhole) => (pending && published && !baseMoved
     ? confirmationPlan({ listingType: version.listingType, base: published, confirmsWholeListing: pending.confirmsWholeListing, submittedAt: pending.submittedAt, reviewerWhole, now })
     : null);
@@ -317,12 +357,18 @@ export async function reviewDetail(tx, actor, now, versionId) {
       };
     }),
     reentry,
-    unchangedLabels: [...FIELD_ORDER.filter((key) => !groups.includes(key)).map((key) => DRAFT_FIELDS[key]), ...(reentry ? [] : [GROUP_LABELS[REENTRY_GROUP]])],
+    waits,
+    unchangedLabels: [
+      ...FIELD_ORDER.filter((key) => !groups.includes(key)).map((key) => DRAFT_FIELDS[key]), ...(reentry ? [] : [GROUP_LABELS[REENTRY_GROUP]]),
+      ...WAIT_DEFS.filter((def) => !waits.some((w) => w.activity === def.activity)).map((def) => GROUP_LABELS[def.group]),
+    ],
     // Copied evidence is withdrawn on publication when its field changed. For reentry acceptance that means the proposal
     // changes what the value means (acceptance or conditions); new support for the same meaning withdraws nothing.
     copied: copied.map((row) => ({
       ...evidenceView(row), field: evidenceField(row.fieldKey),
-      changes: isReentryEvidence(row) ? Boolean(proposal) && meaningChanged(previousFact, proposal) : latest.changedFields.includes(row.fieldKey),
+      changes: isReentryEvidence(row) ? Boolean(proposal) && meaningChanged(previousFact, proposal)
+        : evidenceDefOf(row) ? Boolean(waits.find((w) => w.activity === evidenceDefOf(row).activity)?.meaningChanged)
+        : latest.changedFields.includes(row.fieldKey),
     })),
     unknowns: snapshot.unknowns, snapshot,
     minimums: Object.keys(MINIMUM_CHECKS).map((key) => ({
@@ -359,7 +405,20 @@ async function pendingFor(tx, actor, { versionId, submissionId, revision }) {
     if (!proposal) throw changed("The reentry acceptance proposal these changes name is no longer on the draft. Request changes instead.");
     if (proposal.proposedById === actor.id) throw changed(OWN_PROPOSAL);
   }
-  return { version, pending, proposal };
+  // The same for each waiting-period proposal the submission names: the current one on the locked draft is the one that was
+  // submitted, and whoever proposed it can't confirm (or return) it.
+  const waits = [];
+  const named = WAIT_DEFS.filter((def) => pending.changedFields.includes(def.group));
+  if (named.length) {
+    const current = await currentWaitProposals(tx, version.id);
+    for (const def of named) {
+      const found = current.find((p) => p.activity === def.activity);
+      if (!found) throw changed("A waiting-period proposal these changes name is no longer on the draft. Request changes instead.");
+      if (found.proposedById === actor.id) throw changed(OWN_WAIT_PROPOSAL);
+      waits.push(found);
+    }
+  }
+  return { version, pending, proposal, waits };
 }
 
 // Returns the draft to its editors with the reviewer's reason. The revision moves on, so pages opened before the
@@ -384,7 +443,7 @@ export async function requestChanges(tx, actor, now, form) {
 // superseded and this one published in one transaction, with the freshness clock set from a valid confirmation
 // and never from the click.
 export async function publish(tx, actor, now, form) {
-  const { version, pending, proposal } = await pendingFor(tx, actor, form);
+  const { version, pending, proposal, waits } = await pendingFor(tx, actor, form);
   const body = form.body;
   const published = await publishedOf(tx, version.programLocationId);
   if (!published || published.id !== pending.baseVersionId) throw changed("The published listing changed after these changes were submitted, so they can't be published. Request changes instead.");
@@ -412,6 +471,9 @@ export async function publish(tx, actor, now, form) {
       outOfDate.length && `Evidence recorded for ${outOfDate.map((k) => DRAFT_FIELDS[k]).join(", ")} no longer qualifies (${[...new Set(outOfDate.map((k) => lapsed(evidence, k, values[k], now).problem))].join("; ")}). Request changes so the editor can record replacement evidence.`,
     ].filter(Boolean).join(" ");
   }
+  // A waiting-period proposal's support is judged again as of now, like any evidence: it can age out while a submission waits.
+  const waitReasons = waits.map((p) => waitBlock(p, now)).filter(Boolean);
+  if (waitReasons.length) errors[CHANGES_CHECK] = [errors[CHANGES_CHECK], ...waitReasons, "Request changes so the editor can record current support."].filter(Boolean).join(" ");
   // A whole-listing review confirms the exact version and revision the reviewer was shown.
   const snapshot = whole ? await listingSnapshot(tx, version.id, now) : null;
   if (whole && body?.snapshot !== snapshot.digest) {
@@ -426,8 +488,10 @@ export async function publish(tx, actor, now, form) {
   const observed = {
     ...Object.fromEntries(Object.keys(MINIMUM_CHECKS).map((key) => [key, minimums[key].observed])),
     [CHANGES_CHECK]: {
-      changed: [...groups, ...(proposal ? [REENTRY_GROUP] : [])], evidence: Object.fromEntries(groups.map((key) => [key, supports(evidence, key, values[key], now).id])),
+      changed: [...groups, ...(proposal ? [REENTRY_GROUP] : []), ...waits.map((p) => waitGroupOf(p.activity).group)],
+      evidence: Object.fromEntries(groups.map((key) => [key, supports(evidence, key, values[key], now).id])),
       ...(proposal ? { reentryProposal: proposal.id } : {}),
+      ...(waits.length ? { waitProposals: Object.fromEntries(waits.map((p) => [p.activity, waitObserved(p)])) } : {}),
     },
     ...(whole ? { [WHOLE_CHECK]: { baseVersion: published.versionNumber, reviewedAt: now.toISOString(), revision: version.revision, snapshotDigest: snapshot.digest } } : {}),
   };
@@ -450,6 +514,17 @@ export async function publish(tx, actor, now, form) {
     ? await confirmProposal(tx, version, proposal, await tx.listingReentryFact.findUnique({ where: { listingVersionId: published.id }, select: FACT_SELECT }), actor, now)
     : null;
 
+  // Each waiting-period proposal likewise becomes the version's confirmed wait for its activity only here, with the deciding
+  // reviewer, the decision time and the proposal's support, and the public timing statement follows the confirmed value when
+  // what it means changes. The earlier confirmed values and statements stay on the superseded version.
+  const confirmedWaits = [];
+  for (const waitProposal of waits) {
+    const previous = await tx.listingWaitPeriod.findUnique({
+      where: { listingVersionId_activity: { listingVersionId: published.id, activity: waitProposal.activity } }, select: WAIT_SELECT,
+    });
+    confirmedWaits.push(await confirmWait(tx, version, waitDefOf(waitProposal.activity), waitProposal, previous, actor, now));
+  }
+
   // Evidence that does not certify the published content stays for history but is withdrawn: copied evidence for
   // a field whose value changed, and evidence recorded for a value that was not the one published.
   const certifying = new Set(groups.map((key) => supports(evidence, key, values[key], now).id));
@@ -467,6 +542,7 @@ export async function publish(tx, actor, now, form) {
   return {
     number: version.versionNumber, program: version.programLocation.program.name, basis: plan.basis, at: plan.at, previous: published.versionNumber,
     reentry: proposal ? { acceptance: proposal.acceptance, statement: wording.statement } : null,
+    waits: confirmedWaits,
   };
 }
 

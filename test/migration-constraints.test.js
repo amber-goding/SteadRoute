@@ -78,6 +78,27 @@ const withdrawProposal = `UPDATE listing_reentry_proposals SET withdrawn_at = no
 const toReview = `UPDATE listing_versions SET status = 'IN_REVIEW' WHERE id = '${reviewing}'`;
 const PROPOSED = "ARRAY['reentryAcceptance']";
 const proposed = (options, fields = PROPOSED) => `${proposing(options)}; ${toReview}; ${submissionRow({ fields })}`;
+// A waiting-period proposal (one activity of the draft d1: an editor's proposed value, with no reviewer columns), and the
+// confirmed listing_wait_periods row a publication of it writes on that version.
+const waitProposalId = id("bb1");
+const waitProposalRow = ({ version = reviewing, activity = "VISITORS", state = "CONFIRMED", days = "3", note = "NULL", type = "'PROVIDER_CONFIRMATION'", title = "'Fictional office letter'", url = "NULL", dated = "now()", by = S1, withdrawn = "NULL", revision = 1, pid = waitProposalId } = {}) =>
+  `INSERT INTO listing_wait_proposals (id, listing_version_id, activity, state, days, note, support_source_type, support_title, support_url, support_dated_at, proposed_by_id, proposed_at, revision, withdrawn_at, updated_at) VALUES ('${pid}', '${version}', '${activity}', '${state}', ${days}, ${note}, ${type}, ${title}, ${url}, ${dated}, '${by}', now(), ${revision}, ${withdrawn}, now())`;
+const noWaitSupport = { type: "NULL", title: "NULL", dated: "NULL" };
+const waiting = (options) => `${draft().replace("gen_random_uuid()", `'${reviewing}'`)}; ${waitProposalRow(options)}`;
+const withdrawWait = `UPDATE listing_wait_proposals SET withdrawn_at = now() WHERE id = '${waitProposalId}'`;
+const WAIT_PROPOSED = "ARRAY['waitVisitors']";
+const proposedWait = (options, fields = WAIT_PROPOSED) => `${waiting(options)}; ${toReview}; ${submissionRow({ fields })}`;
+// The confirmed row of a version, as a publication writes it: the deciding reviewer, the decision time and the support.
+const confirmedRow = ({ version = reviewing, activity = "VISITORS", state = "CONFIRMED", days = "3", note = "NULL", by = `'${S2}'`, at = "now()", type = "'PROVIDER_CONFIRMATION'", title = "'Fictional office letter'", url = "NULL", dated = "now()", wid = id("da9") } = {}) =>
+  `INSERT INTO listing_wait_periods (id, listing_version_id, activity, state, days, note, reviewed_by_id, reviewed_at, support_source_type, support_title, support_url, support_dated_at, updated_at) VALUES ('${wid}', '${version}', '${activity}', '${state}', ${days}, ${note}, ${by}, ${at}, ${type}, ${title}, ${url}, ${dated}, now())`;
+const noConfirmedSupport = { type: "NULL", title: "NULL", dated: "NULL" };
+// A confirmed wait that a reviewer confirmed, on its own listing version (like wait()).
+const confirming = (options) =>
+  `INSERT INTO listing_versions (id, program_location_id, listing_type, version_number, updated_at) VALUES ('${factVersion}', '${Q1}', 'RESEARCH', 1, now()) ON CONFLICT DO NOTHING; ${confirmedRow({ version: factVersion, ...options })}`;
+const GUARD_NAMES = "error without constraint: a listing submission names a waiting-period proposal exactly when its draft has one for that activity";
+const GUARD_OWN = "error without constraint: nobody decides a listing submission containing a waiting-period value they proposed";
+const GUARD_EXACT = "error without constraint: a waiting-period proposal is published only when the deciding reviewer has confirmed that exact value";
+const GUARD_REENTRY = "error without constraint: a listing submission is published only when reentry acceptance is recorded as accepted";
 const WHOLE = `true, '${"a".repeat(64)}'`;
 // Draft lifecycle: a lifecycle event for the version d1 (a discard of a DRAFT, or a withdrawal of the pending submission
 // 5b), and the state changes each one permits. The event is always written BEFORE the state it records changes.
@@ -492,6 +513,148 @@ const GROUPS = {
     ["returning changes on a proposal that the program does not accept", `${proposed({ acceptance: "DOES_NOT_ACCEPT" })}; ${decide(returned)}`, null],
     ["returning changes on an unknown proposal", `${proposed({ acceptance: "UNKNOWN", ...noProposalSupport })}; ${decide(returned)}`, null],
   ],
+  // The confirmed value's new columns: who confirmed it, when, and what supported it. CHECKs run alphabetically: days, note,
+  // review, support, support_source, support_url.
+  "typed waiting periods: reviewer and support": [
+    ["a confirmed wait with its reviewer, time and support", confirming(), null],
+    ["a confirmed wait of 0 days with its reviewer and support", confirming({ days: "0" }), null],
+    ["a confirmed wait of 2147483647 days with its reviewer and support", confirming({ days: "2147483647" }), null],
+    ["a conditional wait with its note, reviewer and support", confirming({ state: "CONDITIONAL", days: "NULL", note: "'Fictional: by arrangement with staff'" }), null],
+    ["an indefinite wait with its note, reviewer and support", confirming({ state: "INDEFINITE", days: "NULL", note: "'Fictional: held until staff approval'" }), null],
+    ["a confirmed wait with a public webpage as support", confirming({ type: "'PUBLIC_WEBPAGE'", url: "'https://example.org/fictional-program'" }), null],
+    ["a confirmed wait with a public document as support", confirming({ type: "'PUBLIC_DOCUMENT'", url: "'http://example.org/fictional.pdf'" }), null],
+    ["an unknown wait that a reviewer reset, with no support", confirming({ state: "UNKNOWN", days: "NULL", ...noConfirmedSupport }), null],
+    ["a seeded wait that no individual reviewer confirmed", confirming({ by: "NULL", at: "NULL", ...noConfirmedSupport }), null],
+    ["a reviewer without a review time", confirming({ at: "NULL" }), "listing_wait_periods_review_check"],
+    ["a review time without a reviewer", confirming({ by: "NULL" }), "listing_wait_periods_review_check"],
+    ["a reviewed stated wait without a support source type", confirming({ type: "NULL" }), "listing_wait_periods_support_check"],
+    ["a reviewed stated wait without a support date", confirming({ dated: "NULL" }), "listing_wait_periods_support_check"],
+    ["a reviewed stated wait without a support title", confirming({ title: "NULL" }), "listing_wait_periods_support_check"],
+    ["a reviewed stated wait with a blank support title", confirming({ title: "'   '" }), "listing_wait_periods_support_check"],
+    ["a reviewed stated wait with a tab-and-newline support title", confirming({ title: String.raw`E'\t\n'` }), "listing_wait_periods_support_check"],
+    ["a reviewed stated wait with a no-break, em and ideographic space support title", confirming({ title: String.raw`E'  　'` }), "listing_wait_periods_support_check"],
+    ["support recorded for a wait nobody individually confirmed", confirming({ by: "NULL", at: "NULL" }), "listing_wait_periods_support_check"],
+    ["support recorded for a wait a reviewer reset to unknown", confirming({ state: "UNKNOWN", days: "NULL" }), "listing_wait_periods_support_check"],
+    ["support recorded as a reviewer's own contact", confirming({ type: "'REVIEWER_CONTACT'" }), "listing_wait_periods_support_source_check"],
+    ["an address on a provider confirmation", confirming({ url: "'https://example.org/private'" }), "listing_wait_periods_support_url_check"],
+    ["a public webpage without an address", confirming({ type: "'PUBLIC_WEBPAGE'" }), "listing_wait_periods_support_url_check"],
+    ["a javascript: address", confirming({ type: "'PUBLIC_WEBPAGE'", url: "'javascript:alert(1)'" }), "listing_wait_periods_support_url_check"],
+    ["an address with a space", confirming({ type: "'PUBLIC_DOCUMENT'", url: "'https://example.org/a b'" }), "listing_wait_periods_support_url_check"],
+    ["a wait confirmed by a missing account", confirming({ by: `'${id("ffff")}'` }), "listing_wait_periods_reviewed_by_id_fkey"],
+    ["a reviewed confirmed wait of -1 days still breaks the days rule", confirming({ days: "-1" }), "listing_wait_periods_days_check"],
+    ["a reviewed conditional wait without its note still breaks the note rule", confirming({ state: "CONDITIONAL", days: "NULL" }), "listing_wait_periods_note_check"],
+  ],
+  // A proposal is an editor's value: it names who proposed it and when and has no reviewer columns. BEFORE-row triggers run
+  // before CHECKs; CHECKs run alphabetically: days, note, revision, source, support, unknown, url, withdrawn.
+  "waiting-period proposals": [
+    ["a confirmed proposal with a provider confirmation as support", waiting(), null],
+    ["a confirmed proposal of 0 days (an immediate start)", waiting({ days: "0" }), null],
+    ["a confirmed proposal of 2147483647 days", waiting({ days: "2147483647" }), null],
+    ["a confirmed proposal with a limitation note", waiting({ activity: "WORK_START", days: "0", note: "'Fictional: overnight shifts require staff approval'" }), null],
+    ["a confirmed proposal with a note of exactly 300 characters", waiting({ note: `'${"x".repeat(300)}'` }), null],
+    ["a conditional proposal naming its conditions", waiting({ activity: "PERSONAL_OUTINGS", state: "CONDITIONAL", days: "NULL", note: "'Fictional: by arrangement with staff'" }), null],
+    ["an indefinite proposal explaining itself", waiting({ activity: "PHONE_USE", state: "INDEFINITE", days: "NULL", note: "'Fictional: held until staff approval'" }), null],
+    ["a proposal with a public webpage as support", waiting({ type: "'PUBLIC_WEBPAGE'", url: "'https://example.org/fictional-program'" }), null],
+    ["a proposal with a public document as support", waiting({ type: "'PUBLIC_DOCUMENT'", url: "'http://example.org/fictional.pdf'" }), null],
+    ["an unknown proposal storing nothing else", waiting({ state: "UNKNOWN", days: "NULL", ...noWaitSupport }), null],
+    ["proposals for all four activities of one draft", `${waiting()}; ${waitProposalRow({ pid: id("bb2"), activity: "WORK_START" })}; ${waitProposalRow({ pid: id("bb3"), activity: "PERSONAL_OUTINGS" })}; ${waitProposalRow({ pid: id("bb4"), activity: "PHONE_USE" })}`, null],
+    ["a new proposal after the earlier one was withdrawn", `${waiting()}; ${withdrawWait}; ${waitProposalRow({ pid: id("bb2"), revision: 2 })}`, null],
+    ["a confirmed proposal without days", waiting({ days: "NULL" }), "listing_wait_proposals_days_check"],
+    ["a confirmed proposal of -1 days", waiting({ days: "-1" }), "listing_wait_proposals_days_check"],
+    ["an unknown proposal with days", waiting({ state: "UNKNOWN", ...noWaitSupport }), "listing_wait_proposals_days_check"],
+    ["a conditional proposal with days", waiting({ state: "CONDITIONAL", note: "'Fictional: by arrangement'" }), "listing_wait_proposals_days_check"],
+    ["an indefinite proposal with days", waiting({ state: "INDEFINITE", note: "'Fictional: held until staff approval'" }), "listing_wait_proposals_days_check"],
+    ["an unknown proposal with a note", waiting({ state: "UNKNOWN", days: "NULL", note: "'Fictional note'", ...noWaitSupport }), "listing_wait_proposals_note_check"],
+    ["a conditional proposal without a note", waiting({ state: "CONDITIONAL", days: "NULL" }), "listing_wait_proposals_note_check"],
+    ["an indefinite proposal without a note", waiting({ state: "INDEFINITE", days: "NULL" }), "listing_wait_proposals_note_check"],
+    ["a conditional proposal with a blank note", waiting({ state: "CONDITIONAL", days: "NULL", note: "'   '" }), "listing_wait_proposals_note_check"],
+    ["a conditional proposal with a tab-and-newline note", waiting({ state: "CONDITIONAL", days: "NULL", note: String.raw`E'\t\n'` }), "listing_wait_proposals_note_check"],
+    ["a confirmed proposal with only spaces as its note", waiting({ note: "'   '" }), "listing_wait_proposals_note_check"],
+    ["a confirmed proposal with a no-break, em and ideographic space note", waiting({ note: String.raw`E'  　'` }), "listing_wait_proposals_note_check"],
+    ["a proposal at revision zero", waiting({ revision: 0 }), "listing_wait_proposals_revision_check"],
+    ["support recorded as a reviewer's own contact", waiting({ type: "'REVIEWER_CONTACT'" }), "listing_wait_proposals_source_check"],
+    ["a confirmed proposal without a support source type", waiting({ type: "NULL" }), "listing_wait_proposals_support_check"],
+    ["a confirmed proposal without a support date", waiting({ dated: "NULL" }), "listing_wait_proposals_support_check"],
+    ["a confirmed proposal without a support title", waiting({ title: "NULL" }), "listing_wait_proposals_support_check"],
+    ["a confirmed proposal with a blank support title", waiting({ title: "'   '" }), "listing_wait_proposals_support_check"],
+    ["a confirmed proposal with a tab-and-newline support title", waiting({ title: String.raw`E'\t\n'` }), "listing_wait_proposals_support_check"],
+    ["a confirmed proposal with a no-break, em and ideographic space support title", waiting({ title: String.raw`E'  　'` }), "listing_wait_proposals_support_check"],
+    ["a conditional proposal without support", waiting({ state: "CONDITIONAL", days: "NULL", note: "'Fictional: by arrangement'", ...noWaitSupport }), "listing_wait_proposals_support_check"],
+    ["an indefinite proposal without support", waiting({ state: "INDEFINITE", days: "NULL", note: "'Fictional: held until staff approval'", ...noWaitSupport }), "listing_wait_proposals_support_check"],
+    ["an unknown proposal with a support title", waiting({ state: "UNKNOWN", days: "NULL", ...noWaitSupport, title: "'Fictional letter'" }), "listing_wait_proposals_unknown_check"],
+    ["an unknown proposal with a support source type", waiting({ state: "UNKNOWN", days: "NULL", ...noWaitSupport, type: "'PROVIDER_CONFIRMATION'" }), "listing_wait_proposals_unknown_check"],
+    ["an unknown proposal with a support date", waiting({ state: "UNKNOWN", days: "NULL", ...noWaitSupport, dated: "now()" }), "listing_wait_proposals_unknown_check"],
+    ["an address on a provider confirmation", waiting({ url: "'https://example.org/private'" }), "listing_wait_proposals_url_check"],
+    ["a public webpage without an address", waiting({ type: "'PUBLIC_WEBPAGE'" }), "listing_wait_proposals_url_check"],
+    ["a javascript: address", waiting({ type: "'PUBLIC_WEBPAGE'", url: "'javascript:alert(1)'" }), "listing_wait_proposals_url_check"],
+    ["an address with a space", waiting({ type: "'PUBLIC_DOCUMENT'", url: "'https://example.org/a b'" }), "listing_wait_proposals_url_check"],
+    ["a withdrawal dated before the proposal", `${waiting()}; UPDATE listing_wait_proposals SET withdrawn_at = proposed_at - interval '1 day' WHERE id = '${waitProposalId}'`, "listing_wait_proposals_withdrawn_check"],
+    ["two current proposals for one draft and activity", `${waiting()}; ${waitProposalRow({ pid: id("bb2") })}`, "listing_wait_proposals_one_current_per_activity"],
+    ["a proposal by a missing account", waiting({ by: id("ffff") }), "listing_wait_proposals_proposed_by_id_fkey"],
+    ["a proposal for a missing version", waiting({ version: id("ffff") }), "error without constraint: listing_wait_proposals requires a DRAFT listing version"],
+    ["a proposal for a published version", `${draftBase}; ${waitProposalRow({ version: id("b0") })}`, "error without constraint: listing_wait_proposals requires a DRAFT listing version"],
+    ["a proposal for a version already in review", `${inReview}; ${waitProposalRow()}`, "error without constraint: listing_wait_proposals requires a DRAFT listing version"],
+    ["a proposal that is already withdrawn when written", waiting({ withdrawn: "now()" }), "error without constraint: a new waiting-period proposal is current, not withdrawn"],
+    ["a confirmed proposal one day past the integer limit", waiting({ days: "2147483648" }), "error without constraint: integer out of range"],
+    ["a note of 301 characters", waiting({ note: `'${"x".repeat(301)}'` }), "error without constraint: value too long for type character varying(300)"],
+    ["withdrawing a proposal while its draft is editable", `${waiting()}; ${withdrawWait}`, null],
+    ["withdrawing a proposal after its draft was discarded", `${waiting()}; ${lifecycleEvent()}; ${discard}; ${withdrawWait}`, null],
+    ["withdrawing a proposal whose draft is in review", `${waiting()}; ${toReview}; ${withdrawWait}`, "error without constraint: a waiting-period proposal is withdrawn only while its listing version is a DRAFT or discarded"],
+    ["withdrawing a proposal twice", `${waiting()}; ${withdrawWait}; UPDATE listing_wait_proposals SET withdrawn_at = now() + interval '1 second' WHERE id = '${waitProposalId}'`, "error without constraint: a waiting-period proposal is kept as written and can only be withdrawn"],
+    ["reinstating a withdrawn proposal", `${waiting()}; ${withdrawWait}; UPDATE listing_wait_proposals SET withdrawn_at = NULL WHERE id = '${waitProposalId}'`, "error without constraint: a waiting-period proposal is kept as written and can only be withdrawn"],
+    ["changing the days of a proposal", `${waiting()}; UPDATE listing_wait_proposals SET days = 4 WHERE id = '${waitProposalId}'`, "error without constraint: a waiting-period proposal is kept as written and can only be withdrawn"],
+    ["changing the state of a proposal", `${waiting()}; UPDATE listing_wait_proposals SET state = 'UNKNOWN', days = NULL WHERE id = '${waitProposalId}'`, "error without constraint: a waiting-period proposal is kept as written and can only be withdrawn"],
+    ["changing the activity of a proposal", `${waiting()}; UPDATE listing_wait_proposals SET activity = 'PHONE_USE' WHERE id = '${waitProposalId}'`, "error without constraint: a waiting-period proposal is kept as written and can only be withdrawn"],
+    ["changing a proposal's support while withdrawing it", `${waiting()}; UPDATE listing_wait_proposals SET withdrawn_at = now(), support_title = 'Fictional: rewritten' WHERE id = '${waitProposalId}'`, "error without constraint: a waiting-period proposal is kept as written and can only be withdrawn"],
+    ["changing who proposed", `${waiting()}; UPDATE listing_wait_proposals SET proposed_by_id = '${S2}' WHERE id = '${waitProposalId}'`, "error without constraint: a waiting-period proposal is kept as written and can only be withdrawn"],
+    ["deleting a proposal", `${waiting()}; DELETE FROM listing_wait_proposals`, "error without constraint: listing_wait_proposals is append-only"],
+    ["deleting a withdrawn proposal", `${waiting()}; ${withdrawWait}; DELETE FROM listing_wait_proposals`, "error without constraint: listing_wait_proposals is append-only"],
+  ],
+  // The submission guard and the proposal: a submission names each waiting-period group exactly when its draft has a current
+  // proposal for that activity, nobody decides a value they proposed, and a proposal is published only as the deciding
+  // reviewer's own confirmed value with the proposal's support. Reentry restrictions are unchanged.
+  "waiting-period proposals in publication review": [
+    ["a submission naming the draft's current proposal", proposedWait(), null],
+    ["a submission naming the proposal alongside other changes", proposedWait({}, "ARRAY['summary','waitVisitors']"), null],
+    ["a submission naming proposals for two activities", `${waiting()}; ${waitProposalRow({ pid: id("bb2"), activity: "PHONE_USE" })}; ${toReview}; ${submissionRow({ fields: "ARRAY['waitVisitors','waitPhoneUse']" })}`, null],
+    ["a submission that leaves out the draft's current proposal", `${waiting()}; ${toReview}; ${submissionRow()}`, GUARD_NAMES],
+    ["a submission that leaves out one of two proposals", `${waiting()}; ${waitProposalRow({ pid: id("bb2"), activity: "PHONE_USE" })}; ${toReview}; ${submissionRow({ fields: WAIT_PROPOSED })}`, GUARD_NAMES],
+    ["a submission naming a waiting period the draft has no proposal for", submission({ fields: "ARRAY['summary','waitVisitors']" }), GUARD_NAMES],
+    ["a submission naming another activity than the one proposed", proposedWait({}, "ARRAY['waitVisitors','waitPhoneUse']"), GUARD_NAMES],
+    ["a submission naming a proposal that was withdrawn", `${waiting()}; ${withdrawWait}; ${toReview}; ${submissionRow({ fields: WAIT_PROPOSED })}`, GUARD_NAMES],
+    ["a submission that does not name a proposal that was withdrawn", `${waiting()}; ${withdrawWait}; ${toReview}; ${submissionRow()}`, null],
+    ["a submission naming a group that is not a field group", submission({ fields: "ARRAY['summary','waitBogus']" }), "listing_submissions_changed_fields_check"],
+    ["removing the proposal from a submitted list of changes", `${proposedWait({}, "ARRAY['summary','waitVisitors']")}; ${decide("changed_fields = ARRAY['summary']")}`, "error without constraint: a listing submission's content cannot change after it is submitted"],
+    ["returning changes on a proposal that someone else proposed", `${proposedWait()}; ${decide(returned)}`, null],
+    ["returning changes on a proposal that the returning reviewer proposed", `${proposedWait({ by: S2 })}; ${decide(returned)}`, GUARD_OWN],
+    ["publishing a proposal that the publishing reviewer proposed", `${proposedWait({ by: S2 })}; ${reentryRow()}; ${confirmedRow()}; ${allChecks()}; ${decide(publishing())}`, GUARD_OWN],
+    ["publishing a proposal as the reviewer's own confirmed value", `${proposedWait()}; ${reentryRow()}; ${confirmedRow()}; ${allChecks()}; ${decide(publishing())}`, null],
+    ["publishing a proposal of 0 days as the confirmed value", `${proposedWait({ days: "0" })}; ${reentryRow()}; ${confirmedRow({ days: "0" })}; ${allChecks()}; ${decide(publishing())}`, null],
+    ["publishing a proposal of 2147483647 days as the confirmed value", `${proposedWait({ days: "2147483647" })}; ${reentryRow()}; ${confirmedRow({ days: "2147483647" })}; ${allChecks()}; ${decide(publishing())}`, null],
+    ["publishing a conditional proposal as the confirmed value with its note", `${proposedWait({ state: "CONDITIONAL", days: "NULL", note: "'Fictional: by arrangement'" })}; ${reentryRow()}; ${confirmedRow({ state: "CONDITIONAL", days: "NULL", note: "'Fictional: by arrangement'" })}; ${allChecks()}; ${decide(publishing())}`, null],
+    ["publishing an unknown proposal as a reviewer's reset to not yet confirmed", `${proposedWait({ state: "UNKNOWN", days: "NULL", ...noWaitSupport })}; ${reentryRow()}; ${confirmedRow({ state: "UNKNOWN", days: "NULL", ...noConfirmedSupport })}; ${allChecks()}; ${decide(publishing())}`, null],
+    ["publishing proposals for two activities", `${waiting()}; ${waitProposalRow({ pid: id("bb2"), activity: "PHONE_USE", days: "0" })}; ${toReview}; ${submissionRow({ fields: "ARRAY['waitVisitors','waitPhoneUse']" })}; ${reentryRow()}; ${confirmedRow()}; ${confirmedRow({ activity: "PHONE_USE", days: "0", wid: id("da8") })}; ${allChecks()}; ${decide(publishing())}`, null],
+    ["publishing two proposals with only one confirmed", `${waiting()}; ${waitProposalRow({ pid: id("bb2"), activity: "PHONE_USE", days: "0" })}; ${toReview}; ${submissionRow({ fields: "ARRAY['waitVisitors','waitPhoneUse']" })}; ${reentryRow()}; ${confirmedRow()}; ${allChecks()}; ${decide(publishing())}`, GUARD_EXACT],
+    ["publishing a proposal whose confirmed value was never recorded", `${proposedWait()}; ${reentryRow()}; ${allChecks()}; ${decide(publishing())}`, GUARD_EXACT],
+    ["publishing a proposal whose confirmed value has other days", `${proposedWait()}; ${reentryRow()}; ${confirmedRow({ days: "4" })}; ${allChecks()}; ${decide(publishing())}`, GUARD_EXACT],
+    ["publishing a confirmed proposal as an unknown value", `${proposedWait()}; ${reentryRow()}; ${confirmedRow({ state: "UNKNOWN", days: "NULL", ...noConfirmedSupport })}; ${allChecks()}; ${decide(publishing())}`, GUARD_EXACT],
+    ["publishing an unknown proposal as a confirmed zero", `${proposedWait({ state: "UNKNOWN", days: "NULL", ...noWaitSupport })}; ${reentryRow()}; ${confirmedRow({ days: "0" })}; ${allChecks()}; ${decide(publishing())}`, GUARD_EXACT],
+    ["publishing a proposal whose confirmed value has another note", `${proposedWait({ note: "'Fictional: limited to family'" })}; ${reentryRow()}; ${confirmedRow({ note: "'Fictional: limited to friends'" })}; ${allChecks()}; ${decide(publishing())}`, GUARD_EXACT],
+    ["publishing a proposal whose confirmed value drops the note", `${proposedWait({ note: "'Fictional: limited to family'" })}; ${reentryRow()}; ${confirmedRow()}; ${allChecks()}; ${decide(publishing())}`, GUARD_EXACT],
+    ["publishing a proposal whose confirmed value has another state", `${proposedWait()}; ${reentryRow()}; ${confirmedRow({ state: "CONDITIONAL", days: "NULL", note: "'Fictional: by arrangement'" })}; ${allChecks()}; ${decide(publishing())}`, GUARD_EXACT],
+    ["publishing a proposal whose confirmed value has other support", `${proposedWait()}; ${reentryRow()}; ${confirmedRow({ title: "'Fictional: another letter'" })}; ${allChecks()}; ${decide(publishing())}`, GUARD_EXACT],
+    ["publishing a proposal whose confirmed value has another support type", `${proposedWait()}; ${reentryRow()}; ${confirmedRow({ type: "'PUBLIC_WEBPAGE'", url: "'https://example.org/fictional'" })}; ${allChecks()}; ${decide(publishing())}`, GUARD_EXACT],
+    ["publishing a proposal whose confirmed value names another reviewer", `${proposedWait()}; ${reentryRow()}; ${confirmedRow({ by: `'${S1}'` })}; ${allChecks()}; ${decide(publishing())}`, GUARD_EXACT],
+    ["publishing a proposal whose confirmed value was reviewed at another time", `${proposedWait()}; ${reentryRow()}; ${confirmedRow({ at: "now() - interval '1 hour'" })}; ${allChecks()}; ${decide(publishing())}`, GUARD_EXACT],
+    ["publishing a proposal whose confirmed value is for another activity", `${proposedWait()}; ${reentryRow()}; ${confirmedRow({ activity: "PHONE_USE" })}; ${allChecks()}; ${decide(publishing())}`, GUARD_EXACT],
+    // The reentry publication minimum is unchanged: a waiting-period change publishes only for a listing that accepts.
+    ["publishing a waiting-period change while reentry acceptance was never recorded", `${proposedWait()}; ${confirmedRow()}; ${allChecks()}; ${decide(publishing())}`, GUARD_REENTRY],
+    ["publishing a waiting-period change while reentry acceptance is unknown", `${proposedWait()}; ${reentryRow({ acceptance: "UNKNOWN", ...noReentry })}; ${confirmedRow()}; ${allChecks()}; ${decide(publishing())}`, GUARD_REENTRY],
+    ["publishing a waiting-period change while reentry acceptance is recorded as not accepted", `${proposedWait()}; ${reentryRow({ acceptance: "DOES_NOT_ACCEPT" })}; ${confirmedRow()}; ${allChecks()}; ${decide(publishing())}`, GUARD_REENTRY],
+    ["a reentry proposal and a waiting-period proposal published together", `${waiting()}; ${proposalRow({ pid: id("ba1") })}; ${toReview}; ${submissionRow({ fields: "ARRAY['reentryAcceptance','waitVisitors']" })}; ${reentryRow()}; ${confirmedRow()}; ${allChecks()}; ${decide(publishing())}`, null],
+    ["a submission naming a reentry proposal but not the waiting-period proposal", `${waiting()}; ${proposalRow({ pid: id("ba1") })}; ${toReview}; ${submissionRow({ fields: PROPOSED })}`, GUARD_NAMES],
+    ["returning changes on a waiting-period proposal while reentry acceptance is unknown", `${proposedWait()}; ${decide(returned)}`, null],
+  ],
   "program-profile facts": [
     ["unknown fact with a statement", fact("'EMPLOYMENT','UNKNOWN','Work may begin immediately'"), "listing_facts_statement_check"],
     ["confirmed fact without a statement", fact("'EMPLOYMENT','CONFIRMED',NULL"), "listing_facts_statement_check"],
@@ -733,7 +896,7 @@ describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
     const tables = (await db.query("select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")).rows[0].n;
     const checks = (await db.query("select count(*)::int as n from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace")).rows[0].n;
     t.diagnostic(`engine: PGlite 0.4.3 (${version}, WebAssembly, in-process); ${tables} tables; ${checks} CHECK constraints`);
-    assert.equal(tables, 39);
+    assert.equal(tables, 40);
     assert.ok(checks >= 30);
   });
 

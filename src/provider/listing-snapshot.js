@@ -20,6 +20,7 @@ import { TRANSPORT_LABELS, TRANSPORT_TOPICS } from "../catalog/transportation.js
 import { WAIT_ACTIVITIES } from "../catalog/waits.js";
 import { REENTRY_LABELS, proposalBlock, proposalObserved, reentryObserved } from "./listing-review.js";
 import { currentProposal, publicReentryWording, wordingPreview } from "./listing-reentry.js";
+import { WAIT_DEFS, currentWaitProposals, waitBlock, waitObserved, wordingPreview as waitWordingPreview } from "./listing-waits.js";
 
 const NOT_CONFIRMED = "Not yet confirmed";
 
@@ -33,7 +34,13 @@ const SELECT = {
   summary: true, publicPhone: true, publicWebsite: true,
   recurringCostState: true, recurringCostMinCents: true, recurringCostMaxCents: true, recurringBillingPeriod: true, recurringCostBasis: true, recurringCostNote: true,
   upfrontCostState: true, upfrontCostCents: true, upfrontCostNote: true,
-  waitPeriods: { select: { activity: true, state: true, days: true, note: true }, orderBy: { activity: "asc" } },
+  waitPeriods: {
+    select: {
+      activity: true, state: true, days: true, note: true, reviewedAt: true, supportSourceType: true, supportTitle: true, supportUrl: true, supportDatedAt: true,
+      reviewedBy: { select: { displayName: true } },
+    },
+    orderBy: { activity: "asc" },
+  },
   familyFacts: { select: { topic: true, state: true, maxCount: true, minAgeYears: true, maxAgeYears: true, note: true }, orderBy: { topic: "asc" } },
   employmentFacts: { select: { topic: true, state: true, note: true }, orderBy: { topic: "asc" } },
   aidFacts: { select: { topic: true, state: true, documentation: true, note: true }, orderBy: { topic: "asc" } },
@@ -95,6 +102,35 @@ function reentryRows(reentry, proposal, now, fact) {
   return rows;
 }
 
+// One activity's waiting period: the typed value, who confirmed it and what supported it (when an individual reviewer did),
+// and, when the draft carries one, the editor's proposal for it, shown as exactly that: proposed, by whom and when, with no
+// reviewer, and what would be public if a reviewer confirmed it. A proposal is part of the exact version, so a change to it
+// changes the digest.
+function waitRows({ activity, label }, stored, wait, proposal, statementFact, now) {
+  const rows = [typed(label, fmt.waitValue(activity, wait), wait.state)];
+  if (stored?.reviewedBy) rows.push(row(`${label}, confirmed by`, `${stored.reviewedBy.displayName}${stored.reviewedAt ? ` on ${fmt.date(stored.reviewedAt)}` : ""}`));
+  if (stored?.supportSourceType) {
+    const parts = [sourceKind[stored.supportSourceType] ?? "Source", stored.supportTitle, stored.supportUrl, stored.supportDatedAt ? `dated ${fmt.date(stored.supportDatedAt)}` : null].filter(Boolean);
+    rows.push(row(`${label}, supported by`, parts.join(" · ")));
+  }
+  if (proposal) {
+    const def = WAIT_DEFS.find((d) => d.activity === activity);
+    const p = waitObserved(proposal);
+    const shown = fmt.waitValue(activity, { state: p.state, days: p.days, note: p.note });
+    rows.push(row(`${label}, proposed value (not confirmed by a reviewer)`, shown.text, { detail: shown.detail }));
+    rows.push(row(`${label}, proposed by`, `${p.proposedBy ?? "Unknown"}${p.proposedAt ? ` on ${fmt.date(new Date(p.proposedAt))}` : ""}`));
+    if (p.support) {
+      const parts = [sourceKind[p.support.type] ?? "Source", p.support.title, p.support.url, p.support.datedAt ? `dated ${fmt.date(new Date(p.support.datedAt))}` : null].filter(Boolean);
+      rows.push(row(`${label}, proposal support`, parts.join(" · ")));
+    }
+    const preview = waitWordingPreview(def, statementFact, stored, proposal);
+    rows.push(row(`${label}, public statement if confirmed and published`, preview.changes ? preview.afterPublication ?? NOT_CONFIRMED : `${preview.current ?? NOT_CONFIRMED} (unchanged: the proposal does not change what the value means)`));
+    const block = waitBlock(proposal, now);
+    if (block) rows.push(row(`${label}, why this proposal can't be published`, block));
+  }
+  return rows;
+}
+
 // The digest binds a confirmation to the exact version, revision and every fact shown.
 export const snapshotDigest = (payload) => createHash("sha256").update(JSON.stringify(payload)).digest("hex");
 
@@ -102,6 +138,7 @@ export async function listingSnapshot(tx, versionId, now = new Date()) {
   const version = await tx.listingVersion.findUnique({ where: { id: versionId }, select: SELECT });
   if (!version) return null;
   const proposal = await currentProposal(tx, version.id);
+  const waitProposals = await currentWaitProposals(tx, version.id);
   const reentryStatement = version.facts.find((f) => f.factKey === "REENTRY_ACCEPTANCE") ?? null;
   const place = version.programLocation;
   const displayable = version.sourceEvidence.filter((e) => e.excerptDisplayable).map((e) => e.id);
@@ -137,7 +174,10 @@ export async function listingSnapshot(tx, versionId, now = new Date()) {
       const stated = fact.state === "CONFIRMED" || fact.state === "CONDITIONAL";
       return row(FACT_TOPICS[key].label, fmt.fact(fact), { detail: fact.state === "CONDITIONAL" ? "Depends on conditions" : null, unknown: !stated });
     })),
-    section("waits", "Waiting periods", WAIT_ACTIVITIES.map(({ activity, label }) => typed(label, fmt.waitValue(activity, listing.waits[activity]), listing.waits[activity].state))),
+    section("waits", "Waiting periods", WAIT_ACTIVITIES.flatMap((def) => waitRows(
+      def, version.waitPeriods.find((w) => w.activity === def.activity) ?? null, listing.waits[def.activity], waitProposals.find((p) => p.activity === def.activity) ?? null,
+      version.facts.find((f) => f.factKey === WAIT_DEFS.find((d) => d.activity === def.activity).factKey) ?? null, now,
+    ))),
     section("household", "Who can live with a resident", HOUSEHOLD_TOPICS.map((t) => typed(FAMILY_LABELS[t], fmt.familyFactValue(t, listing.family[t]), listing.family[t].state))),
     section("work", "Entry and work shifts", [ENTRY_DEF, ...SHIFT_DEFS].map(({ topic }) => typed(EMPLOYMENT_LABELS[topic], fmt.employmentFactValue(topic, listing.employment[topic]), listing.employment[topic].state))),
     section("support", "Family and employment support", [

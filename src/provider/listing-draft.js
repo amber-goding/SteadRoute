@@ -26,7 +26,21 @@ export const FIELD_KEYS = Object.freeze(Object.keys(DRAFT_FIELDS));
 // confirmed value. The five groups above stay exactly the columns an editor changes; GROUP_* name every group a
 // submission can list.
 export const REENTRY_GROUP = "reentryAcceptance";
-export const GROUP_LABELS = Object.freeze({ ...DRAFT_FIELDS, [REENTRY_GROUP]: "Reentry acceptance" });
+// The four waiting periods (work start, personal outings, visitors, phone use) are four more groups of changes, one per
+// activity. Like the reentry value, each is proposed, not edited in place: a proposal lives in listing_wait_proposals
+// (listing-waits.js), apart from the reviewer-confirmed value in listing_wait_periods. `group` is the key a submission
+// lists and the prefix of the form fields; `factKey` is the reviewed public statement that follows the typed value.
+export const WAIT_GROUPS = Object.freeze([
+  Object.freeze({ activity: "WORK_START", group: "waitWorkStart", factKey: "EMPLOYMENT", label: "Waiting period for work" }),
+  Object.freeze({ activity: "PERSONAL_OUTINGS", group: "waitPersonalOutings", factKey: "PERSONAL_OUTINGS", label: "Waiting period for personal outings" }),
+  Object.freeze({ activity: "VISITORS", group: "waitVisitors", factKey: "VISITORS", label: "Waiting period for visitors" }),
+  Object.freeze({ activity: "PHONE_USE", group: "waitPhoneUse", factKey: "PHONE_USE", label: "Waiting period for phone use" }),
+]);
+export const WAIT_GROUP_KEYS = Object.freeze(WAIT_GROUPS.map((g) => g.group));
+export const waitGroupOf = (activity) => WAIT_GROUPS.find((g) => g.activity === activity) ?? null;
+export const GROUP_LABELS = Object.freeze({
+  ...DRAFT_FIELDS, [REENTRY_GROUP]: "Reentry acceptance", ...Object.fromEntries(WAIT_GROUPS.map((g) => [g.group, g.label])),
+});
 export const GROUP_KEYS = Object.freeze(Object.keys(GROUP_LABELS));
 
 export const LIMITS = Object.freeze({ summary: 2000, phone: 40, website: 500, note: 500, maxCents: 100_000_000 });

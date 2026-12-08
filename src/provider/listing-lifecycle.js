@@ -113,6 +113,8 @@ export async function discardDraft(tx, actor, location, now, { draftId, revision
   // The draft's reentry acceptance proposal is closed with it: kept for the record as the editor wrote it, never
   // current again and never copied into a new draft.
   await tx.listingReentryProposal.updateMany({ where: { listingVersionId: draft.id, withdrawnAt: null }, data: { withdrawnAt: now } });
+  // So are its waiting-period proposals, one per activity at most.
+  await tx.listingWaitProposal.updateMany({ where: { listingVersionId: draft.id, withdrawnAt: null }, data: { withdrawnAt: now } });
   return { action: "discard", number: draft.versionNumber };
 }
 

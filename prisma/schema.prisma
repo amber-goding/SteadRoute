@@ -486,6 +486,8 @@ model Account {
   listingLifecycleEvents ListingLifecycleEvent[]       @relation("LifecycleActor")
   reentryFactsReviewed   ListingReentryFact[]          @relation("ReentryFactReviewer")
   reentryProposals       ListingReentryProposal[]      @relation("ReentryProposer")
+  waitPeriodsReviewed    ListingWaitPeriod[]           @relation("WaitReviewer")
+  waitProposals          ListingWaitProposal[]         @relation("WaitProposer")
 
   /// Agency + DOC number is unique when present (NULLs do not collide, so
   /// professional accounts are unaffected).
@@ -1101,6 +1103,7 @@ model ListingVersion {
   aidFacts           ListingAidFact[]
   reentryFact        ListingReentryFact?
   reentryProposals   ListingReentryProposal[]
+  waitProposals      ListingWaitProposal[]
 
   @@unique([programLocationId, versionNumber])
   @@unique([programLocationId], map: "listing_versions_one_published_per_program_location", where: raw("status = 'PUBLISHED'"))
@@ -1351,19 +1354,78 @@ model ListingFact {
 ///        delay the start, such as shift approval) is optional. A note always
 ///        has a visible character, by the same rule as listing_facts.
 model ListingWaitPeriod {
-  id               String          @id @default(uuid(7)) @db.Uuid
-  listingVersionId String          @map("listing_version_id") @db.Uuid
-  activity         WaitActivity
-  state            WaitPeriodState @default(UNKNOWN)
-  days             Int?
-  note             String?         @db.VarChar(300)
-  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                String              @id @default(uuid(7)) @db.Uuid
+  listingVersionId  String              @map("listing_version_id") @db.Uuid
+  activity          WaitActivity
+  state             WaitPeriodState     @default(UNKNOWN)
+  days              Int?
+  note              String?             @db.VarChar(300)
+  /// The designated reviewer who confirmed this value, when, and what supported
+  /// it. All empty for a value that was seeded or reviewed before individual
+  /// values were attributed. The workflow writes them only when a reviewer
+  /// publishes the editor proposal that named this value, and the submission
+  /// guard refuses to publish unless they match that proposal.
+  reviewedById      String?             @map("reviewed_by_id") @db.Uuid
+  reviewedAt        DateTime?           @map("reviewed_at") @db.Timestamptz(3)
+  supportSourceType EvidenceSourceType? @map("support_source_type")
+  supportTitle      String?             @map("support_title") @db.VarChar(300)
+  supportUrl        String?             @map("support_url") @db.VarChar(2000)
+  supportDatedAt    DateTime?           @map("support_dated_at") @db.Timestamptz(3)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   listingVersion ListingVersion @relation(fields: [listingVersionId], references: [id], onDelete: Restrict)
+  reviewedBy     Account?       @relation("WaitReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
 
   @@unique([listingVersionId, activity])
+  @@index([reviewedById])
   @@map("listing_wait_periods")
+}
+
+/// An editor's proposal for one activity of a draft's waiting periods (PRD
+/// sections 8, 9, 10 and 23), kept apart from the reviewer-confirmed value in
+/// ListingWaitPeriod. Like ListingReentryProposal it names who proposed it and
+/// when and has no reviewer columns, so saving one never assigns a reviewer and
+/// never changes the published version. It becomes the draft's confirmed wait
+/// only when a designated reviewer who did not propose it publishes the
+/// submission that names it, in the same transaction, with that reviewer and the
+/// decision time on the confirmed row. A proposal's support is private to the
+/// editors and reviewers. Rows are append-only history: the current proposal of
+/// an activity is the one with withdrawn_at NULL.
+///
+/// CHECK: a CONFIRMED proposal states whole days from 0 (immediate start); the
+///        other states store no days; UNKNOWN stores nothing else; CONDITIONAL
+///        and INDEFINITE explain themselves; a stated value names its support
+///        (an editor-given source type, a visible description, a date); only a
+///        public source has an address. A guard trigger keeps the row as written
+///        (only withdrawn_at may change, once, while the version is a DRAFT or
+///        discarded), requires a DRAFT version to insert, and refuses DELETE.
+model ListingWaitProposal {
+  id                String              @id @default(uuid(7)) @db.Uuid
+  listingVersionId  String              @map("listing_version_id") @db.Uuid
+  activity          WaitActivity
+  state             WaitPeriodState
+  days              Int?
+  note              String?             @db.VarChar(300)
+  supportSourceType EvidenceSourceType? @map("support_source_type")
+  supportTitle      String?             @map("support_title") @db.VarChar(300)
+  supportUrl        String?             @map("support_url") @db.VarChar(2000)
+  supportDatedAt    DateTime?           @map("support_dated_at") @db.Timestamptz(3)
+  proposedById      String              @map("proposed_by_id") @db.Uuid
+  proposedAt        DateTime            @map("proposed_at") @db.Timestamptz(3)
+  /// The draft revision this proposal produced.
+  revision          Int
+  withdrawnAt       DateTime?           @map("withdrawn_at") @db.Timestamptz(3)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  listingVersion ListingVersion @relation(fields: [listingVersionId], references: [id], onDelete: Restrict)
+  proposedBy     Account        @relation("WaitProposer", fields: [proposedById], references: [id], onDelete: Restrict)
+
+  @@unique([listingVersionId, activity], map: "listing_wait_proposals_one_current_per_activity", where: raw("withdrawn_at IS NULL"))
+  @@index([listingVersionId, proposedAt])
+  @@index([proposedById])
+  @@map("listing_wait_proposals")
 }
 
 /// Typed family facts (milestone 2, family filters): one row per listing

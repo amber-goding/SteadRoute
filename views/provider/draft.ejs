@@ -7,8 +7,9 @@
   const val = (name) => shown[name] ?? "";
   const describedBy = (...ids) => ids.filter(Boolean).join(" ");
   const re = reentryOptions;
-  const errorOrder = ["summary", "publicPhone", "publicWebsite", "recurringState", "recurringAmount", "recurringMaxAmount", "recurringPeriod", "recurringBasis", "recurringNote", "upfrontState", "upfrontAmount", "upfrontNote", ...re.ERROR_ORDER, "overwrite"];
-  const anchor = (name) => (name === "recurringState" ? "recurringState-UNKNOWN" : name === "upfrontState" ? "upfrontState-UNKNOWN" : name === re.CHOICE ? re.CHOICE + "-" + re.KEEP : name);
+  const wo = waitOptions;
+  const errorOrder = ["summary", "publicPhone", "publicWebsite", "recurringState", "recurringAmount", "recurringMaxAmount", "recurringPeriod", "recurringBasis", "recurringNote", "upfrontState", "upfrontAmount", "upfrontNote", ...re.ERROR_ORDER, ...wo.ERROR_ORDER, "overwrite"];
+  const anchor = (name) => (name === "recurringState" ? "recurringState-UNKNOWN" : name === "upfrontState" ? "upfrontState-UNKNOWN" : name === re.CHOICE ? re.CHOICE + "-" + re.KEEP : name.endsWith("_choice") ? name + "-" + wo.KEEP : name);
   const review = locals.review || { state: "none", groups: [], blockers: [] };
   // The reentry proposal's support is recorded with the proposal in the reentry section, not with the submit form.
   const evidenceNames = review.state === "draft" ? review.groups.filter((g) => !g.own).flatMap((g) => ["type", "title", "url", "date"].map((part) => submit.evidenceFieldName(g.key, part))) : [];
@@ -70,6 +71,7 @@
       </li>
       <% } %>
       <% if (reentry.proposal) { %><%- include("reentry-change", { reentry, inReview: true }) %><% } %>
+      <% for (const wait of waits.filter((x) => x.proposal)) { %><%- include("wait-change", { wait, inReview: true }) %><% } %>
     </ul>
     <section id="withdraw" aria-labelledby="withdraw-title">
       <h2 id="withdraw-title">Withdraw from review</h2>
@@ -140,10 +142,11 @@
       </li>
       <% } %>
       <%- include("reentry-change", { reentry, inReview: false }) %>
+      <% for (const wait of waits) { %><%- include("wait-change", { wait, inReview: false }) %><% } %>
     </ul>
 
     <h2>Edit the draft</h2>
-    <p class="reference">Everything else on this listing, including policies, services, accessibility, assistance and sources, is carried over unchanged and is not edited here. Participants never see a draft.</p>
+    <p class="reference">Everything else on this listing, including the other policies, services, accessibility, assistance and sources, is carried over unchanged and is not edited here. Participants never see a draft.</p>
     <% if (weekly) { %><p class="reference">Weekly equivalent of the saved draft's recurring cost, used for budget comparison once published: <%= weekly %>. Upfront costs are never added to it.</p><% } %>
     <form method="post" action="<%= base %>/save" novalidate>
       <input type="hidden" name="csrf" value="<%= formToken("draft-save", location.id) %>">
@@ -317,6 +320,8 @@
         <% } %>
       </fieldset>
 
+      <% for (const def of wo.DEFS) { %><%- include("wait-fields", { def, wv: waits.find((x) => x.group === def.group), wo, errors, rv, describedBy, submit }) %><% } %>
+
       <% if (conflict) { %>
       <% { const f = field("overwrite"); %>
       <div class="field field--check<%= f.error ? " field--error" : "" %>">
@@ -329,7 +334,7 @@
       <% } %>
 
       <div class="form-actions"><button class="button button--primary" type="submit">Save draft</button></div>
-      <p class="reference">Saving keeps your proposed changes in this draft and records you as their author. It does not send anything for review, does not confirm a reentry acceptance value, and does not renew the listing's confirmation.</p>
+      <p class="reference">Saving keeps your proposed changes in this draft and records you as their author. It does not send anything for review, does not confirm a reentry acceptance value or a waiting period, and does not renew the listing's confirmation.</p>
     </form>
 
     <section id="submit" aria-labelledby="submit-title">
@@ -347,7 +352,9 @@
         <% for (const g of review.groups) { const nameOf = (part) => submit.evidenceFieldName(g.key, part); %>
         <fieldset class="filter-group" id="evidence-<%= g.key %>">
           <legend class="filter-group__legend">Support for: <%= g.label %></legend>
-          <% if (g.own) { %>
+          <% if (g.own && g.resets) { %>
+            <p>Submitted as Not yet confirmed. This resets the value to Not yet confirmed (never zero days), so it needs no support. A reviewer must still confirm it.</p>
+          <% } else if (g.own) { %>
             <p>Submitted with the support recorded in your proposal above: <%= submit.EVIDENCE_TYPES[g.evidence.sourceType] %> · <%= g.evidence.title %><% if (g.evidence.date) { %> · dated <%= formatDay(g.evidence.date) %><% } %><% if (g.evidence.recordedBy) { %> · recorded by <%= g.evidence.recordedBy %><% } %>. It is checked again when you submit and when a reviewer decides.</p>
           <% } else if (g.evidence) { %>
             <p>Evidence is recorded for this exact value: <%= submit.EVIDENCE_TYPES[g.evidence.sourceType] %> · <%= g.evidence.title %><% if (g.evidence.date) { %> · dated <%= formatDay(g.evidence.date) %><% } %><% if (g.evidence.recordedBy) { %> · recorded by <%= g.evidence.recordedBy %><% } %>.</p>

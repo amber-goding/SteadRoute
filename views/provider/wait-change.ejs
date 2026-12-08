@@ -1,0 +1,52 @@
+<%
+  // One waiting period of a draft: the last value a designated reviewer confirmed, and the editor's proposal for it, kept
+  // visibly apart. Locals: wait (see waitPanel), inReview.
+  const w = wait;
+  const supportLine = (s) => [s.type, s.title, s.url, s.date ? "dated " + formatDay(s.date) : null].filter(Boolean).join(" · ");
+  const valueLines = (v) => [v.text, v.note ? "Note: " + v.note : null].filter(Boolean);
+%>
+<li class="staff-row" id="change-<%= w.group %>">
+  <h3 class="staff-row__name"><%= w.label %></h3>
+  <% if (w.proposal) { %>
+    <p><strong><%= inReview ? "Proposal submitted for review. Not confirmed by a reviewer." : "Proposed change. Not confirmed by a reviewer." %></strong> Proposed by <%= w.proposal.by %> on <%= formatTime(w.proposal.at) %>. A proposal is confirmed only when a designated reviewer who did not propose it confirms this exact value and publishes it.</p>
+  <% } else { %>
+    <p>No proposal. This draft keeps the last confirmed value.</p>
+  <% } %>
+  <dl class="staff-facts">
+    <dt>Last confirmed value<span class="visually-hidden"> (confirmed by a designated reviewer)</span></dt>
+    <dd>
+      <% for (const line of valueLines(w.confirmed)) { %><%= line %><br><% } %>
+      <% if (w.confirmed.stage === "CONFIRMED") { %>Confirmed by <%= w.confirmed.by %> on <%= formatTime(w.confirmed.at) %><% if (w.confirmed.support) { %><br>Support: <%= supportLine(w.confirmed.support) %><% } %>
+      <% } else if (w.confirmed.stage === "UNATTRIBUTED") { %>Part of the reviewed listing. No individual reviewer or support is recorded for this value.
+      <% } else { %>No value is recorded, so participants see Not yet confirmed.<% } %>
+    </dd>
+    <% if (w.proposal) { %>
+    <dt>Proposed value<span class="visually-hidden"> (not confirmed by a reviewer)</span></dt>
+    <dd>
+      <% for (const line of valueLines(w.proposal)) { %><%= line %><br><% } %>
+      <% if (w.proposal.support) { %>Support: <%= supportLine(w.proposal.support) %><% } else { %>Support: none. A value that is Not yet confirmed has none.<% } %>
+    </dd>
+    <dt>What participants read</dt>
+    <dd>
+      Now: <%= w.wording.current || "No statement is published for this." %>
+      <% if (w.proposal.block) { %><br>If confirmed: not applicable. This proposal can't be submitted or published as it stands.
+      <% } else if (w.wording.changes) { %><br>If confirmed and published: <%= w.wording.afterPublication || "No statement. It would read Not yet confirmed." %>
+      <% } else { %><br>If confirmed and published: unchanged.<% } %>
+    </dd>
+    <% } %>
+  </dl>
+  <% if (w.proposal && w.proposal.block) { %>
+    <p class="notice" id="<%= w.group %>-blocked" role="status"><strong>Submitting is blocked for this proposal.</strong> <%= w.proposal.block %></p>
+  <% } %>
+  <% if (w.proposal && w.proposal.removesNote) { %>
+    <p class="reference" id="<%= w.group %>-note-removed">This proposal leaves out the note the confirmed value carries (<%= w.confirmed.note %>). A restriction that is not in the note is not in the public statement either.</p>
+  <% } %>
+  <% if (w.history.length) { %>
+  <p><strong>Earlier proposals on this draft, kept for the record</strong></p>
+  <ul id="<%= w.group %>-history">
+    <% for (const item of w.history) { %>
+    <li><%= item.text %><% if (item.note) { %> (note: <%= item.note %>)<% } %>, proposed by <%= item.by %> on <%= formatTime(item.at) %>, replaced or cleared on <%= formatTime(item.withdrawnAt) %>. Not confirmed.</li>
+    <% } %>
+  </ul>
+  <% } %>
+</li>

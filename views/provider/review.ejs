@@ -34,7 +34,7 @@
   <% } else if (!pending) { %>
   <div class="notice"><p><strong>This submission is no longer waiting for review.</strong> Its outcome is recorded below. Nothing on this page can change it.</p></div>
   <% } else if (own) { %>
-  <div class="notice"><p><strong><%= ownReason === "proposal" ? "You proposed the reentry acceptance in these changes." : "You submitted these changes." %></strong> You can read them here, but another designated reviewer must decide them.<%= ownReason === "proposal" ? " A proposal is confirmed only by someone who did not propose it." : "" %></p></div>
+  <div class="notice"><p><strong><%= ownReason === "proposal" ? "You proposed the reentry acceptance in these changes." : ownReason === "waits" ? "You proposed a waiting-period value in these changes." : "You submitted these changes." %></strong> You can read them here, but another designated reviewer must decide them.<%= ownReason === "proposal" || ownReason === "waits" ? " A proposal is confirmed only by someone who did not propose it." : "" %></p></div>
   <% } %>
 
   <h2>Submission</h2>
@@ -95,8 +95,42 @@
       <% if (reentry.block) { %><p class="notice" id="reentry-blocked"><strong>This proposal can't be published.</strong> <%= reentry.block %> Return the draft with a reason.</p><% } %>
     </li>
     <% } %>
+    <% for (const wait of waits) { const supportText = (s) => [s.type, s.title, s.url, s.date ? "dated " + formatDay(s.date) : null].filter(Boolean).join(" · "); const lines = (v) => [v.text, v.note ? "Note: " + v.note : null].filter(Boolean); %>
+    <li class="staff-row" id="change-<%= wait.key %>">
+      <h3 class="staff-row__name"><%= wait.label %></h3>
+      <dl class="staff-facts">
+        <dt>Last confirmed value, base version <%= base.number %><span class="visually-hidden"> (confirmed by a designated reviewer)</span></dt>
+        <dd>
+          <% for (const line of lines(wait.previous)) { %><%= line %><br><% } %>
+          <% if (wait.previous.stage === "CONFIRMED") { %>Confirmed by <%= wait.previous.by %> on <%= formatTime(wait.previous.at) %><% if (wait.previous.support) { %><br>Support: <%= supportText(wait.previous.support) %><% } %>
+          <% } else if (wait.previous.stage === "UNATTRIBUTED") { %>Part of the reviewed listing. No individual reviewer or support is recorded for this value.
+          <% } else { %>No value is recorded, so participants see Not yet confirmed.<% } %>
+        </dd>
+        <dt>Proposed value<span class="visually-hidden"> (not confirmed by a reviewer)</span></dt>
+        <dd><% for (const line of lines(wait.proposed)) { %><%= line %><br><% } %></dd>
+        <dt>Proposed by</dt><dd><%= wait.proposed.by ?? "Unknown" %> on <%= formatTime(wait.proposed.at) %>. No reviewer is recorded for a proposal: you become the confirming reviewer only if you confirm the exact values below and publish.</dd>
+        <dt>Support recorded with the proposal</dt>
+        <dd>
+          <% if (wait.support) { %><%= evidenceTypes[wait.support.sourceType] ?? "Source" %> · <%= wait.support.title %><% if (wait.support.url) { %> · <span class="reference-text"><%= wait.support.url %></span><% } %><% if (wait.support.date) { %> · dated <%= formatDay(wait.support.date) %><% } %><% if (wait.support.recordedBy) { %> · recorded by <%= wait.support.recordedBy %><% } %>
+          <% } else if (wait.proposed.state === "UNKNOWN") { %>None. A value that is Not yet confirmed needs no support: it resets this value to Not yet confirmed, never to zero days.
+          <% } else { %><strong>No support is recorded for this proposal.</strong><% } %>
+        </dd>
+        <% if (pending) { %>
+        <dt>What participants would read</dt>
+        <dd>
+          Now: <%= wait.wording.current || "No statement is published for this." %>
+          <% if (wait.block) { %><br>If confirmed: not applicable. This proposal can't be published as it stands.
+          <% } else if (wait.wording.changes) { %><br>If confirmed and published: <%= wait.wording.afterPublication || "No statement. It would read Not yet confirmed." %>
+          <% } else { %><br>If confirmed and published: unchanged.<% } %>
+        </dd>
+        <% } %>
+      </dl>
+      <% if (wait.removesNote) { %><p class="reference" id="<%= wait.key %>-note-removed">This proposal leaves out the note the confirmed value carries (<%= wait.previous.note %>). A restriction that is not in the note is not in the public statement either.</p><% } %>
+      <% if (wait.block) { %><p class="notice" id="<%= wait.key %>-blocked"><strong>This proposal can't be published.</strong> <%= wait.block %> Return the draft with a reason.</p><% } %>
+    </li>
+    <% } %>
   </ul>
-  <p class="reference">Carried over unchanged: <%= unchangedLabels.length ? unchangedLabels.join(", ") : "nothing" %>. Policies, services, accessibility, assistance and the other facts are carried over unchanged and are not editable in a draft.</p>
+  <p class="reference">Carried over unchanged: <%= unchangedLabels.length ? unchangedLabels.join(", ") : "nothing" %>. The other policies, services, accessibility, assistance and facts are carried over unchanged and are not editable in a draft.</p>
 
   <h2>Evidence carried over from the base version</h2>
   <% if (!copied.length) { %><p>No copied evidence applies.</p><% } else { %>
@@ -140,8 +174,8 @@
     <% { const bad = errors.CHANGES_AND_EVIDENCE; %>
     <div class="field field--check<%= bad ? " field--error" : "" %>">
       <input class="checkbox" type="checkbox" id="check_CHANGES_AND_EVIDENCE" name="check_CHANGES_AND_EVIDENCE" value="yes"<%= checked("CHANGES_AND_EVIDENCE") ? " checked" : "" %> aria-describedby="check_CHANGES_AND_EVIDENCE-hint<%= bad ? " check_CHANGES_AND_EVIDENCE-error" : "" %>"<%- bad ? ' aria-invalid="true"' : "" %>>
-      <label class="checkbox-label" for="check_CHANGES_AND_EVIDENCE">I reviewed the changed information, evidence, and unresolved concerns</label>
-      <p class="field__hint" id="check_CHANGES_AND_EVIDENCE-hint">Covers <%= [...fields.map((f) => f.label), ...(reentry ? [reentry.label] : [])].join(", ") %>. Each needs evidence recorded for its proposed value<%= reentry ? "; the reentry acceptance proposal carries its own support, shown above" : "" %>.</p>
+      <label class="checkbox-label" for="check_CHANGES_AND_EVIDENCE">I reviewed the changed information, evidence, and unresolved concerns<%= waits.length ? ", and I confirm the proposed waiting-period values exactly as shown above, with the support shown" : "" %></label>
+      <p class="field__hint" id="check_CHANGES_AND_EVIDENCE-hint">Covers <%= [...fields.map((f) => f.label), ...(reentry ? [reentry.label] : []), ...waits.map((w) => w.label)].join(", ") %>. Each needs evidence recorded for its proposed value<%= reentry ? "; the reentry acceptance proposal carries its own support, shown above" : "" %><%= waits.length ? (reentry ? "; so does each waiting-period proposal" : "; each waiting-period proposal carries its own support, shown above") : "" %>.</p>
       <% if (bad) { %><p class="field__error" id="check_CHANGES_AND_EVIDENCE-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
     </div>
     <% } %>

@@ -5,14 +5,18 @@ import { StaffProblem } from "../provider/workspaces.js";
 import { BASES, DRAFT_FIELDS, FORM_FIELDS, GROUP_LABELS, LIMITS, PERIODS, REENTRY_GROUP, STATES, describeStrings, echoStrings, typedDifferences } from "../provider/listing-draft.js";
 import { CHECK_LABELS, CONDITIONS_LIMIT, CONFIRMATION_BASIS_LABELS, EVIDENCE_LIMITS, EVIDENCE_TYPES, REENTRY_LABELS, REQUIRED_CHECKS, WHOLE_CHECK, echoEvidence, evidenceFieldName } from "../provider/listing-review.js";
 import { CHOICE, CONDITIONS, KEEP, REENTRY_CHOICES, REENTRY_ERROR_ORDER, describeReentryStrings, echoReentry, reentryDiffers, supportName } from "../provider/listing-reentry.js";
+import {
+  NOTE_LIMIT, WAIT_CHOICES, WAIT_CHOICE_LABELS, WAIT_DEFS, WAIT_ERROR_ORDER, choiceName, daysName, describeWaitStrings, echoWaits, noteName, supportName as waitSupportName, waitDiffers,
+} from "../provider/listing-waits.js";
 import { LIFECYCLE_LIMITS } from "../provider/listing-lifecycle.js";
 import { professionalCookies, professionalSessionView } from "./professional.js";
 
 // Six fields at most (token, reason, confirmation, version) plus room for a spoofed field, which is ignored.
 const form = express.urlencoded({ extended: false, limit: "2kb", parameterLimit: 6 });
-// A listing draft form: the token, the draft ID and revision, the conflict confirmation, twelve fields and the six fields of
-// the reentry section, with room for a spoofed field (ignored). The overview alone can reach 2,000 characters.
-const draftForm = express.urlencoded({ extended: false, limit: "40kb", parameterLimit: 30 });
+// A listing draft form: the token, the draft ID and revision, the conflict confirmation, twelve fields, the six fields of
+// the reentry section and the seven fields of each of the four waiting-period sections, with room for a spoofed field
+// (ignored). The overview alone can reach 2,000 characters.
+const draftForm = express.urlencoded({ extended: false, limit: "60kb", parameterLimit: 80 });
 // Submitting for review: the token, draft ID and revision, the attestation, one optional whole-listing confirmation,
 // and four evidence fields for each of the five editable groups, with room for a spoofed field (ignored).
 const submitForm = express.urlencoded({ extended: false, limit: "16kb", parameterLimit: 32 });
@@ -83,6 +87,7 @@ export function providerRouter(auth, workspaces, config) {
     const typed = extra.typed ?? null;
     const differs = typed && data.values ? typedDifferences(data.values, typed) : [];
     const reentryDiffered = typed && data.values && reentryDiffers(data.values, typed);
+    const waitsDiffered = typed && data.values ? WAIT_DEFS.filter((def) => waitDiffers(def, data.values, typed)) : [];
     return {
       pageTitle: "Listing draft", programId, locationId, ...data, typed,
       // The comparison appears after a stale save, and again if the confirmation to replace it was left unticked. The
@@ -90,11 +95,19 @@ export function providerRouter(auth, workspaces, config) {
       conflicts: extra.problem?.kind === "changed" || extra.resolving ? [
         ...differs.map((key) => ({ key, label: DRAFT_FIELDS[key], saved: describeStrings(key, data.values), yours: describeStrings(key, typed) })),
         ...(reentryDiffered ? [{ key: REENTRY_GROUP, label: GROUP_LABELS[REENTRY_GROUP], saved: describeReentryStrings(data.values), yours: describeReentryStrings(typed) }] : []),
+        ...waitsDiffered.map((def) => ({ key: def.group, label: GROUP_LABELS[def.group], saved: describeWaitStrings(def, data.values), yours: describeWaitStrings(def, typed) })),
       ] : [],
       options: { STATES, PERIODS, BASES, LIMITS, FORM_FIELDS },
       reentryOptions: {
         CHOICE, CONDITIONS, KEEP, CHOICES: REENTRY_CHOICES, LABELS: REENTRY_LABELS, CONDITIONS_LIMIT, ERROR_ORDER: REENTRY_ERROR_ORDER,
         support: { type: supportName("type"), title: supportName("title"), url: supportName("url"), date: supportName("date") },
+      },
+      waitOptions: {
+        NOTE_LIMIT, CHOICES: WAIT_CHOICES, LABELS: WAIT_CHOICE_LABELS, KEEP, ERROR_ORDER: WAIT_ERROR_ORDER, DEFS: WAIT_DEFS,
+        names: Object.fromEntries(WAIT_DEFS.map((def) => [def.group, {
+          choice: choiceName(def.group), days: daysName(def.group), note: noteName(def.group),
+          support: { type: waitSupportName(def.group, "type"), title: waitSupportName(def.group, "title"), url: waitSupportName(def.group, "url"), date: waitSupportName(def.group, "date") },
+        }])),
       },
       evidenceTyped: extra.evidenceTyped ?? {}, submitTyped: extra.submitTyped ?? {},
       submit: { EVIDENCE_TYPES, EVIDENCE_LIMITS, evidenceFieldName, basisLabels: CONFIRMATION_BASIS_LABELS },
@@ -103,7 +116,8 @@ export function providerRouter(auth, workspaces, config) {
   router.get("/programs/:programId/listing/:locationId/draft", (req, res) => draftView(req, res));
 
   // What was typed in the draft form, for redisplay. A form with no reentry section echoes none: the proposal is left alone.
-  const typedFrom = (body) => ({ ...echoStrings(body), ...(typeof body?.[CHOICE] === "string" ? echoReentry(body) : {}) });
+  // The same holds for each waiting-period section.
+  const typedFrom = (body) => ({ ...echoStrings(body), ...(typeof body?.[CHOICE] === "string" ? echoReentry(body) : {}), ...echoWaits(body) });
 
   // Starting and saving need a live session and a form token bound to that session, the action and the location.
   async function draftAction(req, res, action, perform, notice, echo = () => ({})) {
@@ -132,7 +146,7 @@ export function providerRouter(auth, workspaces, config) {
       revision: typeof req.body.revision === "string" ? req.body.revision : "", body: req.body, resolving: req.body.resolving === "1",
     }),
     (result) => (result.unchanged ? "Nothing was saved because nothing changed."
-      : `Draft saved. Changed: ${result.groups.join(", ")}. It is not published, and participants still see the published version.${result.groups.includes(GROUP_LABELS[REENTRY_GROUP]) ? " A reentry acceptance value you save is a proposal. It is not confirmed until a designated reviewer who did not propose it confirms it." : ""}`)));
+      : `Draft saved. Changed: ${result.groups.join(", ")}. It is not published, and participants still see the published version.${result.groups.includes(GROUP_LABELS[REENTRY_GROUP]) ? " A reentry acceptance value you save is a proposal. It is not confirmed until a designated reviewer who did not propose it confirms it." : ""}${WAIT_DEFS.some((def) => result.groups.includes(GROUP_LABELS[def.group])) ? " A waiting period you save is a proposal. It is not confirmed until a designated reviewer who did not propose it confirms it." : ""}`)));
 
   router.post("/programs/:programId/listing/:locationId/draft/submit", submitForm, (req, res) => draftAction(req, res, "draft-submit",
     (token) => workspaces.submitDraft({
@@ -220,7 +234,7 @@ export function providerRouter(auth, workspaces, config) {
     (result) => `Changes requested for draft ${result.number}. It is back with the listing editors, and participants still see the published version.`));
   router.post("/reviews/:versionId/publish", decisionForm, (req, res) => reviewAction(req, res, "review-publish",
     (token) => workspaces.publish({ token, ...decision(req), body: req.body }),
-    (result) => `Version ${result.number} is published for ${result.program}, replacing version ${result.previous}. The freshness clock follows ${CONFIRMATION_BASIS_LABELS[result.basis]}. Participation and inquiry and application settings are unchanged.${result.reentry ? ` You confirmed the proposed reentry acceptance, and participants now read: ${result.reentry.statement}.` : ""}`));
+    (result) => `Version ${result.number} is published for ${result.program}, replacing version ${result.previous}. The freshness clock follows ${CONFIRMATION_BASIS_LABELS[result.basis]}. Participation and inquiry and application settings are unchanged.${result.reentry ? ` You confirmed the proposed reentry acceptance, and participants now read: ${result.reentry.statement}.` : ""}${result.waits?.length ? ` You confirmed the proposed waiting periods for ${result.waits.map((w) => w.label.toLowerCase()).join(", ")}, with the support shown, and the typed values now carry your name.` : ""}`));
 
   const restorations = (req, res, extra) => render(req, res, "provider/restorations", async (token) => ({
     pageTitle: "Restore provider access", ...await workspaces.restorations(token),

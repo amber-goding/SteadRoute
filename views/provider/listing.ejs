@@ -4,7 +4,7 @@
   <p class="lede"><strong><%= program.name %></strong> · <%= program.organization %> · Signed in as <%= name %></p>
   <%- include("nav", { current: "listing" }) %>
   <div class="notice">
-    <p>You can draft changes to a listing's overview, public contact details, mandatory recurring cost and upfront costs. A draft is not published and does not renew the listing's confirmation. Participants keep seeing the published version until a designated reviewer publishes submitted changes. Policy editing, forms and optional AI drafting are not built yet.</p>
+    <p>You can draft changes to a listing's overview, public contact details, mandatory recurring cost and upfront costs, and propose its reentry acceptance and its waiting periods for work, personal outings, visitors and phone use. A draft is not published and does not renew the listing's confirmation. Participants keep seeing the published version until a designated reviewer publishes submitted changes. The other policy groups, forms and optional AI drafting are not built yet.</p>
   </div>
   <h2>Published listing and maintenance</h2>
   <% if (!listings.length) { %><p>This program has no location record yet.</p><% } %>

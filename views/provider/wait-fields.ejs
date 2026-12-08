@@ -1,0 +1,80 @@
+<%
+  // The form section for one activity's waiting period. Locals: def, wv (the activity's panel entry), wo (waitOptions),
+  // errors, rv (what the form shows for a field name), describedBy, submit.
+  const n = wo.names[def.group];
+  const choice = rv(n.choice) || wo.KEEP;
+  const err = (name) => errors[name];
+  const hintId = (name) => name + "-hint";
+  const errId = (name) => name + "-error";
+%>
+<fieldset class="filter-group" id="<%= def.group %>-group">
+  <legend class="filter-group__legend">Waiting period for <%= def.noun %> (a proposal for a reviewer to confirm)</legend>
+  <p class="field__hint" id="<%= def.group %>-intro">How long after arrival a resident waits for <%= def.noun %>. What you choose here is a proposal: it is not confirmed, and no reviewer is recorded for it, until a designated reviewer who did not propose it confirms this exact value and publishes it. Zero days means only that it may start immediately; it does not mean no other restriction applies, so keep a restriction such as approval for overnight shifts in the note. Not yet confirmed is never read as zero days. A stated value needs support.</p>
+  <% { const s = err(n.choice); %>
+  <div class="field<%= s ? " field--error" : "" %>" role="radiogroup" aria-labelledby="<%= def.group %>-choice-label" aria-describedby="<%= describedBy(def.group + "-intro", s && errId(n.choice)) %>">
+    <p class="field__label" id="<%= def.group %>-choice-label">Waiting period for <%= def.noun %> to propose</p>
+    <% if (s) { %><p class="field__error" id="<%= errId(n.choice) %>"><span class="visually-hidden">Error: </span><%= s %></p><% } %>
+    <div class="field field--check">
+      <input class="checkbox" type="radio" id="<%= n.choice %>-<%= wo.KEEP %>" name="<%= n.choice %>" value="<%= wo.KEEP %>"<%= choice === wo.KEEP ? " checked" : "" %>>
+      <label class="checkbox-label" for="<%= n.choice %>-<%= wo.KEEP %>">Keep the last confirmed value: <%= wv.confirmed.text %>. No proposal.</label>
+    </div>
+    <% for (const key of wo.CHOICES) { %>
+    <div class="field field--check">
+      <input class="checkbox" type="radio" id="<%= n.choice %>-<%= key %>" name="<%= n.choice %>" value="<%= key %>"<%= choice === key ? " checked" : "" %>>
+      <label class="checkbox-label" for="<%= n.choice %>-<%= key %>"><%= wo.LABELS[key] %></label>
+    </div>
+    <% } %>
+  </div>
+  <% } %>
+  <% { const bad = err(n.days); %>
+  <div class="field<%= bad ? " field--error" : "" %>">
+    <label class="field__label" for="<%= n.days %>">Days after arrival, only for a confirmed number of days</label>
+    <p class="field__hint" id="<%= hintId(n.days) %>">Whole days using digits only, from 0 to 2,147,483,647. Type 0 if it may start immediately. A blank is not zero. Leave blank for every other value.</p>
+    <% if (bad) { %><p class="field__error" id="<%= errId(n.days) %>"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+    <input class="input" id="<%= n.days %>" name="<%= n.days %>" type="text" inputmode="numeric" autocomplete="off" maxlength="40" value="<%= rv(n.days) %>" aria-describedby="<%= describedBy(hintId(n.days), bad && errId(n.days)) %>"<%- bad ? ' aria-invalid="true"' : "" %>>
+  </div>
+  <% } %>
+  <% { const bad = err(n.note); %>
+  <div class="field<%= bad ? " field--error" : "" %>">
+    <label class="field__label" for="<%= n.note %>">Note, required for "depends on conditions" and "no set end"</label>
+    <p class="field__hint" id="<%= hintId(n.note) %>">One line, up to <%= wo.NOTE_LIMIT %> characters, shown to participants as written once this is published. For a confirmed number of days it may state a limitation that does not change the start, for example "Overnight shifts require staff approval." A confirmed value's note is carried over here so a change of days does not drop it. Leave blank for Not yet confirmed.</p>
+    <% if (bad) { %><p class="field__error" id="<%= errId(n.note) %>"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+    <input class="input" id="<%= n.note %>" name="<%= n.note %>" type="text" autocomplete="off" maxlength="<%= wo.NOTE_LIMIT + 140 %>" value="<%= rv(n.note) %>" aria-describedby="<%= describedBy(hintId(n.note), bad && errId(n.note)) %>"<%- bad ? ' aria-invalid="true"' : "" %>>
+  </div>
+  <% } %>
+  <p class="field__hint" id="<%= def.group %>-support-hint">Support is required for any value except "Not yet confirmed". It is kept with the proposal for the reviewer and is not shown to participants. Do not include names, applicant or resident information.</p>
+  <% { const name = n.support.type; const bad = err(name); %>
+  <div class="field<%= bad ? " field--error" : "" %>">
+    <label class="field__label" for="<%= name %>">What supports it</label>
+    <% if (bad) { %><p class="field__error" id="<%= errId(name) %>"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+    <select class="select" id="<%= name %>" name="<%= name %>"<% if (bad) { %> aria-describedby="<%= errId(name) %>" aria-invalid="true"<% } %>>
+      <option value=""<%= rv(name) === "" ? " selected" : "" %>>Choose one</option>
+      <% for (const [key, label] of Object.entries(submit.EVIDENCE_TYPES)) { %><option value="<%= key %>"<%= rv(name) === key ? " selected" : "" %>><%= label %></option><% } %>
+    </select>
+  </div>
+  <% } %>
+  <% { const name = n.support.title; const bad = err(name); %>
+  <div class="field<%= bad ? " field--error" : "" %>">
+    <label class="field__label" for="<%= name %>">Describe the source</label>
+    <p class="field__hint" id="<%= hintId(name) %>">One line, up to <%= submit.EVIDENCE_LIMITS.title %> characters, for example "Handbook from the program office".</p>
+    <% if (bad) { %><p class="field__error" id="<%= errId(name) %>"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+    <input class="input" id="<%= name %>" name="<%= name %>" type="text" autocomplete="off" maxlength="<%= submit.EVIDENCE_LIMITS.title + 40 %>" value="<%= rv(name) %>" aria-describedby="<%= describedBy(hintId(name), bad && errId(name)) %>"<%- bad ? ' aria-invalid="true"' : "" %>>
+  </div>
+  <% } %>
+  <% { const name = n.support.url; const bad = err(name); %>
+  <div class="field<%= bad ? " field--error" : "" %>">
+    <label class="field__label" for="<%= name %>">Public web address (public sources only)</label>
+    <p class="field__hint" id="<%= hintId(name) %>">Required for a public web page; optional for a public document; leave blank for a provider confirmation.</p>
+    <% if (bad) { %><p class="field__error" id="<%= errId(name) %>"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+    <input class="input" id="<%= name %>" name="<%= name %>" type="text" inputmode="url" autocomplete="off" spellcheck="false" maxlength="<%= submit.EVIDENCE_LIMITS.url + 40 %>" value="<%= rv(name) %>" aria-describedby="<%= describedBy(hintId(name), bad && errId(name)) %>"<%- bad ? ' aria-invalid="true"' : "" %>>
+  </div>
+  <% } %>
+  <% { const name = n.support.date; const bad = err(name); %>
+  <div class="field<%= bad ? " field--error" : "" %>">
+    <label class="field__label" for="<%= name %>">Date of the confirmation or of viewing the source</label>
+    <p class="field__hint" id="<%= hintId(name) %>">As YYYY-MM-DD, for example 2026-12-07. Within the last <%= submit.EVIDENCE_LIMITS.windowDays %> days, and not in the future. Support that is older when you submit, or when a reviewer decides, no longer counts.</p>
+    <% if (bad) { %><p class="field__error" id="<%= errId(name) %>"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+    <input class="input" id="<%= name %>" name="<%= name %>" type="text" inputmode="numeric" autocomplete="off" maxlength="20" value="<%= rv(name) %>" aria-describedby="<%= describedBy(hintId(name), bad && errId(name)) %>"<%- bad ? ' aria-invalid="true"' : "" %>>
+  </div>
+  <% } %>
+</fieldset>
