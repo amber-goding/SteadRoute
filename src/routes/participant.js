@@ -4,6 +4,7 @@ import { actionToken, readCookie } from "../auth/browser-tokens.js";
 import { WARNING_MS } from "../auth/participant-auth.js";
 import { participantCookies } from "../auth/participant-cookies.js";
 import { readSavedAction } from "../participant/saved-programs.js";
+import { clientIp } from "../client-ip.js";
 
 const readForm = express.urlencoded({ extended: false, limit: "2kb", parameterLimit: 4 });
 const readAccessForm = express.urlencoded({ extended: false, limit: "4kb", parameterLimit: 5 });
@@ -63,7 +64,7 @@ export function participantRouter(auth, config, enrollment, saved) {
     if (!secret || !sameSecret(req.body?.csrf, actionToken(`sign-in:${facility.id}`, secret))) {
       return renderSignIn(req, res, 403, "The sign-in form has expired. Enter your details and try again.");
     }
-    const result = await auth.signIn({ facility, docNumber: req.body.docNumber, password: req.body.password, ip: req.ip });
+    const result = await auth.signIn({ facility, docNumber: req.body.docNumber, password: req.body.password, ip: clientIp(req) });
     if (result.status === "limited") {
       return renderSignIn(req, res, 429, "Too many sign-in attempts. Wait 15 minutes and try again.");
     }
@@ -99,7 +100,7 @@ export function participantRouter(auth, config, enrollment, saved) {
           return renderAccess(req, res, 403, "The form has expired. Enter your details and try again.");
         }
         const { docNumber, code, password, confirmation } = req.body;
-        const result = await enrollment.redeem({ facility, purpose, docNumber, code, password, confirmation, ip: req.ip });
+        const result = await enrollment.redeem({ facility, purpose, docNumber, code, password, confirmation, ip: clientIp(req) });
         if (result.status === "password") return renderAccess(req, res, 400, result.problem);
         if (result.status === "limited") return renderAccess(req, res, 429, "Too many attempts. Wait 15 minutes and try again.");
         if (result.status === "busy") return renderAccess(req, res, 503, "The service is busy. Try again shortly.");

@@ -201,6 +201,18 @@ code {
   font-size: 0.875rem;
 }
 
+/* Hosted fictional demonstration only: shown above the header on every page. */
+.fictional-banner {
+  background: var(--color-flag-bg);
+  border-bottom: 2px solid var(--color-flag-border);
+  color: var(--color-text);
+}
+
+.fictional-banner p {
+  margin: 0;
+  padding-block: var(--space-2);
+}
+
 main {
   padding-block: var(--space-5);
 }

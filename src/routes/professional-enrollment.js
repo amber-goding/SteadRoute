@@ -3,6 +3,7 @@ import { actionToken, readCookie } from "../auth/browser-tokens.js";
 import { newToken, sameSecret } from "../auth/secrets.js";
 import { AccessProblem } from "../auth/professional-enrollment.js";
 import { professionalCookies, professionalSessionView } from "./professional.js";
+import { clientIp } from "../client-ip.js";
 
 const parse = express.urlencoded({ extended: false, limit: "4kb", parameterLimit: 9 });
 export function professionalEnrollmentRouter(service, auth, config) {
@@ -46,16 +47,16 @@ export function professionalEnrollmentRouter(service, auth, config) {
     post(action, async (req, res) => {
       const staff = action === "invite" ? readCookie(req, session) : null;
       if (action === "invite" && !staff) throw new AccessProblem();
-      await service.enrollment({ email: req.body.email, name: req.body.name, choice: req.body.choice, session: staff, ip: req.ip });
+      await service.enrollment({ email: req.body.email, name: req.body.name, choice: req.body.choice, session: staff, ip: clientIp(req) });
       return result(res, "If eligible, the recipient can find an account link in their fictional mailbox.");
     });
   }
   post("reset", async (req, res) => {
-    await service.reset({ email: req.body.email, ip: req.ip });
+    await service.reset({ email: req.body.email, ip: clientIp(req) });
     return result(res, "If the address is eligible, check its fictional mailbox for a password-reset link.");
   });
   post("redeem", async (req, res) => {
-    const pending = await service.redeem({ token: req.body.token, password: req.body.password, confirmation: req.body.confirmation, ip: req.ip });
+    const pending = await service.redeem({ token: req.body.token, password: req.body.password, confirmation: req.body.confirmation, ip: clientIp(req) });
     return result(res, pending ? "Email verified. Your account is pending an independent review and role assignment." : "Account updated. Previous sessions ended. Sign in again.");
   });
   post("review", async (req, res) => {

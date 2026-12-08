@@ -49,6 +49,17 @@ it("refuses a test target identical to the application database, and accepts a d
   });
 });
 
+it("also refuses a test target that resolves to the deployment migration database", () => {
+  withPgEnvironment({}, () => {
+    const migration = "postgresql://migrator:other-secret@db.steadroute.invalid:5432/steadroute_migrate";
+    assert.throws(
+      () => testDatabaseTarget({ TEST_DATABASE_URL: "postgresql://t:p@DB.steadroute.invalid/steadroute_migrate", DATABASE_URL: APP, MIGRATION_DATABASE_URL: migration }),
+      (error) => /resolves to the same database as MIGRATION_DATABASE_URL/.test(error.message) && !/secret|steadroute_migrate/.test(error.message),
+    );
+    assert.deepEqual(testDatabaseTarget({ TEST_DATABASE_URL: TEST, DATABASE_URL: APP, MIGRATION_DATABASE_URL: migration }), { url: TEST, skip: false });
+  });
+});
+
 it("resolves percent-encoded database names as the driver does", () => {
   withPgEnvironment({}, () => {
     assert.equal(effectiveTarget("postgresql://t:p@db.steadroute.invalid/stead%72oute", "T").database, "steadroute");

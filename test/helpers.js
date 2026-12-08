@@ -1,4 +1,5 @@
 import { createServer, request } from "node:http";
+import { randomBytes } from "node:crypto";
 import { loadConfig } from "../src/config.js";
 import { createLogger } from "../src/logger.js";
 import { createApp } from "../src/app.js";
@@ -8,6 +9,20 @@ export const SKIPPED_DATABASE = Object.freeze({ status: "skipped", reason: "DATA
 
 export function testConfig(overrides = {}) {
   return loadConfig({ NODE_ENV: "test", ...overrides });
+}
+
+// A complete, fictional hosted-profile environment (deployment plan H1). The database host is in the reserved
+// .invalid domain, so nothing built from it can connect anywhere.
+export const HOSTED_TEST_DATABASE_URL = "postgresql://demo:fictional-secret@db.steadroute.invalid:5432/steadroute_demo?sslmode=verify-full";
+// Each surface gets only its own random secret (presenter key on web, workstation secret on doc).
+export const HOSTED_SURFACE_SECRET_NAMES = Object.freeze({ web: "HOSTED_DEMO_PRESENTER_KEY", doc: "HOSTED_DEMO_WORKSTATION_SECRET" });
+export function hostedTestEnv(surface, overrides = {}) {
+  const secretName = HOSTED_SURFACE_SECRET_NAMES[surface];
+  return {
+    NODE_ENV: "production", DEPLOYMENT_PROFILE: "hosted-fictional-demo", HOSTED_DEMO_SURFACE: surface,
+    DATABASE_URL: HOSTED_TEST_DATABASE_URL, PROFESSIONAL_MFA_KEY: randomBytes(32).toString("base64url"),
+    ...(secretName && { [secretName]: randomBytes(32).toString("base64url") }), ...overrides,
+  };
 }
 
 export function captureLogger() {
@@ -21,11 +36,12 @@ export function captureLogger() {
   return { logger: createLogger({ stdout: sink, stderr: sink }), lines, entries: () => lines.map((line) => JSON.parse(line)) };
 }
 
-export async function startTestServer({ checkDatabase = async () => SKIPPED_DATABASE, extraRoutes, logger, config, catalog, participantAuth, participantEnrollment, savedPrograms, professionalAuth, professionalEnrollment, staffWorkspaces, providerWorkspaces, approvedDemoWorkstation = false } = {}) {
+export async function startTestServer({ checkDatabase = async () => SKIPPED_DATABASE, checkHosted, extraRoutes, logger, config, catalog, participantAuth, participantEnrollment, savedPrograms, professionalAuth, professionalEnrollment, staffWorkspaces, providerWorkspaces, approvedDemoWorkstation = false } = {}) {
   const app = createApp({
     config: config ?? testConfig(),
     logger: logger ?? createLogger({ silent: true }),
     checkDatabase,
+    checkHosted,
     catalog: catalog ?? createDemoCatalog(),
     participantAuth,
     participantEnrollment,

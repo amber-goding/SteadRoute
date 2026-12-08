@@ -1,8 +1,8 @@
 // Disposable PostgreSQL databases for tests (deployment plan H0).
 //
 // The only connection setting read is TEST_DATABASE_URL, which must name a disposable test database that nobody else
-// relies on. DATABASE_URL is never used as a fallback; it is read only to refuse a test target that resolves to the same
-// database. Each factory call creates a new, uniquely named schema inside that database, applies nothing itself, and
+// relies on. DATABASE_URL is never used as a fallback; it and MIGRATION_DATABASE_URL are read only to refuse a test
+// target that resolves to the same database. Each factory call creates a new, uniquely named schema inside that database, applies nothing itself, and
 // drops only that schema when it closes, so concurrent test files never share rows and the fixed seed IDs never
 // collide. Connection values are never printed.
 import { randomBytes } from "node:crypto";
@@ -41,12 +41,15 @@ export function effectiveTarget(connectionString, name) {
 }
 const sameTarget = (a, b) => a.server === b.server && a.port === b.port && a.database === b.database;
 
-// Throws, before any connection is opened, when the test target resolves to the application database.
+// Throws, before any connection is opened, when the test target resolves to the application database or to the
+// deployment migration runner's database (MIGRATION_DATABASE_URL, read only for this comparison).
 export function assertSeparateFromApplication(testUrl, env = process.env) {
-  const application = env.DATABASE_URL?.trim();
-  if (!application) return;
-  if (application === testUrl || sameTarget(effectiveTarget(application, "DATABASE_URL"), effectiveTarget(testUrl, "TEST_DATABASE_URL"))) {
-    throw new Error("TEST_DATABASE_URL resolves to the same database as DATABASE_URL. Point it at a separate disposable test database.");
+  for (const name of ["DATABASE_URL", "MIGRATION_DATABASE_URL"]) {
+    const other = env[name]?.trim();
+    if (!other) continue;
+    if (other === testUrl || sameTarget(effectiveTarget(other, name), effectiveTarget(testUrl, "TEST_DATABASE_URL"))) {
+      throw new Error(`TEST_DATABASE_URL resolves to the same database as ${name}. Point it at a separate disposable test database.`);
+    }
   }
 }
 

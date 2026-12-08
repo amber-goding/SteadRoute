@@ -36,6 +36,19 @@ if (storageProblem) {
 }
 
 const database = createDatabase(config, logger);
+// Hosted fictional demonstration: refuse to serve unless every checked-in migration is applied and every record is
+// fictional. A database that cannot be checked also stops startup; the host's restart policy retries.
+let checkHosted;
+if (config.isHostedDemo) {
+  const { hostedStartupProblems, createHostedHealthChecks } = await import("./hosted/checks.js");
+  const problems = await hostedStartupProblems(database.getClient, { logger });
+  if (problems.length > 0) {
+    process.stderr.write(`SteadRoute could not start.\nHosted fictional demonstration guard:\n${problems.map((problem) => `  - ${problem}`).join("\n")}\n`);
+    await database.disconnect();
+    process.exit(1);
+  }
+  checkHosted = createHostedHealthChecks(database.getClient, { logger });
+}
 // The fictional demo catalog is loaded only when selected (never in
 // production; configuration refuses that combination).
 const catalog =
@@ -53,11 +66,12 @@ if (config.demoEnrollmentStaffPassword) {
   const { createDemoProfessionalStore } = await import("./auth/professional-demo.js");
   const store = await createDemoProfessionalStore(config.demoEnrollmentStaffPassword, participantStore.consumeAttempt);
   professionalAuth = createProfessionalAuth(store, { isDemo: true, workstationOnly: true });
-} else if (config.professionalMfaKey) {
+} else if (config.professionalMfaKey && !config.isHostedDemo) {
+  // The hosted profile closes professional sign-in until role-aware hosted access exists (plan H2/H3).
   const store = createProfessionalDatabaseStore(database.getClient, participantStore.consumeAttempt);
   professionalAuth = createProfessionalAuth(store, { key: Buffer.from(config.professionalMfaKey, "base64url") });
 }
-const services = { config, logger, checkDatabase: database.check, catalog, participantAuth, participantEnrollment, savedPrograms, professionalAuth };
+const services = { config, logger, checkDatabase: database.check, checkHosted, catalog, participantAuth, participantEnrollment, savedPrograms, professionalAuth };
 const server = createServer(createApp(services));
 const workstation = professionalAuth?.workstationOnly
   ? createServer(createApp({ ...services, approvedDemoWorkstation: true }))
@@ -75,6 +89,7 @@ server.listen(config.port, config.host, () => {
     environment: config.nodeEnv,
     database: database.configured ? "configured" : "not configured",
     catalog: config.catalogSource === "demo" ? "fictional demo fixtures" : "database",
+    ...(config.isHostedDemo && { profile: config.deploymentProfile, surface: config.hostedSurface }),
   });
 });
 if (workstation) {

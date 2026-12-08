@@ -4,13 +4,102 @@ Updated December 8, 2026.
 
 ## Current handoff
 
-Active writer: Claude (Opus 5.5), H0 only; it stopped before H1 for Codex review. Reviewer: Codex. Amber runs Git. Branch `codex/postgresql-test-harness` at `7cac4eb` (approved Railway demo design, **committed**, together with `docs/RAILWAY_DEMO_PLAN.md`). **Uncommitted and unstaged: the H0 PostgreSQL test harness (section below).** `outputs/` is unrelated and untouched. The waiting-period slice is committed as `4ea8d5c`; the "unstaged" and "awaiting review" wording in its section below is superseded. Earlier checkpoints are committed: reentry acceptance editing `e848619`, draft withdrawal and discard `23751dc`, publication review `abc148d`, provider listing drafts `7daced8`, provider workspaces and scoped colleague access `4b72233`, participant saved programs `a908c31`, participant inquiry and application permission management `1969dc4`, scoped staff workspaces `b0fa8fd`, professional enrollment and recovery `8c9d764`, and professional MFA with fictional DOC workstation sign-in merged in `c900664`. Amber selected Wayfinder and deferred styling.
+Active writer: Claude (Opus 5.5), H1 and its three repairs only; it stopped before H2 for Codex re-review. Reviewer: Codex. Amber runs Git. Branch `codex/hosted-demo-baseline` at `768672e`, the committed H0 harness, which is also the tip of `codex/postgresql-test-harness`. **Uncommitted and unstaged: the H1 hosted baseline (section below).** `outputs/` is unrelated and untouched, and the owner's `.env` was not read or changed. The H0 section's "uncommitted" and "awaiting re-review" wording is superseded by `768672e`; real PostgreSQL verification of H0 is still pending. The waiting-period slice is committed as `4ea8d5c`; the "unstaged" and "awaiting review" wording in its section below is superseded. Earlier checkpoints are committed: reentry acceptance editing `e848619`, draft withdrawal and discard `23751dc`, publication review `abc148d`, provider listing drafts `7daced8`, provider workspaces and scoped colleague access `4b72233`, participant saved programs `a908c31`, participant inquiry and application permission management `1969dc4`, scoped staff workspaces `b0fa8fd`, professional enrollment and recovery `8c9d764`, and professional MFA with fictional DOC workstation sign-in merged in `c900664`. Amber selected Wayfinder and deferred styling.
 
 Amber approved a password-only exception for fictional DOC staff at the simulated facility workstation. Real DOC access policy, managed devices and network controls require agency approval. See [the access decision](DECISIONS.md#doc-facing-capstone-access---december-4-2026).
 
 Amber extended that exception to the one server-designated fictional administrator in the local enrollment demo, so invitations, approval and resets can be tested without an authenticator. See [the decision](DECISIONS.md#designated-demo-administrator-password-only-exception---december-4-2026).
 
-## H0 PostgreSQL test harness (December 8, reviewed, ready for checkpoint)
+## H1 Hosted baseline (December 8, reviewed, ready for checkpoint)
+
+**Final Codex review.** All three repair findings below are resolved. Independently reran 122 focused tests across configuration, startup, health, both hosted entries, rate limits, Prisma configuration, the PostgreSQL target guard and existing sign-in and activation flows. All passed with zero skips. Real PostgreSQL, successful hosted startup and Railway proxy behavior still await rehearsal. Amber runs the Git checkpoint.
+
+**Codex review — hold the checkpoint.** Independently reran 95 baseline/configuration/entry tests and 24 participant and professional access regressions locally. All 119 passed with zero skips. Three hosted boundaries need repair: require the separate surface-specific secrets from plan §§4–6 at configuration time, keep DOC-only staff out of the web professional MFA flow, and default network rate limits to the socket until the proxy supplying the client address can be trusted. Existing tests accept the current behavior in those cases. Real PostgreSQL, Railway edge behavior and a successful hosted boot remain unverified.
+
+**Repair status (Claude, December 8): all three findings repaired, unstaged, awaiting Codex re-review.** Real PostgreSQL, the Railway edge and a successful hosted boot remain unverified. No hosted connection, provisioning or deployment happened. `.env` and `outputs/` were not touched.
+1. **Surface secrets.** `src/config.js` now requires `HOSTED_DEMO_PRESENTER_KEY` on `web` and `HOSTED_DEMO_WORKSTATION_SECRET` on `doc`.
+   - Each service refuses the other surface's variable, even empty, so a service holds only its own secret. Both are refused outside the hosted profile.
+   - Rules: 32–512 visible ASCII characters with no spaces, at least 12 different characters, and different from `PROFESSIONAL_MFA_KEY` and `DATABASE_URL`.
+   - Messages name the variable and rule, never the value. The validated secret is stored non-enumerable (`config.surfaceSecret`) for H3/H5 and never serialized.
+   - Placeholders are in `.env.example` and the README table.
+2. **No hosted professional MFA flow.** In the hosted profile, `src/app.js` does not mount `/professional`, and `src/server.js` does not build the professional sign-in service. Every `/professional` path on `web` is closed by the existing closed-areas router (403), before any sign-in, challenge or session function runs, and sets no cookie. Standard production and the local demonstrations still mount it, under the same conditions as before.
+3. **Socket address only.** `src/client-ip.js` returns the socket address in every profile. `X-Real-IP`, `X-Forwarded-For` and `Forwarded` are never read, `trust proxy` stays off, and config no longer has a forwarding-header setting. Behind a hosting proxy every visitor shares one network allowance. That is the accepted cost until a trusted ingress is established and verified (README).
+
+| Repair check (PowerShell, December 8) | Engine | Result |
+| --- | --- | --- |
+| `node --test test/config.test.js` | none | 30/30. New: each surface's secret missing or empty; the other surface's secret refused; short, over-long, spaced, tab, non-ASCII, repetitive and MFA-key-reuse values refused without printing them; secrets refused without the profile; the secret is not serialized |
+| `node --test test/client-ip.test.js` | none (in-memory stores) | 4/4. Socket address for every header claim; a source scan also forbids reading `x-real-ip` and `headers.forwarded`; on hosted and standard apps, 60 sign-in attempts with a changing `X-Real-IP`, `X-Forwarded-For` or no header exhaust one allowance. The 61st through 65th attempts (new `X-Real-IP`, new `X-Forwarded-For`, `Forwarded`, none, and a repeated header) all get 429 |
+| `node --test test/hosted-profile.test.js` | none | 18/18. New: on hosted `web`, GET and POST `/professional`, `/professional/sign-in` (with the DOC-only COIII's correct password), `/sign-in/factor` and `/sign-in/setup` all return 403 with no `Set-Cookie`, and a call recorder on the professional auth service and its store records **zero** calls. A standard-production control shows professional sign-in still served, and that the same recorder captures `auth.start` and store calls on a real attempt |
+| `node --test test/server-entry.test.js` | none | 10/10. New: through the real entry, each surface without its own secret, or holding the other's, exits 1 at configuration, before any database guard, without printing the value |
+| `npm run check` | PGlite | syntax 170/170; schema valid; **1357/1357 pass**, 0 fail/skip |
+| `git diff --check` | n/a | clean |
+
+Not rerun for the repair: the browser suite (its standard pages are unchanged by these three edits) and the scratch banner check.
+
+**Outcome.** One image can now start as either hosted entry of the fictional demonstration ([plan §§2, 6–8](RAILWAY_DEMO_PLAN.md#7-bounded-implementation-steps)). Each entry has a validated profile and its own secret, plus startup guards, labeling and safe health detail. Standard and local-demo behavior is unchanged. The hosted `web` entry keeps participant sign-in under standard production rules and closes professional sign-in. Every workspace that H2/H3 will authorize stays closed. Nothing was provisioned, contacted, deployed, staged or committed.
+
+**Changes.**
+- `src/config.js`:
+  - `DEPLOYMENT_PROFILE` is `standard` (the default) or `hosted-fictional-demo`.
+  - The hosted profile requires `NODE_ENV=production` (so `__Host-` Secure cookies, HSTS and the existing production refusals stay on), `DATABASE_URL`, the database catalog, `PROFESSIONAL_MFA_KEY` and `HOSTED_DEMO_SURFACE` (`web` or `doc`).
+  - It refuses every `DEMO_*` variable by name, even an empty one. It requires `sslmode=verify-full`; only a loopback database with no `host` or `hostaddr` override may omit it.
+  - `HOSTED_DEMO_SURFACE` without the hosted profile is refused, so a misconfigured service cannot run the standard site at the DOC address.
+  - Error messages name variables, never values.
+- `src/hosted/checks.js` holds the database guards, reporting statuses and counts only:
+  - **Migrations current:** every checked-in migration finished and not rolled back, and no failed or running one. Newer applied migrations are allowed, so an application rollback can start (plan §9).
+  - **Fictional data:** no agency, facility, account, organization or location unmarked. This is the seed's rule; `prisma/seed.js` is unchanged.
+- `src/server.js`: in the hosted profile, startup runs both guards before listening and exits 1 on any problem, including a database it cannot reach. It passes the same checks to `/health`.
+- `src/routes/health.js`: in the hosted profile, adds `schema` and `fictionalData`. It returns 200 only when database, schema and fictional data all pass. If the database is unavailable, the hosted checks are skipped with a fixed reason. The standard response is unchanged.
+- `src/app.js`:
+  - **Surface selection:** the surface comes only from configuration. A hosted app refuses to build without its health checks.
+  - **`doc`:** serves only `/health`, `/assets`, `/robots.txt` and a labeled entry page (`views/hosted/doc-entry.ejs`). Public research returns 404. Participant, professional and every workspace route return 403 even when services are supplied.
+  - **`web`:** serves public research and participant routes. Professional sign-in and the enrollment, facility and provider workspaces stay closed (repair 2).
+  - **Indexing:** both surfaces send `X-Robots-Tag: noindex` on every response and serve a disallow-all `/robots.txt`.
+- `views/partials/top.ejs`, `public/css/main.css`: a fictional-demonstration banner on every hosted page, error pages included, with the plan's DOC wording on `doc`. The "Find housing" link is hidden on `doc`.
+- `src/client-ip.js`: one helper now supplies the address for all network rate limits (participant sign-in and code redemption, professional sign-in, enrollment). It replaces `req.ip` in three routers. It returns the socket address, which is what `req.ip` returned, since `trust proxy` was never set. No forwarding header is read in any profile (repair 3).
+- `prisma.config.js`: Prisma commands use `MIGRATION_DATABASE_URL` when it is set in the process environment; the application never reads it. It is refused in `.env`, so the documented local command `DATABASE_URL=<test url> npx prisma migrate deploy` cannot be redirected by a value in that file.
+- `test/postgresql-harness.js` also refuses a `TEST_DATABASE_URL` that resolves to the `MIGRATION_DATABASE_URL` database.
+- Dependency: `prisma` 7.10.1 moved from `devDependencies` to `dependencies` (approved D10).
+  - The lockfile change is only that move: 131 entries lose `devOptional`, with no version, integrity or entry-count change (228 before and after), done with `npm install --package-lock-only --offline`.
+  - `npm ls prisma --omit=dev` shows `prisma@7.10.1` in the production tree.
+  - Trade-off: the production install now includes the Prisma CLI's own dependencies.
+- Docs: `.env.example` uses `verify-full` examples and has a separate, commented hosted-only section. The README gains a "Hosted fictional demonstration profile" section, plus updated health, commands, layout and dependency entries.
+
+**Implementation choices for review.**
+1. Enforcing `sslmode=verify-full` in the hosted profile (plan §6) goes beyond "examples". The loopback exception is for the H7 local rehearsal.
+2. Refusing `MIGRATION_DATABASE_URL` in `.env` protects local commands.
+3. Startup fails closed on an unreachable database and relies on the host's restart policy. There is no retry loop.
+4. *Superseded by repair 1:* the presenter key and workstation secret are now required and validated, though their features (H5, H3) are not built yet.
+5. Migration checksums are not compared.
+6. *Superseded by repair 2:* hosted `web` no longer offers professional sign-in. H2/H3 must reopen it with role-aware access, refusing DOC-only accounts before any MFA challenge (plan §4.2 item 1).
+7. *Repair 3:* the shared network allowance behind the proxy means one heavy client can delay others' sign-ins during the demonstration. Per-account limits are unaffected.
+
+**Commands actually run for the original H1 (PowerShell, December 8; superseded where the repair table above differs).**
+
+| Command | Engine | Result |
+| --- | --- | --- |
+| `node --test test/config.test.js` | none | 27/27 (10 new hosted cases) |
+| `node --test test/client-ip.test.js` | none (in-memory stores) | 7/7: header table, a source scan for `req.ip`/`trust proxy`/`X-Forwarded-For`, and real 60-per-15-minute participant sign-in limits on hosted and standard apps |
+| `node --test test/hosted-profile.test.js` | none | 16/16: both surfaces, the closed matrix with services supplied, spoofed `Host`/`X-Forwarded-*`/surface and role headers and cookies, banner, robots, noindex, cookie flags, health, standard profile unchanged |
+| `node --test test/hosted-checks.test.js` | PGlite | 7/7: migration history (missing, failed, rolled back, newer), seed passes, unmarked rows refused with counts only, timeouts, no secrets logged |
+| `node --test test/server-entry.test.js` | none | 9/9: hosted refusals through the real entry; on both surfaces an unreachable `.invalid` database stops startup without listening or printing the URL |
+| `node --test test/prisma-config.test.js test/postgresql-harness.test.js` | none | 13/13: CLI in the production tree; Prisma URL precedence; `.env` refusal; migration-database refusal in the harness |
+| `npm run check` | PGlite | syntax 170/170; schema valid; **1354/1354 pass**, 0 fail/skip |
+| `npm run test:browser` (default parallel run) | PGlite | 124/129. 5 failed: four local demo servers didn't report startup within 20 s, and one timing-based session-expiry case. All 5 passed when rerun alone or in sequence |
+| `node --test --test-concurrency=1 "test/browser/*.test.js"` | PGlite | **129/129** |
+| `npm ls prisma --omit=dev`; `git diff --check` | n/a | `prisma@7.10.1` present; clean |
+
+**Manual check (scratch script outside the repository, Chrome).** Hosted `web` and `doc` pages at 320, 390 and 1280 px: no horizontal overflow, the banner is first on every page, and the first Tab reaches the skip link. Banner text is #1d2329 on #fff4d6.
+
+**Not verified (unchanged from H0 or new).**
+- **Railway's edge:** whether it sets or replaces `X-Real-IP`, and how often the shared network allowance is reached in practice. No forwarding header is trusted until this is verified and separately decided.
+- **No successful hosted boot has run:** the guards' passing path ran only in-process on PGlite. The real entry was exercised only for its refusals, because no database was available.
+- **Not yet checked:** Railpack's install with `prisma` in `dependencies`; the pre-deploy step with `MIGRATION_DATABASE_URL` against Neon; Neon cold-start time against the 10 s startup and 3 s health timeouts.
+- **Still pending:** every real PostgreSQL check from H0.
+
+**Next.** Codex re-review of the three H1 repairs, then Amber's Git checkpoint. H2 (hosted composition root) has not been started.
+
+## H0 PostgreSQL test harness (December 8, reviewed, committed as `768672e`)
 
 **Final Codex review.** Both repair findings are resolved. Independently ran the target-guard and pinned-revision upgrade tests alongside the three PostgreSQL-only race and upgrade files with the test URL unset. Ten passed (nine offline guard cases and one PGlite workflow upgrade), zero failed, and twenty PostgreSQL cases explicitly skipped. The real-server rehearsal remains pending. Amber runs the Git checkpoint.
 

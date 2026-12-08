@@ -2,6 +2,7 @@ import express, { Router } from "express";
 import { actionToken, isLocalBrowser, readCookie } from "../auth/browser-tokens.js";
 import { newToken, sameSecret } from "../auth/secrets.js";
 import { CHALLENGE_MS, PROFESSIONAL_IDLE_MS, PROFESSIONAL_WARNING_MS } from "../auth/professional-auth.js";
+import { clientIp } from "../client-ip.js";
 
 const form = express.urlencoded({ extended: false, limit: "2kb", parameterLimit: 4 });
 const roles = {
@@ -78,7 +79,7 @@ export function professionalRouter(auth, config, { workspaces = null, providerWo
     if (!browser || !sameSecret(req.body?.csrf, actionToken("professional-password", browser))) {
       return renderSignIn(req, res, { status: 403, error: "The sign-in form expired. Enter your details and try again." });
     }
-    const result = await auth.start({ email: req.body.email, password: req.body.password, ip: req.ip, previousToken: sessionToken(req) });
+    const result = await auth.start({ email: req.body.email, password: req.body.password, ip: clientIp(req), previousToken: sessionToken(req) });
     if (result.status === "limited") {
       return renderSignIn(req, res, { status: 429, error: "Too many sign-in attempts. Wait 15 minutes and try again." });
     }

@@ -22,10 +22,16 @@ import * as fmt from "./catalog/format.js";
 // in-process. `catalog` supplies published listings (demo fixtures or the
 // database). `extraRoutes` exists for tests that need a controlled failure
 // route mounted before the 404 and error handlers; production never passes it.
-export function createApp({ config, logger, checkDatabase, catalog, placeIndex = createPlaceIndex(), participantAuth, participantEnrollment, savedPrograms, professionalAuth, professionalEnrollment, staffWorkspaces, providerWorkspaces, approvedDemoWorkstation = false, extraRoutes } = {}) {
+// `checkHosted` supplies the hosted profile's schema and fictional-data health
+// checks and is required in that profile.
+export function createApp({ config, logger, checkDatabase, checkHosted, catalog, placeIndex = createPlaceIndex(), participantAuth, participantEnrollment, savedPrograms, professionalAuth, professionalEnrollment, staffWorkspaces, providerWorkspaces, approvedDemoWorkstation = false, extraRoutes } = {}) {
   if (!config || !logger || !checkDatabase || !catalog || typeof catalog.now !== "function" || typeof catalog.getProfile !== "function") {
     throw new Error("createApp requires config, logger, checkDatabase and a catalog with a clock (catalog.now) and profile lookup (catalog.getProfile).");
   }
+  if (config.isHostedDemo && typeof checkHosted !== "function") {
+    throw new Error("The hosted fictional demonstration profile requires its schema and fictional-data health checks (checkHosted).");
+  }
+  const hostedSurface = config.isHostedDemo ? config.hostedSurface : null;
 
   const app = express();
   app.set("env", config.nodeEnv);
@@ -35,10 +41,23 @@ export function createApp({ config, logger, checkDatabase, catalog, placeIndex =
   if (config.isProduction) app.enable("view cache");
   app.locals.siteName = "SteadRoute";
   app.locals.fmt = fmt;
-  app.locals.participantAccess = !!participantAuth;
+  app.locals.participantAccess = !!participantAuth && hostedSurface !== "doc";
+  // Shown on every page of the hosted profile, including error pages (views/partials/top.ejs).
+  app.locals.hostedDemoSurface = hostedSurface;
+  app.locals.publicSearch = hostedSurface !== "doc";
 
   app.use(securityHeaders(config));
   app.use(requestContext(logger));
+  if (hostedSurface) {
+    // Beside the pages' noindex meta tag: covers every response, assets and health included.
+    app.use((req, res, next) => {
+      res.setHeader("X-Robots-Tag", "noindex");
+      next();
+    });
+    app.get("/robots.txt", (req, res) => {
+      res.type("text/plain").send("User-agent: *\nDisallow: /\n");
+    });
+  }
 
   app.use(
     "/assets",
@@ -50,14 +69,33 @@ export function createApp({ config, logger, checkDatabase, catalog, placeIndex =
     }),
   );
 
+  if (hostedSurface === "doc") {
+    // The simulated DOC workstation address serves health, assets and an entry page only. Public research,
+    // participant and professional routes belong to the web address. DOC sign-in and facility workspaces stay closed
+    // until the presenter-controlled workstation authorization exists (deployment plan H3); services passed in are
+    // deliberately not mounted.
+    app.use(healthRouter({ checkDatabase, checkHosted }));
+    app.get("/", (req, res) => res.render("hosted/doc-entry", { pageTitle: "Simulated DOC workstation entry" }));
+    app.use(closedAreasRouter());
+    if (extraRoutes) extraRoutes(app);
+    app.use(notFoundHandler);
+    app.use(errorHandler(logger));
+    return app;
+  }
+
   // Saved programs need participant sign-in. Without it the pages show no save controls.
   const saved = participantAuth && savedPrograms ? savedPrograms : NO_SAVED_PROGRAMS;
   app.use(searchRouter({ catalog, placeIndex, saved }));
   app.use(programRouter({ catalog, placeIndex, saved }));
   app.use(compareRouter({ catalog, placeIndex, saved }));
-  app.use(healthRouter({ checkDatabase }));
+  app.use(healthRouter({ checkDatabase, checkHosted: hostedSurface ? checkHosted : undefined }));
   if (participantAuth) app.use("/participant", participantRouter(participantAuth, config, participantEnrollment, saved));
-  if (professionalAuth && (!professionalAuth.isDemo || (!config.isProduction && config.catalogSource === "demo"))) {
+  // The hosted web address does not mount professional sign-in until role-aware hosted access exists (deployment plan
+  // H2/H3): the MFA flow would otherwise accept a DOC-only account and start authenticator setup. /professional stays
+  // closed by the closed-areas router, so no challenge or session can be created. Standard production and the local
+  // demonstrations are unchanged; their enrollment, facility and provider workspaces still require a local,
+  // non-production demo.
+  if (professionalAuth && !hostedSurface && (!professionalAuth.isDemo || (!config.isProduction && config.catalogSource === "demo"))) {
     // Fictional enrollment demo: enrollment, recovery and the facility workspaces share one workstation
     // gate and one session. Production and database mode never reach this branch.
     const demoWorkspaces = !!staffWorkspaces && professionalAuth.isDemo && !config.isProduction && config.catalogSource === "demo";

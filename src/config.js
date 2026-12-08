@@ -12,6 +12,28 @@ export const VIEWS_DIR = path.join(PROJECT_ROOT, "views");
 
 const NODE_ENVS = ["development", "test", "production"];
 const CATALOG_SOURCES = ["demo", "database"];
+export const STANDARD_PROFILE = "standard";
+export const HOSTED_DEMO_PROFILE = "hosted-fictional-demo";
+const DEPLOYMENT_PROFILES = [STANDARD_PROFILE, HOSTED_DEMO_PROFILE];
+// web: the public demonstration address. doc: the simulated approved DOC workstation address. Chosen only by this
+// server setting, never by anything in a request.
+export const HOSTED_SURFACES = Object.freeze(["web", "doc"]);
+const LOOPBACK_DATABASE_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+// Each hosted surface holds only its own secret: the presenter console key on web (deployment plan H5) and the DOC
+// workstation setup secret on doc (H3). Neither grants an application role.
+export const SURFACE_SECRETS = Object.freeze({ web: "HOSTED_DEMO_PRESENTER_KEY", doc: "HOSTED_DEMO_WORKSTATION_SECRET" });
+const MIN_SECRET_LENGTH = 32;
+const MAX_SECRET_LENGTH = 512;
+const MIN_SECRET_VARIETY = 12;
+
+// A problem message for a surface secret, or null. Names the variable and the rule, never the value.
+function surfaceSecretProblem(name, value, others) {
+  if (value.length < MIN_SECRET_LENGTH || value.length > MAX_SECRET_LENGTH) return `${name} must contain ${MIN_SECRET_LENGTH} to ${MAX_SECRET_LENGTH} characters.`;
+  if (!/^[!-~]+$/.test(value)) return `${name} must use visible ASCII characters only, without spaces.`;
+  if (new Set(value).size < MIN_SECRET_VARIETY) return `${name} looks too repetitive; generate a random value (for example 32 random bytes in base64url).`;
+  if (others.some((other) => other === value)) return `${name} must differ from PROFESSIONAL_MFA_KEY and every other secret.`;
+  return null;
+}
 
 export class ConfigError extends Error {
   constructor(problems) {
@@ -145,7 +167,15 @@ export function loadConfig(env = process.env) {
     }
   }
 
+  let deploymentProfile = STANDARD_PROFILE;
+  if (present(env.DEPLOYMENT_PROFILE)) {
+    if (DEPLOYMENT_PROFILES.includes(env.DEPLOYMENT_PROFILE)) deploymentProfile = env.DEPLOYMENT_PROFILE;
+    else problems.push(`DEPLOYMENT_PROFILE must be one of: ${DEPLOYMENT_PROFILES.join(", ")}.`);
+  }
+  const isHostedDemo = deploymentProfile === HOSTED_DEMO_PROFILE;
+
   let databaseUrl = null;
+  let parsedDatabaseUrl = null;
   if (present(env.DATABASE_URL)) {
     let parsed = null;
     try {
@@ -156,12 +186,60 @@ export function loadConfig(env = process.env) {
     if (parsed) {
       if (parsed.protocol === "postgresql:" || parsed.protocol === "postgres:") {
         databaseUrl = env.DATABASE_URL;
+        parsedDatabaseUrl = parsed;
       } else {
         problems.push("DATABASE_URL must use the postgresql:// scheme.");
       }
     }
   } else if (isProduction) {
     problems.push("DATABASE_URL is required when NODE_ENV is production.");
+  }
+
+  // The hosted fictional demonstration: two Railway services (web and doc) from one image on one fictional database.
+  // It keeps every production protection and adds its own requirements. Startup also refuses non-fictional records and
+  // an unmigrated database (src/hosted/checks.js); those need the database, so they are not configuration checks.
+  let hostedSurface = null;
+  let surfaceSecret = null;
+  if (isHostedDemo) {
+    if (nodeEnv !== "production") problems.push(`DEPLOYMENT_PROFILE=${HOSTED_DEMO_PROFILE} requires NODE_ENV=production.`);
+    if (!present(env.HOSTED_DEMO_SURFACE)) {
+      problems.push(`HOSTED_DEMO_SURFACE is required with DEPLOYMENT_PROFILE=${HOSTED_DEMO_PROFILE} (one of: ${HOSTED_SURFACES.join(", ")}).`);
+    } else if (!HOSTED_SURFACES.includes(env.HOSTED_DEMO_SURFACE)) {
+      problems.push(`HOSTED_DEMO_SURFACE must be one of: ${HOSTED_SURFACES.join(", ")}.`);
+    } else {
+      hostedSurface = env.HOSTED_DEMO_SURFACE;
+    }
+    if (!present(env.PROFESSIONAL_MFA_KEY)) problems.push(`PROFESSIONAL_MFA_KEY is required with DEPLOYMENT_PROFILE=${HOSTED_DEMO_PROFILE}.`);
+    if (hostedSurface) {
+      const required = SURFACE_SECRETS[hostedSurface];
+      const other = SURFACE_SECRETS[hostedSurface === "web" ? "doc" : "web"];
+      if (!present(env[required])) {
+        problems.push(`${required} is required on the ${hostedSurface} surface.`);
+      } else {
+        const problem = surfaceSecretProblem(required, env[required], [env.PROFESSIONAL_MFA_KEY, env.DATABASE_URL]);
+        if (problem) problems.push(problem);
+        else surfaceSecret = env[required];
+      }
+      if (env[other] !== undefined) problems.push(`${other} belongs only to the ${hostedSurface === "web" ? "doc" : "web"} surface; remove it from this service.`);
+    }
+    // Local demonstration settings never reach a hosted service, whatever their value. Names only, never values.
+    const demoKeys = Object.keys(env).filter((key) => key.startsWith("DEMO_")).sort();
+    if (demoKeys.length > 0) {
+      problems.push(`DEPLOYMENT_PROFILE=${HOSTED_DEMO_PROFILE} refuses local demonstration settings: remove ${demoKeys.join(", ")}.`);
+    }
+    // Verified TLS to the database. Only a database on this computer (loopback, no host override) may omit it.
+    if (parsedDatabaseUrl) {
+      const params = parsedDatabaseUrl.searchParams;
+      const loopback = LOOPBACK_DATABASE_HOSTS.includes(parsedDatabaseUrl.hostname.toLowerCase()) && !params.has("host") && !params.has("hostaddr");
+      const sslModes = params.getAll("sslmode");
+      if (!loopback && !(sslModes.length === 1 && sslModes[0] === "verify-full")) {
+        problems.push(`DEPLOYMENT_PROFILE=${HOSTED_DEMO_PROFILE} requires DATABASE_URL to use sslmode=verify-full (only a loopback database may omit it).`);
+      }
+    }
+  } else {
+    for (const name of ["HOSTED_DEMO_SURFACE", ...Object.values(SURFACE_SECRETS)]) {
+      if (present(env[name])) problems.push(`${name} is only valid with DEPLOYMENT_PROFILE=${HOSTED_DEMO_PROFILE}.`);
+    }
   }
 
   // Where search reads listings. "demo" serves the fictional fixtures from
@@ -238,6 +316,9 @@ export function loadConfig(env = process.env) {
     host,
     hasDatabase: databaseUrl !== null,
     catalogSource,
+    deploymentProfile,
+    isHostedDemo,
+    hostedSurface,
     privateStorageDir,
     publicDir: PUBLIC_DIR,
     viewsDir: VIEWS_DIR,
@@ -247,5 +328,7 @@ export function loadConfig(env = process.env) {
   Object.defineProperty(config, "demoPasswords", { value: Object.freeze(demoPasswords), enumerable: false });
   Object.defineProperty(config, "demoEnrollmentStaffPassword", { value: demoEnrollmentStaffPassword, enumerable: false });
   Object.defineProperty(config, "professionalMfaKey", { value: professionalMfaKey, enumerable: false });
+  // The hosted surface's own secret (presenter key on web, workstation secret on doc). Validated now; used by H3/H5.
+  Object.defineProperty(config, "surfaceSecret", { value: surfaceSecret, enumerable: false });
   return Object.freeze(config);
 }

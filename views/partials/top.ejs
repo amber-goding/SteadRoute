@@ -11,11 +11,24 @@
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
+<% if (locals.hostedDemoSurface) { %>
+  <div class="fictional-banner">
+    <div class="wrap">
+<% if (hostedDemoSurface === "doc") { %>
+      <p><strong>Simulated approved DOC workstation.</strong> Fictional demonstration; this connection is not a verified DOC entry. Every person, facility and account here is invented.</p>
+<% } else { %>
+      <p><strong>Fictional demonstration.</strong> Every program, person, facility and account here is invented. This site is not connected to a corrections agency or housing provider, and nothing here is a real application, approval or placement.</p>
+<% } %>
+    </div>
+  </div>
+<% } %>
   <header class="site-header">
     <div class="wrap site-header__inner">
       <a class="wordmark" href="/">SteadRoute</a>
       <nav class="site-nav" aria-label="Main">
+<% if (locals.publicSearch !== false) { %>
         <a class="site-nav__link" href="/"<% if (locals.currentSection === "search") { %> aria-current="page"<% } %>>Find housing</a>
+<% } %>
         <% if (locals.participantAccess) { %>
           <a class="site-nav__link" href="/participant"<% if (locals.currentSection === "participant") { %> aria-current="page"<% } %>>Participant access</a>
         <% } %>

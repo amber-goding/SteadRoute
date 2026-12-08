@@ -145,6 +145,70 @@ describe("entry point", () => {
     assert.match(output.stderr, /DATABASE_URL is required when NODE_ENV is production/);
   });
 
+  it("refuses an incomplete hosted configuration before touching the database, without printing values", async () => {
+    const storage = mkdtempSync(path.join(os.tmpdir(), "steadroute-entry-"));
+    try {
+      const secret = "fictional-hosted-secret";
+      const { output, exited } = startEntry({
+        NODE_ENV: "production", PORT: "0", PRIVATE_STORAGE_DIR: storage, DEPLOYMENT_PROFILE: "hosted-fictional-demo",
+        DATABASE_URL: `postgresql://demo:${secret}@db.steadroute.invalid/steadroute_demo?sslmode=require`, DEMO_WORKSTATION_PORT: "3001",
+      });
+      assert.equal(await exited, 1);
+      for (const message of [/HOSTED_DEMO_SURFACE is required/, /PROFESSIONAL_MFA_KEY is required/, /remove DEMO_WORKSTATION_PORT\./, /sslmode=verify-full/]) {
+        assert.match(output.stderr, message);
+      }
+      assert.ok(!(output.stdout + output.stderr).includes(secret));
+      assert.doesNotMatch(output.stdout, /SteadRoute listening/);
+    } finally {
+      rmSync(storage, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a DOC surface setting without the hosted profile, so a misconfigured service cannot serve the standard site", async () => {
+    const { output, exited } = startEntry({ NODE_ENV: "production", PORT: "0", DATABASE_URL: "postgresql://u:p@db.steadroute.invalid/app", HOSTED_DEMO_SURFACE: "doc" });
+    assert.equal(await exited, 1);
+    assert.match(output.stderr, /HOSTED_DEMO_SURFACE is only valid with DEPLOYMENT_PROFILE=hosted-fictional-demo/);
+  });
+
+  it("refuses a hosted surface without its own secret, or holding the other surface's, before touching the database", async () => {
+    const misplaced = randomBytes(32).toString("base64url");
+    for (const [surface, required, other] of [["web", "HOSTED_DEMO_PRESENTER_KEY", "HOSTED_DEMO_WORKSTATION_SECRET"], ["doc", "HOSTED_DEMO_WORKSTATION_SECRET", "HOSTED_DEMO_PRESENTER_KEY"]]) {
+      const { output, exited } = startEntry({
+        NODE_ENV: "production", PORT: "0", DEPLOYMENT_PROFILE: "hosted-fictional-demo", HOSTED_DEMO_SURFACE: surface,
+        PROFESSIONAL_MFA_KEY: randomBytes(32).toString("base64url"), [other]: misplaced,
+        DATABASE_URL: "postgresql://demo:x@db.steadroute.invalid:5432/steadroute_demo?sslmode=verify-full",
+      });
+      assert.equal(await exited, 1, surface);
+      assert.match(output.stderr, new RegExp(`${required} is required on the ${surface} surface`));
+      assert.match(output.stderr, new RegExp(`${other} belongs only to the`));
+      assert.doesNotMatch(output.stderr, /Hosted fictional demonstration guard/, "configuration stops startup before any database check");
+      assert.ok(!(output.stdout + output.stderr).includes(misplaced));
+    }
+  });
+
+  it("does not listen when the hosted guards cannot check the database", async () => {
+    const storage = mkdtempSync(path.join(os.tmpdir(), "steadroute-entry-"));
+    const secret = "fictional-unreachable-secret";
+    try {
+      for (const surface of ["web", "doc"]) {
+        const surfaceSecret = randomBytes(32).toString("base64url");
+        const { output, exited } = startEntry({
+          NODE_ENV: "production", PORT: "0", HOST: "127.0.0.1", PRIVATE_STORAGE_DIR: storage,
+          DEPLOYMENT_PROFILE: "hosted-fictional-demo", HOSTED_DEMO_SURFACE: surface, PROFESSIONAL_MFA_KEY: randomBytes(32).toString("base64url"),
+          [surface === "web" ? "HOSTED_DEMO_PRESENTER_KEY" : "HOSTED_DEMO_WORKSTATION_SECRET"]: surfaceSecret,
+          DATABASE_URL: `postgresql://demo:${secret}@db.steadroute.invalid:5432/steadroute_demo?sslmode=verify-full`,
+        });
+        assert.equal(await exited, 1, surface);
+        assert.match(output.stderr, /SteadRoute could not start\.\nHosted fictional demonstration guard:\n {2}- The database could not be checked/);
+        assert.doesNotMatch(output.stdout, /SteadRoute listening/);
+        assert.ok(!(output.stdout + output.stderr).includes(secret));
+        assert.ok(!(output.stdout + output.stderr).includes(surfaceSecret));
+      }
+    } finally {
+      rmSync(storage, { recursive: true, force: true });
+    }
+  });
+
   it("exits with a clear log entry when the port is already in use", async () => {
     const blocker = createServer();
     await new Promise((resolve) => blocker.listen(0, "127.0.0.1", resolve));
