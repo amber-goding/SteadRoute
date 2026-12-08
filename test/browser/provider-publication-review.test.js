@@ -46,11 +46,6 @@ describe("browser: provider publication review", () => {
     await page.keyboard.press("Backspace");
     await page.keyboard.type(text);
   }
-  async function choose(page, label, option) {
-    const select = page.getByLabel(label, { exact: true });
-    await tabTo(page, select);
-    await select.selectOption(option);
-  }
   async function press(page, locator, key = "Enter") {
     await tabTo(page, locator);
     await page.keyboard.press(key);
@@ -74,12 +69,18 @@ describe("browser: provider publication review", () => {
       page.on("requestfailed", (r) => errors.push(r.url()));
     }
   };
+  // The draft page also has the reentry acceptance proposal's support fields, with the same labels, in their own named
+  // group. A changed cost's support is looked up only inside its own group.
+  const costSupport = (page) => page.getByRole("group", { name: /^Support for: Mandatory/ });
   // Fills the one evidence group a changed cost needs.
   async function recordEvidence(page, w, { type, title, url = "" }) {
-    await choose(page, "What supports it", type);
-    await fillByKeyboard(page, page.getByLabel("Describe the source"), title);
-    if (url) await fillByKeyboard(page, page.getByLabel("Public web address (public sources only)"), url);
-    await fillByKeyboard(page, page.getByLabel("Date of the confirmation or of viewing the source"), phoenixDay(w.now()));
+    const group = costSupport(page);
+    const select = group.getByLabel("What supports it", { exact: true });
+    await tabTo(page, select);
+    await select.selectOption(type);
+    await fillByKeyboard(page, group.getByLabel("Describe the source"), title);
+    if (url) await fillByKeyboard(page, group.getByLabel("Public web address (public sources only)"), url);
+    await fillByKeyboard(page, group.getByLabel("Date of the confirmation or of viewing the source"), phoenixDay(w.now()));
   }
 
   it("submit with evidence, review at phone width, return, resubmit and publish by keyboard", async (t) => {
@@ -117,8 +118,8 @@ describe("browser: provider publication review", () => {
     await press(d, d.getByRole("button", { name: "Submit for review" }));
     await d.locator(".error-summary").waitFor();
     assert.match(await d.locator(".error-summary").innerText(), /confirm/i);
-    assert.equal(await d.getByLabel("Describe the source").inputValue(), "Rate sheet from the program office (fictional)");
-    assert.equal(await d.getByLabel("What supports it", { exact: true }).inputValue(), "PROVIDER_CONFIRMATION");
+    assert.equal(await costSupport(d).getByLabel("Describe the source").inputValue(), "Rate sheet from the program office (fictional)");
+    assert.equal(await costSupport(d).getByLabel("What supports it", { exact: true }).inputValue(), "PROVIDER_CONFIRMATION");
     assert.equal((await openRow(w)).status, "DRAFT");
 
     // Attest and submit: the draft locks and shows its read-only state.
@@ -281,7 +282,7 @@ describe("browser: provider publication review", () => {
     assert.equal((await submissionsOf(w, row.id)).length, 0);
     assert.equal(await d.getByLabel(/I also confirm the whole listing/).isChecked(), false, "the confirmation must be given again");
     assert.equal(await d.getByLabel(/I confirm these changes are accurate/).isChecked(), true, "the rest of what was typed is kept");
-    assert.equal(await d.getByLabel("Describe the source").inputValue(), "Rate sheet from the program office (fictional)");
+    assert.equal(await costSupport(d).getByLabel("Describe the source").inputValue(), "Rate sheet from the program office (fictional)");
     await tabTo(d, summary.getByRole("link").first());
     await d.keyboard.press("Enter");
     assert.equal(await activeId(d), "whole");
@@ -313,9 +314,9 @@ describe("browser: provider publication review", () => {
     await d.getByRole("button", { name: "Submit for review" }).click();
     await d.locator(".error-summary").waitFor();
     assert.match(await d.locator(".error-summary").innerText(), /Nothing was saved or submitted/);
-    await d.getByLabel("What supports it", { exact: true }).selectOption("PROVIDER_CONFIRMATION");
-    await d.getByLabel("Describe the source").fill("Rate sheet from the program office (fictional)");
-    await d.getByLabel("Date of the confirmation or of viewing the source").fill(phoenixDay(w.now()));
+    await costSupport(d).getByLabel("What supports it", { exact: true }).selectOption("PROVIDER_CONFIRMATION");
+    await costSupport(d).getByLabel("Describe the source").fill("Rate sheet from the program office (fictional)");
+    await costSupport(d).getByLabel("Date of the confirmation or of viewing the source").fill(phoenixDay(w.now()));
     await d.getByLabel(/I confirm these changes are accurate/).check();
     await d.getByRole("button", { name: "Submit for review" }).click();
     await d.getByRole("status").filter({ hasText: "submitted for review" }).waitFor();

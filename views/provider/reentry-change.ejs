@@ -1,0 +1,51 @@
+<%
+  // The reentry acceptance of a draft: the last value a designated reviewer confirmed, and the editor's proposal for it,
+  // kept visibly apart. Locals: reentry (see reentryPanel), inReview.
+  const r = reentry;
+  const supportLine = (s) => [s.type, s.title, s.url, s.date ? "dated " + formatDay(s.date) : null].filter(Boolean).join(" · ");
+%>
+<li class="staff-row" id="change-reentryAcceptance">
+  <h3 class="staff-row__name">Reentry acceptance</h3>
+  <% if (r.proposal) { %>
+    <p><strong><%= inReview ? "Proposal submitted for review. Not confirmed by a reviewer." : "Proposed change. Not confirmed by a reviewer." %></strong> Proposed by <%= r.proposal.by %> on <%= formatTime(r.proposal.at) %>. A proposal is confirmed only when a designated reviewer who did not propose it confirms this exact value and publishes it.</p>
+  <% } else { %>
+    <p>No proposal. This draft keeps the last confirmed value.</p>
+  <% } %>
+  <dl class="staff-facts">
+    <dt>Last confirmed value<span class="visually-hidden"> (confirmed by a designated reviewer)</span></dt>
+    <dd>
+      <% if (r.confirmed.stage === "NONE") { %>
+        Not yet confirmed. No reviewer has confirmed a reentry acceptance value for this listing.
+      <% } else { %>
+        <%= r.confirmed.label %><% if (r.confirmed.conditions) { %><br>Conditions: <%= r.confirmed.conditions %><% } %><br>Confirmed by <%= r.confirmed.by %> on <%= formatTime(r.confirmed.at) %><% if (r.confirmed.support) { %><br>Support: <%= supportLine(r.confirmed.support) %><% } %>
+      <% } %>
+    </dd>
+    <% if (r.proposal) { %>
+    <dt>Proposed value<span class="visually-hidden"> (not confirmed by a reviewer)</span></dt>
+    <dd>
+      <%= r.proposal.label %><% if (r.proposal.conditions) { %><br>Conditions: <%= r.proposal.conditions %><% } %>
+      <% if (r.proposal.support) { %><br>Support: <%= supportLine(r.proposal.support) %><% } else { %><br>Support: none. A proposal that is not a stated value has none.<% } %>
+    </dd>
+    <dt>What participants read</dt>
+    <dd>
+      Now: <%= r.wording.current || "No reentry statement is published." %>
+      <% if (r.proposal.block) { %><br>If confirmed: not applicable. This proposal can't be published.
+      <% } else if (r.wording.changes) { %><br>If confirmed and published: <%= r.wording.afterPublication %>
+      <% } else { %><br>If confirmed and published: unchanged.<% } %>
+    </dd>
+    <% } %>
+  </dl>
+  <% if (r.proposal && r.proposal.block) { %>
+    <p class="notice" id="reentry-blocked" role="status"><strong>Publication is blocked for this proposal.</strong> <%= r.proposal.block %></p>
+  <% } else if (!r.proposal && r.confirmedNote) { %>
+    <p class="reference" id="reentry-note"><%= r.confirmedNote %></p>
+  <% } %>
+  <% if (r.history.length) { %>
+  <p><strong>Earlier proposals on this draft, kept for the record</strong></p>
+  <ul id="reentry-history">
+    <% for (const item of r.history) { %>
+    <li><%= item.label %><% if (item.conditions) { %> (conditions: <%= item.conditions %>)<% } %>, proposed by <%= item.by %> on <%= formatTime(item.at) %>, replaced or cleared on <%= formatTime(item.withdrawnAt) %>. Not confirmed.</li>
+    <% } %>
+  </ul>
+  <% } %>
+</li>

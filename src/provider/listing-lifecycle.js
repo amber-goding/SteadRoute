@@ -110,6 +110,9 @@ export async function discardDraft(tx, actor, location, now, { draftId, revision
   const closed = await tx.listingVersion.updateMany({ where: { id: draft.id, status: "DRAFT", revision: draft.revision }, data: { status: "DISCARDED" } });
   if (closed.count !== 1) throw changed("This draft changed while it was being discarded. Nothing was discarded.");
   await tx.sourceEvidence.updateMany({ where: { listingVersionId: draft.id, withdrawnAt: null }, data: { withdrawnAt: now } });
+  // The draft's reentry acceptance proposal is closed with it: kept for the record as the editor wrote it, never
+  // current again and never copied into a new draft.
+  await tx.listingReentryProposal.updateMany({ where: { listingVersionId: draft.id, withdrawnAt: null }, data: { withdrawnAt: now } });
   return { action: "discard", number: draft.versionNumber };
 }
 

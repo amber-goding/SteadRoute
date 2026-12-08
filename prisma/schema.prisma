@@ -485,6 +485,7 @@ model Account {
   listingReviewChecks    ListingReviewCheck[]          @relation("ReviewCheckReviewer")
   listingLifecycleEvents ListingLifecycleEvent[]       @relation("LifecycleActor")
   reentryFactsReviewed   ListingReentryFact[]          @relation("ReentryFactReviewer")
+  reentryProposals       ListingReentryProposal[]      @relation("ReentryProposer")
 
   /// Agency + DOC number is unique when present (NULLs do not collide, so
   /// professional accounts are unaffected).
@@ -1099,6 +1100,7 @@ model ListingVersion {
   accessibilityFacts ListingAccessibilityFact[]
   aidFacts           ListingAidFact[]
   reentryFact        ListingReentryFact?
+  reentryProposals   ListingReentryProposal[]
 
   @@unique([programLocationId, versionNumber])
   @@unique([programLocationId], map: "listing_versions_one_published_per_program_location", where: raw("status = 'PUBLISHED'"))
@@ -1154,9 +1156,14 @@ enum ListingSubmissionOutcome {
 /// shown) the editor saw when confirming; without confirmation it is NULL. `applied_confirmation_at` and
 /// `confirmation_basis` record which valid confirmation started the freshness
 /// clock of the published version (never the click time).
-/// CHECK: changed_fields lists one or more of the five editable groups; the
-///        accuracy attestation is true; the decision columns match the
-///        outcome; nobody decides their own submission.
+/// CHECK: changed_fields lists one or more of the five editable groups or the
+///        reentryAcceptance proposal; the accuracy attestation is true; the
+///        decision columns match the outcome; nobody decides their own submission.
+/// A trigger also requires changed_fields to name reentryAcceptance exactly when
+/// the draft has a current listing_reentry_proposals row, refuses a decision by the
+/// editor who proposed that value, and publishes it only when the version's
+/// listing_reentry_facts row is exactly that proposal, confirmed by the deciding
+/// reviewer at the decision time.
 /// Unique: one PENDING submission per draft; one submission per draft revision.
 /// A trigger accepts a submission only for an IN_REVIEW version at the same
 /// revision and base, refuses UPDATE after a decision and any DELETE, and lets a
@@ -1531,7 +1538,9 @@ model ListingAidFact {
 ///        webpage support has an http(s) URL. Conditions exist only with
 ///        ACCEPTS_WITH_CONDITIONS and have a visible character.
 /// A trigger refuses to publish a submission whose version has no ACCEPTS or
-/// ACCEPTS_WITH_CONDITIONS row.
+/// ACCEPTS_WITH_CONDITIONS row. This row is only ever the reviewer-confirmed value:
+/// an editor's proposal for a draft lives in listing_reentry_proposals and becomes
+/// this row only through the publishing reviewer's decision.
 model ListingReentryFact {
   id                String              @id @default(uuid(7)) @db.Uuid
   listingVersionId  String              @unique @map("listing_version_id") @db.Uuid
@@ -1551,6 +1560,57 @@ model ListingReentryFact {
 
   @@index([reviewedById])
   @@map("listing_reentry_facts")
+}
+
+/// An editor's proposal for a draft's reentry acceptance (PRD sections 8, 9 and
+/// 23), kept apart from the reviewer-confirmed value in ListingReentryFact. A
+/// proposal names who proposed it and when and has no reviewer columns at all:
+/// saving one never assigns a reviewer identity and never changes the published
+/// version or its confirmed value. It becomes the draft's confirmed fact only
+/// when a designated reviewer who did not propose it publishes the submission
+/// that names it, in the same transaction, with that reviewer's identity and the
+/// decision time on the fact.
+///
+/// Rows are append-only history. The current proposal of a draft is the one row
+/// with `withdrawn_at` NULL; replacing or clearing it, or discarding the draft,
+/// sets `withdrawn_at` and keeps the row. The support (source type, a visible
+/// description, an optional public address, a date) is what stands behind a
+/// stated value, entered by the proposer, and is judged by the same 60-day
+/// evidence rules as other changed fields at submission and at publication.
+///
+/// CHECK: UNKNOWN stores nothing else. A stated value (accepted, accepted with
+///        conditions, not accepted) names its support: source type, a visible
+///        description and a date. Conditions (up to 400 characters, so the public
+///        wording fits) exist exactly with ACCEPTS_WITH_CONDITIONS. The source
+///        is one an editor can give (not a reviewer's contact); only a public
+///        source has an address, and a public webpage always does.
+/// Unique: one current proposal per version. A trigger accepts a new row only for
+/// a DRAFT version, lets only `withdrawn_at` change (once, while the version is a
+/// DRAFT or DISCARDED) and refuses DELETE.
+model ListingReentryProposal {
+  id                String              @id @default(uuid(7)) @db.Uuid
+  listingVersionId  String              @map("listing_version_id") @db.Uuid
+  acceptance        ReentryAcceptance
+  conditions        String?             @db.VarChar(500)
+  supportSourceType EvidenceSourceType? @map("support_source_type")
+  supportTitle      String?             @map("support_title") @db.VarChar(300)
+  supportUrl        String?             @map("support_url") @db.VarChar(2000)
+  supportDatedAt    DateTime?           @map("support_dated_at") @db.Timestamptz(3)
+  proposedById      String              @map("proposed_by_id") @db.Uuid
+  proposedAt        DateTime            @map("proposed_at") @db.Timestamptz(3)
+  /// The draft revision this proposal produced.
+  revision          Int
+  withdrawnAt       DateTime?           @map("withdrawn_at") @db.Timestamptz(3)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  listingVersion ListingVersion @relation(fields: [listingVersionId], references: [id], onDelete: Restrict)
+  proposedBy     Account        @relation("ReentryProposer", fields: [proposedById], references: [id], onDelete: Restrict)
+
+  @@unique([listingVersionId], map: "listing_reentry_proposals_one_current_per_version", where: raw("withdrawn_at IS NULL"))
+  @@index([listingVersionId, proposedAt])
+  @@index([proposedById])
+  @@map("listing_reentry_proposals")
 }
 
 /// Typed reentry acceptance (see ListingReentryFact). UNKNOWN is not confirmed;

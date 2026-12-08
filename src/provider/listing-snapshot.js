@@ -18,7 +18,8 @@ import { FAMILY_LABELS, HOUSEHOLD_TOPICS, SUPPORT_TOPICS as FAMILY_SUPPORT_TOPIC
 import { FACT_TOPICS, toEvidenceRecord, toProfileRecord } from "../catalog/profile.js";
 import { TRANSPORT_LABELS, TRANSPORT_TOPICS } from "../catalog/transportation.js";
 import { WAIT_ACTIVITIES } from "../catalog/waits.js";
-import { REENTRY_LABELS, reentryObserved } from "./listing-review.js";
+import { REENTRY_LABELS, proposalBlock, proposalObserved, reentryObserved } from "./listing-review.js";
+import { currentProposal, publicReentryWording, wordingPreview } from "./listing-reentry.js";
 
 const NOT_CONFIRMED = "Not yet confirmed";
 
@@ -63,7 +64,7 @@ const row = (label, text, { detail = null, unknown = false } = {}) => ({ label, 
 const typed = (label, value, unknownState) => row(label, value.text, { detail: value.detail, unknown: unknownState === "UNKNOWN" });
 const sourceKind = { PROVIDER_CONFIRMATION: "Provider confirmation", PUBLIC_WEBPAGE: "Public web page", PUBLIC_DOCUMENT: "Public document", REVIEWER_CONTACT: "Reviewer contact with the program" };
 
-function reentryRows(reentry) {
+function reentryRows(reentry, proposal, now, fact) {
   const o = reentryObserved(reentry);
   const rows = [row("Reentry acceptance, recorded value", REENTRY_LABELS[o.acceptance], { unknown: o.acceptance === "UNKNOWN" })];
   if (o.conditions) rows.push(row("Conditions", o.conditions));
@@ -72,15 +73,36 @@ function reentryRows(reentry) {
     const parts = [sourceKind[o.support.type] ?? "Source", o.support.title, o.support.url, o.support.datedAt ? `dated ${fmt.date(new Date(o.support.datedAt))}` : null].filter(Boolean);
     rows.push(row("Supported by", parts.join(" · ")));
   } else if (o.acceptance !== "UNKNOWN") rows.push(row("Supported by", "No support recorded", { unknown: true }));
+  // An editor's proposal is shown as exactly that: proposed, by whom and when, with no reviewer, and what would be
+  // public if a reviewer confirmed it. It is part of the exact version, so a change to it changes the digest.
+  if (proposal) {
+    const p = proposalObserved(proposal);
+    const block = proposalBlock(proposal, now);
+    // The recorded value above carries the "not yet confirmed" flag; a proposal is a proposal, not an unknown of the listing.
+    rows.push(row("Reentry acceptance, proposed value (not confirmed by a reviewer)", REENTRY_LABELS[p.acceptance]));
+    if (p.conditions) rows.push(row("Proposed conditions", p.conditions));
+    rows.push(row("Proposed by", `${p.proposedBy ?? "Unknown"}${p.proposedAt ? ` on ${fmt.date(new Date(p.proposedAt))}` : ""}`));
+    if (p.support) {
+      const parts = [sourceKind[p.support.type] ?? "Source", p.support.title, p.support.url, p.support.datedAt ? `dated ${fmt.date(new Date(p.support.datedAt))}` : null].filter(Boolean);
+      rows.push(row("Proposal support", parts.join(" · ")));
+    }
+    const wording = wordingPreview(fact, reentry, proposal);
+    const publishable = Boolean(publicReentryWording(proposal));
+    const text = !publishable ? "Nothing can be published from this proposal" : wording.changes ? wording.afterPublication : `${wording.current ?? NOT_CONFIRMED} (unchanged: the proposal does not change what the value means)`;
+    rows.push(row("Public wording if confirmed and published", text));
+    if (block) rows.push(row("Why this proposal can't be published", block));
+  }
   return rows;
 }
 
 // The digest binds a confirmation to the exact version, revision and every fact shown.
 export const snapshotDigest = (payload) => createHash("sha256").update(JSON.stringify(payload)).digest("hex");
 
-export async function listingSnapshot(tx, versionId) {
+export async function listingSnapshot(tx, versionId, now = new Date()) {
   const version = await tx.listingVersion.findUnique({ where: { id: versionId }, select: SELECT });
   if (!version) return null;
+  const proposal = await currentProposal(tx, version.id);
+  const reentryStatement = version.facts.find((f) => f.factKey === "REENTRY_ACCEPTANCE") ?? null;
   const place = version.programLocation;
   const displayable = version.sourceEvidence.filter((e) => e.excerptDisplayable).map((e) => e.id);
   const excerpts = displayable.length
@@ -109,7 +131,7 @@ export async function listingSnapshot(tx, versionId) {
       row("Mandatory recurring cost", cost.headline, { detail: cost.detail, unknown: listing.recurringCost.state === "UNKNOWN" }),
       row("Upfront charges", fmt.upfrontCost(upfrontCostSummary(listing.upfrontCost)), { unknown: listing.upfrontCost.state === "UNKNOWN" }),
     ]),
-    section("reentry", "Reentry acceptance", reentryRows(version.reentryFact)),
+    section("reentry", "Reentry acceptance", reentryRows(version.reentryFact, proposal, now, reentryStatement)),
     section("statements", "Reviewed profile statements (public wording)", Object.keys(FACT_TOPICS).map((key) => {
       const fact = profile.facts[key];
       const stated = fact.state === "CONFIRMED" || fact.state === "CONDITIONAL";

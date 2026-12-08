@@ -56,13 +56,74 @@ export function reentryObserved(reentry) {
   };
 }
 
+// ---- Reentry acceptance proposals ------------------------------------------------------------------------------
+//
+// An authorized editor may PROPOSE a draft's reentry acceptance (listing_reentry_proposals): a typed value, its
+// conditions and what supports it, attributed to the editor who entered it and never to a reviewer. A proposal is not a
+// fact. It becomes the version's confirmed fact (listing_reentry_facts, with the reviewer and the decision time) only
+// when a designated reviewer who did not propose it publishes the submission that names it. Nothing here reads prose.
+
+// Conditions are public wording once published (see publicReentryWording), so they stop short of the statement's 500.
+export const CONDITIONS_LIMIT = 400;
+
+// The support a proposal gives, judged by the same entry rules as the evidence for any changed field: an editor-given
+// source type, an attributable description, a public address where required, and a date that is not in the future
+// and falls inside the 60-day window. Re-judged at submission and at publication, so support can age out.
+export function supportEligibility(proposal, now) {
+  const confirmation = proposal.supportSourceType === "PROVIDER_CONFIRMATION";
+  return evidenceEligibility({
+    sourceType: proposal.supportSourceType, recordedBy: proposal.proposedBy ?? null, sourceTitle: proposal.supportTitle, sourceUrl: proposal.supportUrl,
+    confirmedAt: confirmation ? proposal.supportDatedAt : null, retrievedAt: confirmation ? null : proposal.supportDatedAt,
+  }, now);
+}
+
+// Why a proposal can't be submitted or published, in words an editor or a reviewer can act on; null when it can. Only a
+// supported value that accepts people returning from incarceration satisfies the publication minimum. Negative and
+// unknown values stay saveable but never reach a reviewer as something to publish.
+export function proposalBlock(proposal, now) {
+  if (proposal.acceptance === "UNKNOWN") {
+    return "This proposal records reentry acceptance as Not yet confirmed. It can be saved, but it can't be submitted or published: only a supported value that accepts people returning from incarceration can be published.";
+  }
+  if (proposal.acceptance === "DOES_NOT_ACCEPT") {
+    return "This proposal records that the program does not accept people returning from incarceration. It can be saved, but it can't be submitted or published here: only a supported value that accepts them can be published, and a reviewer-confirmed loss of eligibility has no route in this build yet.";
+  }
+  if (proposal.acceptance === "ACCEPTS_WITH_CONDITIONS" && !visible(proposal.conditions)) {
+    return "This proposal accepts people returning from incarceration depending on conditions, but states none, so it isn't confirmed.";
+  }
+  const support = supportEligibility(proposal, now);
+  if (!support.ok) {
+    return `The support recorded for this proposal no longer qualifies: ${EVIDENCE_PROBLEMS[support.problem]}. Record current support in the draft and save it before submitting or publishing.`;
+  }
+  return null;
+}
+
+// The proposed value as the page and the stored check show it: who proposed it and when, and no reviewer.
+export function proposalObserved(proposal) {
+  return {
+    stage: "PROPOSED",
+    proposalId: proposal.id ?? null,
+    acceptance: proposal.acceptance,
+    conditions: visible(proposal.conditions) ? proposal.conditions : null,
+    proposedBy: proposal.proposedBy?.displayName ?? null,
+    proposedAt: iso(proposal.proposedAt),
+    reviewedBy: null,
+    reviewedAt: null,
+    support: proposal.supportSourceType
+      ? { type: proposal.supportSourceType, title: proposal.supportTitle ?? null, url: proposal.supportUrl ?? null, datedAt: iso(proposal.supportDatedAt) }
+      : null,
+  };
+}
+
 // Evaluates the structured prerequisites of the publication minimums from rows read in the deciding transaction.
-// `met` says only that the data supports the check; the reviewer's own explicit confirmation is separate.
-export function evaluateMinimums({ program, organization, location, reentry, version, evidenceCount }) {
+// `met` says only that the data supports the check; the reviewer's own explicit confirmation is separate. When the
+// draft carries a reentry acceptance proposal, the proposal is what this publication would confirm, so it is judged
+// (with its support, as of `now`) in place of the carried-forward confirmed value.
+export function evaluateMinimums({ program, organization, location, reentry, reentryProposal = null, version, evidenceCount, now = new Date() }) {
   const phone = visible(version.publicPhone);
   const website = visible(version.publicWebsite);
   const observedReentry = reentryObserved(reentry);
   const stated = POSITIVE_ACCEPTANCE.includes(observedReentry.acceptance);
+  const proposalReason = reentryProposal ? proposalBlock(reentryProposal, now) : null;
   // A stated value counts only with its reviewer and support, and conditions where acceptance depends on them.
   const attributable = Boolean(observedReentry.reviewedBy && observedReentry.reviewedAt && observedReentry.support?.type && visible(observedReentry.support.title) && observedReentry.support.datedAt);
   const conditionsOk = observedReentry.acceptance !== "ACCEPTS_WITH_CONDITIONS" || visible(observedReentry.conditions);
@@ -87,13 +148,17 @@ export function evaluateMinimums({ program, organization, location, reentry, ver
       reason: "The program category is not recorded as transitional housing or sober living.",
       observed: { category: program.category },
     },
-    REENTRY_ACCEPTANCE: {
-      // The typed value decides: confirmed positive acceptance with its support. Negative, unknown or unsupported
-      // blocks. No statement's wording is read, and no CONFIRMED statement is converted into acceptance.
-      met: stated && attributable && conditionsOk,
-      reason: reentryReason,
-      observed: observedReentry,
-    },
+    REENTRY_ACCEPTANCE: reentryProposal
+      // A proposal is judged as a proposal: its own value, conditions and support, attributed to its proposer. The
+      // reviewer's confirmation of this check is what confirms exactly this value.
+      ? { met: proposalReason === null, reason: proposalReason ?? "", observed: proposalObserved(reentryProposal) }
+      : {
+        // The typed value decides: confirmed positive acceptance with its support. Negative, unknown or unsupported
+        // blocks. No statement's wording is read, and no CONFIRMED statement is converted into acceptance.
+        met: stated && attributable && conditionsOk,
+        reason: reentryReason,
+        observed: observedReentry,
+      },
     CONTACT_OR_SOURCE: {
       met: phone || website || evidenceCount > 0,
       reason: "The listing has no public phone, no public website and no source evidence.",
@@ -122,7 +187,7 @@ export const evidenceFieldName = (key, part) => `evidence_${key}_${part}`;
 export const EVIDENCE_PARTS = Object.freeze(["type", "title", "url", "date"]);
 
 // The calendar date typed as YYYY-MM-DD, as the start of that day in Arizona (UTC-7, no daylight saving time).
-function dayStart(text) {
+export function dayStart(text) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
   if (!match) return null;
   const date = new Date(`${text}T00:00:00-07:00`);

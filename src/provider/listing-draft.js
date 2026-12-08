@@ -21,6 +21,13 @@ export const DRAFT_FIELDS = Object.freeze({
   upfrontCost: "Upfront costs",
 });
 export const FIELD_KEYS = Object.freeze(Object.keys(DRAFT_FIELDS));
+// The reentry acceptance proposal is a sixth group of changes in a draft and in a submission, but it is not a column of
+// the listing version: its value lives in listing_reentry_proposals (listing-reentry.js), apart from the reviewer-
+// confirmed value. The five groups above stay exactly the columns an editor changes; GROUP_* name every group a
+// submission can list.
+export const REENTRY_GROUP = "reentryAcceptance";
+export const GROUP_LABELS = Object.freeze({ ...DRAFT_FIELDS, [REENTRY_GROUP]: "Reentry acceptance" });
+export const GROUP_KEYS = Object.freeze(Object.keys(GROUP_LABELS));
 
 export const LIMITS = Object.freeze({ summary: 2000, phone: 40, website: 500, note: 500, maxCents: 100_000_000 });
 export const STATES = Object.freeze({ UNKNOWN: "Not yet confirmed", CONFIRMED: "Confirmed", CONDITIONAL: "Depends on conditions" });

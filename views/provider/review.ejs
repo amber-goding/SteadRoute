@@ -34,7 +34,7 @@
   <% } else if (!pending) { %>
   <div class="notice"><p><strong>This submission is no longer waiting for review.</strong> Its outcome is recorded below. Nothing on this page can change it.</p></div>
   <% } else if (own) { %>
-  <div class="notice"><p><strong>You submitted these changes.</strong> You can read them here, but another designated reviewer must decide them.</p></div>
+  <div class="notice"><p><strong><%= ownReason === "proposal" ? "You proposed the reentry acceptance in these changes." : "You submitted these changes." %></strong> You can read them here, but another designated reviewer must decide them.<%= ownReason === "proposal" ? " A proposal is confirmed only by someone who did not propose it." : "" %></p></div>
   <% } %>
 
   <h2>Submission</h2>
@@ -65,6 +65,34 @@
         </dd>
       </dl>
       <% if (item.stale) { %><p class="reference"><%= item.stale %> earlier evidence record<%= item.stale === 1 ? "" : "s" %> for a different value of this field are kept for history and are not support for this one.</p><% } %>
+    </li>
+    <% } %>
+    <% if (reentry) { const supportText = (s) => [s.type, s.title, s.url, s.date ? "dated " + formatDay(s.date) : null].filter(Boolean).join(" · "); %>
+    <li class="staff-row" id="change-reentryAcceptance">
+      <h3 class="staff-row__name"><%= reentry.label %></h3>
+      <dl class="staff-facts">
+        <dt>Last confirmed value, base version <%= base.number %><span class="visually-hidden"> (confirmed by a designated reviewer)</span></dt>
+        <dd>
+          <% if (reentry.previous.stage === "NONE") { %>Not yet confirmed. No reviewer has confirmed a value for this listing.
+          <% } else { %><%= reentry.previous.label %><% if (reentry.previous.conditions) { %><br>Conditions: <%= reentry.previous.conditions %><% } %><br>Confirmed by <%= reentry.previous.by %> on <%= formatTime(reentry.previous.at) %><% if (reentry.previous.support) { %><br>Support: <%= supportText(reentry.previous.support) %><% } %><% } %>
+        </dd>
+        <dt>Proposed value<span class="visually-hidden"> (not confirmed by a reviewer)</span></dt>
+        <dd><%= reentry.proposed.label %><% if (reentry.proposed.conditions) { %><br>Conditions: <%= reentry.proposed.conditions %><% } %></dd>
+        <dt>Proposed by</dt><dd><%= reentry.proposed.by ?? "Unknown" %> on <%= formatTime(reentry.proposed.at) %>. No reviewer is recorded for a proposal: you become the confirming reviewer only if you confirm this exact value below and publish.</dd>
+        <dt>Support recorded with the proposal</dt>
+        <dd>
+          <% if (reentry.support) { %><%= evidenceTypes[reentry.support.sourceType] ?? "Source" %> · <%= reentry.support.title %><% if (reentry.support.url) { %> · <span class="reference-text"><%= reentry.support.url %></span><% } %><% if (reentry.support.date) { %> · dated <%= formatDay(reentry.support.date) %><% } %><% if (reentry.support.recordedBy) { %> · recorded by <%= reentry.support.recordedBy %><% } %>
+          <% } else { %><strong>No support is recorded for this proposal.</strong><% } %>
+        </dd>
+        <dt>What participants would read</dt>
+        <dd>
+          Now: <%= reentry.wording.current || "No reentry statement is published." %>
+          <% if (reentry.block) { %><br>If confirmed: not applicable. This proposal can't be published.
+          <% } else if (reentry.wording.changes) { %><br>If confirmed and published: <%= reentry.wording.afterPublication %>
+          <% } else { %><br>If confirmed and published: unchanged.<% } %>
+        </dd>
+      </dl>
+      <% if (reentry.block) { %><p class="notice" id="reentry-blocked"><strong>This proposal can't be published.</strong> <%= reentry.block %> Return the draft with a reason.</p><% } %>
     </li>
     <% } %>
   </ul>
@@ -101,7 +129,7 @@
     <div class="field field--check<%= bad ? " field--error" : "" %>">
       <% if (row.met) { %>
       <input class="checkbox" type="checkbox" id="check_<%= row.key %>" name="check_<%= row.key %>" value="yes"<%= checked(row.key) ? " checked" : "" %> aria-describedby="check_<%= row.key %>-hint<%= bad ? " check_" + row.key + "-error" : "" %>"<%- bad ? ' aria-invalid="true"' : "" %>>
-      <label class="checkbox-label" for="check_<%= row.key %>">I confirmed: <%= row.label %></label>
+      <label class="checkbox-label" for="check_<%= row.key %>"><%= row.confirmLabel || "I confirmed: " + row.label %></label>
       <% } else { %>
       <p class="field__label" id="check_<%= row.key %>" tabindex="-1"><%= row.label %>: Not yet confirmed</p>
       <% } %>
@@ -113,7 +141,7 @@
     <div class="field field--check<%= bad ? " field--error" : "" %>">
       <input class="checkbox" type="checkbox" id="check_CHANGES_AND_EVIDENCE" name="check_CHANGES_AND_EVIDENCE" value="yes"<%= checked("CHANGES_AND_EVIDENCE") ? " checked" : "" %> aria-describedby="check_CHANGES_AND_EVIDENCE-hint<%= bad ? " check_CHANGES_AND_EVIDENCE-error" : "" %>"<%- bad ? ' aria-invalid="true"' : "" %>>
       <label class="checkbox-label" for="check_CHANGES_AND_EVIDENCE">I reviewed the changed information, evidence, and unresolved concerns</label>
-      <p class="field__hint" id="check_CHANGES_AND_EVIDENCE-hint">Covers <%= fields.map((f) => f.label).join(", ") %>. Each needs evidence recorded for its proposed value.</p>
+      <p class="field__hint" id="check_CHANGES_AND_EVIDENCE-hint">Covers <%= [...fields.map((f) => f.label), ...(reentry ? [reentry.label] : [])].join(", ") %>. Each needs evidence recorded for its proposed value<%= reentry ? "; the reentry acceptance proposal carries its own support, shown above" : "" %>.</p>
       <% if (bad) { %><p class="field__error" id="check_CHANGES_AND_EVIDENCE-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
     </div>
     <% } %>

@@ -148,7 +148,7 @@ export function createProviderWorkspaces({ db, passwordOnlyAccount = demoDocAcco
       return read(token, async (tx, actor, now) => {
         const { program, roles } = await context(tx, actor, now, programId, EDITOR);
         const location = await locationFor(tx, program, locationId);
-        return { ...header(program, roles, actor), ...await draftPage(tx, location), ...await submissionPanel(tx, location, now), ...await lifecyclePanel(tx, location) };
+        return { ...header(program, roles, actor), ...await draftPage(tx, location, now), ...await submissionPanel(tx, location, now), ...await lifecyclePanel(tx, location) };
       });
     },
 

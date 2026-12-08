@@ -1,5 +1,6 @@
 import { StaffProblem, changed, denied, idPattern } from "../staff/common.js";
-import { FIELD_KEYS, DRAFT_FIELDS, columnsFrom, editableValues, changedGroups, formStrings, describe, parseForm, weeklyPreview } from "./listing-draft.js";
+import { FIELD_KEYS, DRAFT_FIELDS, GROUP_LABELS, REENTRY_GROUP, columnsFrom, editableValues, changedGroups, formStrings, describe, parseForm, weeklyPreview } from "./listing-draft.js";
+import { currentProposal, parseReentry, reentryPanel, saveProposal } from "./listing-reentry.js";
 
 // Listing drafts (PRD sections 8 and 9). A draft is a ListingVersion in DRAFT status, copied from the published
 // version it started from, so facts and provenance are preserved and a draft is never a partial listing. The
@@ -18,8 +19,10 @@ export const COPIED_VERSION_TABLES = Object.freeze({
   listing_employment_facts: "listingEmploymentFact", listing_transport_facts: "listingTransportFact",
   listing_accessibility_facts: "listingAccessibilityFact", listing_aid_facts: "listingAidFact", listing_reentry_facts: "listingReentryFact", source_evidence: "sourceEvidence",
 });
-// Per-version tables that are deliberately NOT copied: attribution and review history belong to one draft.
-export const UNCOPIED_VERSION_TABLES = Object.freeze(["listing_draft_edits", "listing_lifecycle_events", "listing_submissions"]);
+// Per-version tables that are deliberately NOT copied: attribution and review history belong to one draft. A reentry
+// acceptance proposal is one editor's unconfirmed proposal for one draft: a new draft carries the published version's
+// confirmed value (listing_reentry_facts, copied above) and never a proposal.
+export const UNCOPIED_VERSION_TABLES = Object.freeze(["listing_draft_edits", "listing_lifecycle_events", "listing_reentry_proposals", "listing_submissions"]);
 
 export const SELECT = {
   id: true, versionNumber: true, status: true, listingType: true, revision: true, baseVersionId: true,
@@ -58,7 +61,7 @@ export async function draftSummary(tx, programLocationId) {
 
 // The draft page: the published version (for comparison), the open draft, its form values and, field by field,
 // what is proposed, by whom and when.
-export async function draftPage(tx, location) {
+export async function draftPage(tx, location, now) {
   const published = await publishedOf(tx, location.id);
   const open = await openOf(tx, location.id);
   // A version in review is shown read-only: its proposed changes can be read but not edited.
@@ -76,7 +79,11 @@ export async function draftPage(tx, location) {
   const saved = editableValues(draft);
   const from = base ? editableValues(base) : saved;
   const differing = new Set(changedGroups(from, saved));
-  result.values = draft.status === "DRAFT" ? formStrings(saved) : null;
+  // The reentry value is proposed, never edited in place: the last confirmed value the draft carries, the current
+  // proposal (its editor, time and support) and what would be published if it were confirmed.
+  const { strings: reentryForm, ...reentry } = await reentryPanel(tx, draft, now);
+  result.reentry = reentry;
+  result.values = draft.status === "DRAFT" ? { ...formStrings(saved), ...reentryForm } : null;
   result.weekly = draft.status === "DRAFT" ? weeklyPreview(saved) : null;
   result.fields = FIELD_KEYS.map((key) => {
     const edit = editFor.get(key);
@@ -91,7 +98,7 @@ export async function draftPage(tx, location) {
     baseNumber: base?.versionNumber ?? null,
     // The published version moved on after this draft started (a later review step handles that).
     publishedMovedTo: published && draft.baseVersionId && published.id !== draft.baseVersionId ? published.versionNumber : null,
-    changedCount: differing.size,
+    changedCount: differing.size + (reentry.proposal ? 1 : 0),
   };
   return result;
 }
@@ -147,12 +154,18 @@ export async function saveDraft(tx, actor, location, now, { draftId, revision, b
     throw changed("This draft was saved by someone else after you opened it. Nothing was saved.");
   }
   const { values, errors } = parseForm(body);
+  // The reentry section proposes, clears or changes the editor's proposal (never a confirmed fact). A form without the
+  // section leaves the proposal alone; a section equal to the saved proposal is unchanged.
+  const proposal = await currentProposal(tx, draft.id);
+  const reentry = parseReentry(body, now, proposal);
+  Object.assign(errors, reentry.errors ?? {});
   if (resolving && body?.overwrite !== "yes") errors.overwrite = "Confirm that you reviewed the newer saved changes and want to replace them.";
   if (values === null || Object.keys(errors).length) throw new StaffProblem("invalid", "Check the highlighted fields.", errors);
 
   const current = editableValues(draft);
   const edited = changedGroups(current, values);
-  if (!edited.length) return { unchanged: true, number: draft.versionNumber, revision: draft.revision };
+  const reentryEdited = reentry.present && !reentry.unchanged;
+  if (!edited.length && !reentryEdited) return { unchanged: true, number: draft.versionNumber, revision: draft.revision };
 
   const base = draft.baseVersionId ? await tx.listingVersion.findUnique({ where: { id: draft.baseVersionId }, select: SELECT }) : null;
   const baseValues = base ? editableValues(base) : current;
@@ -175,5 +188,8 @@ export async function saveDraft(tx, actor, location, now, { draftId, revision, b
       });
     }
   }
-  return { unchanged: false, number: draft.versionNumber, revision: next, groups: edited.map((key) => DRAFT_FIELDS[key]) };
+  // The proposal row is written in the same transaction and at the same revision as the rest of the save, so a
+  // competing save cannot leave the draft's values and its proposal from different revisions.
+  if (reentryEdited) await saveProposal(tx, actor, draft, proposal, reentry, now, next);
+  return { unchanged: false, number: draft.versionNumber, revision: next, groups: [...edited, ...(reentryEdited ? [REENTRY_GROUP] : [])].map((key) => GROUP_LABELS[key]) };
 }

@@ -6,13 +6,19 @@
   const shown = typed || values || {};
   const val = (name) => shown[name] ?? "";
   const describedBy = (...ids) => ids.filter(Boolean).join(" ");
-  const errorOrder = ["summary", "publicPhone", "publicWebsite", "recurringState", "recurringAmount", "recurringMaxAmount", "recurringPeriod", "recurringBasis", "recurringNote", "upfrontState", "upfrontAmount", "upfrontNote", "overwrite"];
-  const anchor = (name) => (name === "recurringState" ? "recurringState-UNKNOWN" : name === "upfrontState" ? "upfrontState-UNKNOWN" : name);
+  const re = reentryOptions;
+  const errorOrder = ["summary", "publicPhone", "publicWebsite", "recurringState", "recurringAmount", "recurringMaxAmount", "recurringPeriod", "recurringBasis", "recurringNote", "upfrontState", "upfrontAmount", "upfrontNote", ...re.ERROR_ORDER, "overwrite"];
+  const anchor = (name) => (name === "recurringState" ? "recurringState-UNKNOWN" : name === "upfrontState" ? "upfrontState-UNKNOWN" : name === re.CHOICE ? re.CHOICE + "-" + re.KEEP : name);
   const review = locals.review || { state: "none", groups: [], blockers: [] };
-  const evidenceNames = review.state === "draft" ? review.groups.flatMap((g) => ["type", "title", "url", "date"].map((part) => submit.evidenceFieldName(g.key, part))) : [];
+  // The reentry proposal's support is recorded with the proposal in the reentry section, not with the submit form.
+  const evidenceNames = review.state === "draft" ? review.groups.filter((g) => !g.own).flatMap((g) => ["type", "title", "url", "date"].map((part) => submit.evidenceFieldName(g.key, part))) : [];
   const errorList = [...errorOrder, ...evidenceNames, "whole", "attest"].filter((name) => errors[name]);
   const et = (name) => evidenceTyped[name] ?? "";
   const field = (name) => ({ error: errors[name], hint: name + "-hint", err: name + "-error" });
+  // The reentry section shows what was typed after a refused save, otherwise the saved proposal. A form that had no
+  // reentry section (so nothing typed for it) shows the saved one.
+  const rv = (name) => (typed && typed[name] !== undefined ? typed[name] : values && values[name]) ?? "";
+  const rchoice = rv(re.CHOICE) || re.KEEP;
 %>
 <section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
   <h1>Listing draft</h1>
@@ -63,6 +69,7 @@
         </dl>
       </li>
       <% } %>
+      <% if (reentry.proposal) { %><%- include("reentry-change", { reentry, inReview: true }) %><% } %>
     </ul>
     <section id="withdraw" aria-labelledby="withdraw-title">
       <h2 id="withdraw-title">Withdraw from review</h2>
@@ -132,6 +139,7 @@
         <% } %>
       </li>
       <% } %>
+      <%- include("reentry-change", { reentry, inReview: false }) %>
     </ul>
 
     <h2>Edit the draft</h2>
@@ -245,6 +253,70 @@
       </fieldset>
       <% } %>
 
+      <fieldset class="filter-group" id="reentry-group">
+        <legend class="filter-group__legend">Reentry acceptance (a proposal for a reviewer to confirm)</legend>
+        <p class="field__hint" id="reentry-intro">Say whether this program accepts people returning from incarceration, only when you can name what supports it. What you choose here is a proposal: it is not confirmed, and no reviewer is recorded for it, until a designated reviewer who did not propose it confirms this exact value and publishes it. Nothing is worked out from the overview or any other wording. Only a supported value that accepts people can be published; other values can be saved here, but publication is blocked and you will be told why.</p>
+        <% { const s = field(re.CHOICE); %>
+        <div class="field<%= s.error ? " field--error" : "" %>" role="radiogroup" aria-labelledby="reentry-choice-label" aria-describedby="<%= describedBy("reentry-intro", s.error && s.err) %>">
+          <p class="field__label" id="reentry-choice-label">Reentry acceptance to propose</p>
+          <% if (s.error) { %><p class="field__error" id="<%= s.err %>"><span class="visually-hidden">Error: </span><%= s.error %></p><% } %>
+          <div class="field field--check">
+            <input class="checkbox" type="radio" id="<%= re.CHOICE %>-<%= re.KEEP %>" name="<%= re.CHOICE %>" value="<%= re.KEEP %>"<%= rchoice === re.KEEP ? " checked" : "" %>>
+            <label class="checkbox-label" for="<%= re.CHOICE %>-<%= re.KEEP %>">Keep the last confirmed value: <%= reentry.confirmed.label %>. No proposal.</label>
+          </div>
+          <% for (const key of re.CHOICES) { %>
+          <div class="field field--check">
+            <input class="checkbox" type="radio" id="<%= re.CHOICE %>-<%= key %>" name="<%= re.CHOICE %>" value="<%= key %>"<%= rchoice === key ? " checked" : "" %>>
+            <label class="checkbox-label" for="<%= re.CHOICE %>-<%= key %>"><%= re.LABELS[key] %><%= key === "UNKNOWN" || key === "DOES_NOT_ACCEPT" ? " (can be saved, can't be published)" : "" %></label>
+          </div>
+          <% } %>
+        </div>
+        <% } %>
+        <% { const f = field(re.CONDITIONS); %>
+        <div class="field<%= f.error ? " field--error" : "" %>">
+          <label class="field__label" for="<%= re.CONDITIONS %>">Conditions, only for "depending on conditions"</label>
+          <p class="field__hint" id="<%= f.hint %>">One line, up to <%= re.CONDITIONS_LIMIT %> characters. Required for that value and shown to participants as written once it is published. Leave blank for every other value.</p>
+          <% if (f.error) { %><p class="field__error" id="<%= f.err %>"><span class="visually-hidden">Error: </span><%= f.error %></p><% } %>
+          <input class="input" id="<%= re.CONDITIONS %>" name="<%= re.CONDITIONS %>" type="text" autocomplete="off" maxlength="<%= re.CONDITIONS_LIMIT + 140 %>" value="<%= rv(re.CONDITIONS) %>" aria-describedby="<%= describedBy(f.hint, f.error && f.err) %>"<%- f.error ? ' aria-invalid="true"' : "" %>>
+        </div>
+        <% } %>
+        <p class="field__hint" id="reentry-support-hint">Support is required for any value except "Not yet confirmed". It is kept with the proposal for the reviewer and is not shown to participants. Do not include names, applicant or resident information.</p>
+        <% { const n = re.support.type; const bad = errors[n]; %>
+        <div class="field<%= bad ? " field--error" : "" %>">
+          <label class="field__label" for="<%= n %>">What supports it</label>
+          <% if (bad) { %><p class="field__error" id="<%= n %>-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+          <select class="select" id="<%= n %>" name="<%= n %>"<% if (bad) { %> aria-describedby="<%= n %>-error" aria-invalid="true"<% } %>>
+            <option value=""<%= rv(n) === "" ? " selected" : "" %>>Choose one</option>
+            <% for (const [key, label] of Object.entries(submit.EVIDENCE_TYPES)) { %><option value="<%= key %>"<%= rv(n) === key ? " selected" : "" %>><%= label %></option><% } %>
+          </select>
+        </div>
+        <% } %>
+        <% { const n = re.support.title; const bad = errors[n]; %>
+        <div class="field<%= bad ? " field--error" : "" %>">
+          <label class="field__label" for="<%= n %>">Describe the source</label>
+          <p class="field__hint" id="<%= n %>-hint">One line, up to <%= submit.EVIDENCE_LIMITS.title %> characters, for example "Confirmation from the program office".</p>
+          <% if (bad) { %><p class="field__error" id="<%= n %>-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+          <input class="input" id="<%= n %>" name="<%= n %>" type="text" autocomplete="off" maxlength="<%= submit.EVIDENCE_LIMITS.title + 40 %>" value="<%= rv(n) %>" aria-describedby="<%= describedBy(n + "-hint", bad && n + "-error") %>"<%- bad ? ' aria-invalid="true"' : "" %>>
+        </div>
+        <% } %>
+        <% { const n = re.support.url; const bad = errors[n]; %>
+        <div class="field<%= bad ? " field--error" : "" %>">
+          <label class="field__label" for="<%= n %>">Public web address (public sources only)</label>
+          <p class="field__hint" id="<%= n %>-hint">Required for a public web page; optional for a public document; leave blank for a provider confirmation.</p>
+          <% if (bad) { %><p class="field__error" id="<%= n %>-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+          <input class="input" id="<%= n %>" name="<%= n %>" type="text" inputmode="url" autocomplete="off" spellcheck="false" maxlength="<%= submit.EVIDENCE_LIMITS.url + 40 %>" value="<%= rv(n) %>" aria-describedby="<%= describedBy(n + "-hint", bad && n + "-error") %>"<%- bad ? ' aria-invalid="true"' : "" %>>
+        </div>
+        <% } %>
+        <% { const n = re.support.date; const bad = errors[n]; %>
+        <div class="field<%= bad ? " field--error" : "" %>">
+          <label class="field__label" for="<%= n %>">Date of the confirmation or of viewing the source</label>
+          <p class="field__hint" id="<%= n %>-hint">As YYYY-MM-DD, for example 2026-12-07. Within the last <%= submit.EVIDENCE_LIMITS.windowDays %> days, and not in the future. Support that is older when you submit, or when a reviewer decides, no longer counts.</p>
+          <% if (bad) { %><p class="field__error" id="<%= n %>-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+          <input class="input" id="<%= n %>" name="<%= n %>" type="text" inputmode="numeric" autocomplete="off" maxlength="20" value="<%= rv(n) %>" aria-describedby="<%= describedBy(n + "-hint", bad && n + "-error") %>"<%- bad ? ' aria-invalid="true"' : "" %>>
+        </div>
+        <% } %>
+      </fieldset>
+
       <% if (conflict) { %>
       <% { const f = field("overwrite"); %>
       <div class="field field--check<%= f.error ? " field--error" : "" %>">
@@ -257,13 +329,15 @@
       <% } %>
 
       <div class="form-actions"><button class="button button--primary" type="submit">Save draft</button></div>
-      <p class="reference">Saving keeps your proposed changes in this draft and records you as their author. It does not send anything for review.</p>
+      <p class="reference">Saving keeps your proposed changes in this draft and records you as their author. It does not send anything for review, does not confirm a reentry acceptance value, and does not renew the listing's confirmation.</p>
     </form>
 
     <section id="submit" aria-labelledby="submit-title">
       <h2 id="submit-title">Submit for review</h2>
       <% if (review.blockers.length) { %>
-        <div class="notice"><% for (const text of review.blockers) { %><p><%= text %></p><% } %></div>
+        <div class="notice"><% for (const text of review.blockers) { %><p><%= text %></p><% } %>
+          <% if (reentry.proposal && reentry.proposal.block) { %><p>To submit this draft's other changes without the reentry proposal, choose "Keep the last confirmed value" in the reentry section above and save. The proposal is kept in this draft's history.</p><% } %>
+        </div>
       <% } else { %>
       <p>Submitting sends the <strong>saved</strong> draft, revision <%= draft.revision %>, to a designated reviewer. Save any edits above first: unsaved entries are not submitted. After you submit, the draft is locked until the review is decided.</p>
       <form method="post" action="<%= base %>/submit" novalidate>
@@ -273,7 +347,9 @@
         <% for (const g of review.groups) { const nameOf = (part) => submit.evidenceFieldName(g.key, part); %>
         <fieldset class="filter-group" id="evidence-<%= g.key %>">
           <legend class="filter-group__legend">Support for: <%= g.label %></legend>
-          <% if (g.evidence) { %>
+          <% if (g.own) { %>
+            <p>Submitted with the support recorded in your proposal above: <%= submit.EVIDENCE_TYPES[g.evidence.sourceType] %> · <%= g.evidence.title %><% if (g.evidence.date) { %> · dated <%= formatDay(g.evidence.date) %><% } %><% if (g.evidence.recordedBy) { %> · recorded by <%= g.evidence.recordedBy %><% } %>. It is checked again when you submit and when a reviewer decides.</p>
+          <% } else if (g.evidence) { %>
             <p>Evidence is recorded for this exact value: <%= submit.EVIDENCE_TYPES[g.evidence.sourceType] %> · <%= g.evidence.title %><% if (g.evidence.date) { %> · dated <%= formatDay(g.evidence.date) %><% } %><% if (g.evidence.recordedBy) { %> · recorded by <%= g.evidence.recordedBy %><% } %>.</p>
           <% } else { %>
           <% if (g.lapsed) { %>

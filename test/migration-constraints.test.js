@@ -67,6 +67,17 @@ const reentryRow = ({ acceptance = "ACCEPTS", conditions = "NULL", by = `'${S2}'
   `INSERT INTO listing_reentry_facts (id, listing_version_id, acceptance, conditions, reviewed_by_id, reviewed_at, support_source_type, support_title, support_url, support_dated_at, updated_at) VALUES (gen_random_uuid(), '${version}', '${acceptance}', ${conditions}, ${by}, ${at}, ${type}, ${title}, ${url}, ${dated}, now())`;
 const noReentry = { by: "NULL", at: "NULL", type: "NULL", title: "NULL", dated: "NULL" };
 const reentering = (options) => `${inReview}; ${reentryRow(options)}`;
+// A reentry acceptance proposal on the draft d1 (an editor's proposed value, with no reviewer columns), and what a
+// submission of it needs: the draft d1 first as a DRAFT, then in review with a submission that names the proposal.
+const proposalId = id("ba1");
+const proposalRow = ({ version = reviewing, acceptance = "ACCEPTS", conditions = "NULL", type = "'PROVIDER_CONFIRMATION'", title = "'Fictional confirmation letter'", url = "NULL", dated = "now()", by = S1, withdrawn = "NULL", revision = 1, pid = proposalId } = {}) =>
+  `INSERT INTO listing_reentry_proposals (id, listing_version_id, acceptance, conditions, support_source_type, support_title, support_url, support_dated_at, proposed_by_id, proposed_at, revision, withdrawn_at, updated_at) VALUES ('${pid}', '${version}', '${acceptance}', ${conditions}, ${type}, ${title}, ${url}, ${dated}, '${by}', now(), ${revision}, ${withdrawn}, now())`;
+const noProposalSupport = { type: "NULL", title: "NULL", dated: "NULL" };
+const proposing = (options) => `${draft().replace("gen_random_uuid()", `'${reviewing}'`)}; ${proposalRow(options)}`;
+const withdrawProposal = `UPDATE listing_reentry_proposals SET withdrawn_at = now() WHERE id = '${proposalId}'`;
+const toReview = `UPDATE listing_versions SET status = 'IN_REVIEW' WHERE id = '${reviewing}'`;
+const PROPOSED = "ARRAY['reentryAcceptance']";
+const proposed = (options, fields = PROPOSED) => `${proposing(options)}; ${toReview}; ${submissionRow({ fields })}`;
 const WHOLE = `true, '${"a".repeat(64)}'`;
 // Draft lifecycle: a lifecycle event for the version d1 (a discard of a DRAFT, or a withdrawal of the pending submission
 // 5b), and the state changes each one permits. The event is always written BEFORE the state it records changes.
@@ -402,6 +413,85 @@ const GROUPS = {
     ["a reentry record for a missing version", reentering({ version: id("ffff") }), "listing_reentry_facts_listing_version_id_fkey"],
     ["a reentry record reviewed by a missing account", reentering({ by: `'${id("ffff")}'` }), "listing_reentry_facts_reviewed_by_id_fkey"],
   ],
+  // A proposal is an editor's value: it names who proposed it and when and has no reviewer columns. BEFORE-row triggers run
+  // before CHECKs; CHECKs run alphabetically: conditions, revision, source, support, unknown, url, withdrawn.
+  "reentry acceptance proposals": [
+    ["an accepted proposal with a provider confirmation as support", proposing(), null],
+    ["an accepted proposal with a public webpage as support", proposing({ type: "'PUBLIC_WEBPAGE'", url: "'https://example.org/fictional-program'" }), null],
+    ["an accepted proposal with a public document as support", proposing({ type: "'PUBLIC_DOCUMENT'", url: "'http://example.org/fictional.pdf'" }), null],
+    ["a conditional proposal naming its conditions", proposing({ acceptance: "ACCEPTS_WITH_CONDITIONS", conditions: "'Fictional: referral from a case manager'" }), null],
+    ["conditions of exactly 400 characters", proposing({ acceptance: "ACCEPTS_WITH_CONDITIONS", conditions: `'${"x".repeat(400)}'` }), null],
+    ["a proposal that the program does not accept, with support", proposing({ acceptance: "DOES_NOT_ACCEPT" }), null],
+    ["an unknown proposal storing nothing else", proposing({ acceptance: "UNKNOWN", ...noProposalSupport }), null],
+    ["an unknown proposal with conditions", proposing({ acceptance: "UNKNOWN", ...noProposalSupport, conditions: "'Fictional condition'" }), "listing_reentry_proposals_conditions_check"],
+    ["an unknown proposal with a support title", proposing({ acceptance: "UNKNOWN", ...noProposalSupport, title: "'Fictional letter'" }), "listing_reentry_proposals_unknown_check"],
+    ["an unknown proposal with a support source type", proposing({ acceptance: "UNKNOWN", ...noProposalSupport, type: "'PROVIDER_CONFIRMATION'" }), "listing_reentry_proposals_unknown_check"],
+    ["an unknown proposal with a support date", proposing({ acceptance: "UNKNOWN", ...noProposalSupport, dated: "now()" }), "listing_reentry_proposals_unknown_check"],
+    ["an accepted proposal without a support source type", proposing({ type: "NULL" }), "listing_reentry_proposals_support_check"],
+    ["an accepted proposal without a support date", proposing({ dated: "NULL" }), "listing_reentry_proposals_support_check"],
+    ["an accepted proposal without a support title", proposing({ title: "NULL" }), "listing_reentry_proposals_support_check"],
+    ["an accepted proposal with a blank support title", proposing({ title: "'   '" }), "listing_reentry_proposals_support_check"],
+    ["an accepted proposal with a tab-and-newline support title", proposing({ title: String.raw`E'\t\n'` }), "listing_reentry_proposals_support_check"],
+    ["an accepted proposal with a no-break, em and ideographic space support title", proposing({ title: String.raw`E'\u00a0\u2003\u3000'` }), "listing_reentry_proposals_support_check"],
+    ["a proposal that the program does not accept, without support", proposing({ acceptance: "DOES_NOT_ACCEPT", ...noProposalSupport }), "listing_reentry_proposals_support_check"],
+    ["support recorded as a reviewer's own contact", proposing({ type: "'REVIEWER_CONTACT'" }), "listing_reentry_proposals_source_check"],
+    ["a conditional proposal without conditions", proposing({ acceptance: "ACCEPTS_WITH_CONDITIONS" }), "listing_reentry_proposals_conditions_check"],
+    ["a conditional proposal with blank conditions", proposing({ acceptance: "ACCEPTS_WITH_CONDITIONS", conditions: "'   '" }), "listing_reentry_proposals_conditions_check"],
+    ["a conditional proposal with tab-and-newline conditions", proposing({ acceptance: "ACCEPTS_WITH_CONDITIONS", conditions: String.raw`E'\t\n'` }), "listing_reentry_proposals_conditions_check"],
+    ["conditions of 401 characters", proposing({ acceptance: "ACCEPTS_WITH_CONDITIONS", conditions: `'${"x".repeat(401)}'` }), "listing_reentry_proposals_conditions_check"],
+    ["a plain accepted proposal with conditions", proposing({ conditions: "'Fictional condition'" }), "listing_reentry_proposals_conditions_check"],
+    ["a proposal that the program does not accept, with conditions", proposing({ acceptance: "DOES_NOT_ACCEPT", conditions: "'Fictional condition'" }), "listing_reentry_proposals_conditions_check"],
+    ["an address on a provider confirmation", proposing({ url: "'https://example.org/private'" }), "listing_reentry_proposals_url_check"],
+    ["a public webpage without an address", proposing({ type: "'PUBLIC_WEBPAGE'" }), "listing_reentry_proposals_url_check"],
+    ["a javascript: address", proposing({ type: "'PUBLIC_WEBPAGE'", url: "'javascript:alert(1)'" }), "listing_reentry_proposals_url_check"],
+    ["an address with a space", proposing({ type: "'PUBLIC_DOCUMENT'", url: "'https://example.org/a b'" }), "listing_reentry_proposals_url_check"],
+    ["a proposal at revision zero", proposing({ revision: 0 }), "listing_reentry_proposals_revision_check"],
+    ["two current proposals for one draft", `${proposing()}; ${proposalRow({ pid: id("ba2") })}`, "listing_reentry_proposals_one_current_per_version"],
+    ["a new proposal after the earlier one was withdrawn", `${proposing()}; ${withdrawProposal}; ${proposalRow({ pid: id("ba2"), revision: 2 })}`, null],
+    ["a proposal by a missing account", proposing({ by: id("ffff") }), "listing_reentry_proposals_proposed_by_id_fkey"],
+    ["a proposal for a missing version", proposing({ version: id("ffff") }), "error without constraint: listing_reentry_proposals requires a DRAFT listing version"],
+    ["a proposal for a published version", `${draftBase}; ${proposalRow({ version: id("b0") })}`, "error without constraint: listing_reentry_proposals requires a DRAFT listing version"],
+    ["a proposal for a version already in review", `${inReview}; ${proposalRow()}`, "error without constraint: listing_reentry_proposals requires a DRAFT listing version"],
+    ["a proposal that is already withdrawn when written", proposing({ withdrawn: "now()" }), "error without constraint: a new reentry acceptance proposal is current, not withdrawn"],
+    ["withdrawing a proposal while its draft is editable", `${proposing()}; ${withdrawProposal}`, null],
+    ["withdrawing a proposal after its draft was discarded", `${proposing()}; ${lifecycleEvent()}; ${discard}; ${withdrawProposal}`, null],
+    ["withdrawing a proposal whose draft is in review", `${proposing()}; ${toReview}; ${withdrawProposal}`, "error without constraint: a reentry acceptance proposal is withdrawn only while its listing version is a DRAFT or discarded"],
+    ["withdrawing a proposal twice", `${proposing()}; ${withdrawProposal}; UPDATE listing_reentry_proposals SET withdrawn_at = now() + interval '1 second' WHERE id = '${proposalId}'`, "error without constraint: a reentry acceptance proposal is kept as written and can only be withdrawn"],
+    ["reinstating a withdrawn proposal", `${proposing()}; ${withdrawProposal}; UPDATE listing_reentry_proposals SET withdrawn_at = NULL WHERE id = '${proposalId}'`, "error without constraint: a reentry acceptance proposal is kept as written and can only be withdrawn"],
+    ["a withdrawal dated before the proposal", `${proposing()}; UPDATE listing_reentry_proposals SET withdrawn_at = proposed_at - interval '1 day' WHERE id = '${proposalId}'`, "listing_reentry_proposals_withdrawn_check"],
+    ["changing the value of a proposal", `${proposing()}; UPDATE listing_reentry_proposals SET acceptance = 'DOES_NOT_ACCEPT' WHERE id = '${proposalId}'`, "error without constraint: a reentry acceptance proposal is kept as written and can only be withdrawn"],
+    ["changing a proposal's support while withdrawing it", `${proposing()}; UPDATE listing_reentry_proposals SET withdrawn_at = now(), support_title = 'Fictional: rewritten' WHERE id = '${proposalId}'`, "error without constraint: a reentry acceptance proposal is kept as written and can only be withdrawn"],
+    ["changing who proposed", `${proposing()}; UPDATE listing_reentry_proposals SET proposed_by_id = '${S2}' WHERE id = '${proposalId}'`, "error without constraint: a reentry acceptance proposal is kept as written and can only be withdrawn"],
+    ["deleting a proposal", `${proposing()}; DELETE FROM listing_reentry_proposals`, "error without constraint: listing_reentry_proposals is append-only"],
+    ["deleting a withdrawn proposal", `${proposing()}; ${withdrawProposal}; DELETE FROM listing_reentry_proposals`, "error without constraint: listing_reentry_proposals is append-only"],
+  ],
+  // The submission guard and the proposal: a submission names the proposal exactly when its draft has a current one, nobody
+  // decides a value they proposed, and a proposal is published only as the deciding reviewer's own confirmed fact.
+  "reentry acceptance proposals in publication review": [
+    ["a submission naming the draft's current proposal", proposed(), null],
+    ["a submission naming the proposal alongside other changes", proposed({}, "ARRAY['summary','reentryAcceptance']"), null],
+    ["a submission that leaves out the draft's current proposal", `${proposing()}; ${toReview}; ${submissionRow()}`, "error without constraint: a listing submission names the reentry acceptance proposal exactly when its draft has one"],
+    ["a submission naming a proposal the draft does not have", submission({ fields: "ARRAY['summary','reentryAcceptance']" }), "error without constraint: a listing submission names the reentry acceptance proposal exactly when its draft has one"],
+    ["a submission naming a proposal that was withdrawn", `${proposing()}; ${withdrawProposal}; ${toReview}; ${submissionRow({ fields: PROPOSED })}`, "error without constraint: a listing submission names the reentry acceptance proposal exactly when its draft has one"],
+    ["a submission that does not name a proposal that was withdrawn", `${proposing()}; ${withdrawProposal}; ${toReview}; ${submissionRow()}`, null],
+    ["removing the proposal from a submitted list of changes", `${proposed({}, "ARRAY['summary','reentryAcceptance']")}; ${decide("changed_fields = ARRAY['summary']")}`, "error without constraint: a listing submission's content cannot change after it is submitted"],
+    ["returning changes on a proposal that someone else proposed", `${proposed()}; ${decide(returned)}`, null],
+    ["returning changes on a proposal that the returning reviewer proposed", `${proposed({ by: S2 })}; ${decide(returned)}`, "error without constraint: nobody decides a listing submission containing a reentry acceptance value they proposed"],
+    ["publishing a proposal that the publishing reviewer proposed", `${proposed({ by: S2 })}; ${reentryRow()}; ${allChecks()}; ${decide(publishing())}`, "error without constraint: nobody decides a listing submission containing a reentry acceptance value they proposed"],
+    ["publishing a proposal as the reviewer's own confirmed fact", `${proposed()}; ${reentryRow()}; ${allChecks()}; ${decide(publishing())}`, null],
+    ["publishing a conditional proposal as the confirmed fact with its conditions", `${proposed({ acceptance: "ACCEPTS_WITH_CONDITIONS", conditions: "'Fictional: referral from a case manager'" })}; ${reentryRow({ acceptance: "ACCEPTS_WITH_CONDITIONS", conditions: "'Fictional: referral from a case manager'" })}; ${allChecks()}; ${decide(publishing())}`, null],
+    ["publishing a proposal whose confirmed fact was never recorded", `${proposed()}; ${allChecks()}; ${decide(publishing())}`, "error without constraint: a reentry acceptance proposal is published only when the deciding reviewer has confirmed that exact value"],
+    ["publishing a proposal whose confirmed fact has another value", `${proposed()}; ${reentryRow({ acceptance: "ACCEPTS_WITH_CONDITIONS", conditions: "'Fictional: referral from a case manager'" })}; ${allChecks()}; ${decide(publishing())}`, "error without constraint: a reentry acceptance proposal is published only when the deciding reviewer has confirmed that exact value"],
+    ["publishing a proposal whose confirmed fact has other conditions", `${proposed({ acceptance: "ACCEPTS_WITH_CONDITIONS", conditions: "'Fictional: referral from a case manager'" })}; ${reentryRow({ acceptance: "ACCEPTS_WITH_CONDITIONS", conditions: "'Fictional: a deposit'" })}; ${allChecks()}; ${decide(publishing())}`, "error without constraint: a reentry acceptance proposal is published only when the deciding reviewer has confirmed that exact value"],
+    ["publishing a proposal whose confirmed fact has other support", `${proposed()}; ${reentryRow({ title: "'Fictional: another letter'" })}; ${allChecks()}; ${decide(publishing())}`, "error without constraint: a reentry acceptance proposal is published only when the deciding reviewer has confirmed that exact value"],
+    ["publishing a proposal whose confirmed fact names another reviewer", `${proposed()}; ${reentryRow({ by: `'${S1}'` })}; ${allChecks()}; ${decide(publishing())}`, "error without constraint: a reentry acceptance proposal is published only when the deciding reviewer has confirmed that exact value"],
+    ["publishing a proposal whose confirmed fact was reviewed at another time", `${proposed()}; ${reentryRow({ at: "now() - interval '1 hour'" })}; ${allChecks()}; ${decide(publishing())}`, "error without constraint: a reentry acceptance proposal is published only when the deciding reviewer has confirmed that exact value"],
+    ["publishing a proposal that the program does not accept", `${proposed({ acceptance: "DOES_NOT_ACCEPT" })}; ${reentryRow({ acceptance: "DOES_NOT_ACCEPT" })}; ${allChecks()}; ${decide(publishing())}`, "error without constraint: a listing submission is published only when reentry acceptance is recorded as accepted"],
+    // An unknown fact carries no reviewer, so it can never equal a proposal the deciding reviewer confirmed: refused at the first rule.
+    ["publishing an unknown proposal", `${proposed({ acceptance: "UNKNOWN", ...noProposalSupport })}; ${reentryRow({ acceptance: "UNKNOWN", ...noReentry })}; ${allChecks()}; ${decide(publishing())}`, "error without constraint: a reentry acceptance proposal is published only when the deciding reviewer has confirmed that exact value"],
+    ["returning changes on a proposal that the program does not accept", `${proposed({ acceptance: "DOES_NOT_ACCEPT" })}; ${decide(returned)}`, null],
+    ["returning changes on an unknown proposal", `${proposed({ acceptance: "UNKNOWN", ...noProposalSupport })}; ${decide(returned)}`, null],
+  ],
   "program-profile facts": [
     ["unknown fact with a statement", fact("'EMPLOYMENT','UNKNOWN','Work may begin immediately'"), "listing_facts_statement_check"],
     ["confirmed fact without a statement", fact("'EMPLOYMENT','CONFIRMED',NULL"), "listing_facts_statement_check"],
@@ -643,7 +733,7 @@ describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
     const tables = (await db.query("select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")).rows[0].n;
     const checks = (await db.query("select count(*)::int as n from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace")).rows[0].n;
     t.diagnostic(`engine: PGlite 0.4.3 (${version}, WebAssembly, in-process); ${tables} tables; ${checks} CHECK constraints`);
-    assert.equal(tables, 38);
+    assert.equal(tables, 39);
     assert.ok(checks >= 30);
   });
 
@@ -670,9 +760,10 @@ describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
   // The profile treats a statement as missing when JavaScript's trim() leaves
   // nothing (src/catalog/profile.js). The database must refuse exactly those
   // statements for stated facts, so a stored fact can never display as blank.
+  const trimmed = ["\t", "\n", "\v", "\f", "\r", " ", "\u00a0", "\u1680", "\u2000", "\u2001", "\u2002", "\u2003", "\u2004", "\u2005", "\u2006", "\u2007", "\u2008", "\u2009", "\u200a", "\u2028", "\u2029", "\u202f", "\u205f", "\u3000", "\ufeff"];
+  const kept = ["\u200b", "\u0085", "x", "."];
+
   it("refuses a stated fact made only of whitespace that the profile's trim() removes, and accepts other characters", async () => {
-    const trimmed = ["\t", "\n", "\v", "\f", "\r", " ", "\u00a0", "\u1680", "\u2000", "\u2001", "\u2002", "\u2003", "\u2004", "\u2005", "\u2006", "\u2007", "\u2008", "\u2009", "\u200a", "\u2028", "\u2029", "\u202f", "\u205f", "\u3000", "\ufeff"];
-    const kept = ["\u200b", "\u0085", "x", "."];
     for (const ch of [...trimmed, ...kept]) {
       const statement = `${ch}${ch}`;
       const blankToProfile = statement.trim() === "";
@@ -689,6 +780,36 @@ describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
       }
       const label = `U+${ch.codePointAt(0).toString(16).padStart(4, "0")}`;
       assert.equal(constraint, blankToProfile ? "listing_facts_statement_check" : null, `${label}: the database and the profile agree`);
+    }
+  });
+
+  // The proposal table's rules are written with \u escapes rather than literal characters. They must still refuse exactly
+  // what JavaScript's trim() leaves blank, for the support description and for the conditions of a conditional proposal.
+  it("refuses a proposal's support title and conditions made only of whitespace that trim() removes, and accepts other characters", async () => {
+    for (const ch of [...trimmed, ...kept]) {
+      const text = `${ch}${ch}`;
+      const blankToProfile = text.trim() === "";
+      const label = `U+${ch.codePointAt(0).toString(16).padStart(4, "0")}`;
+      for (const [field, acceptance, expected] of [["support title", "ACCEPTS", "listing_reentry_proposals_support_check"], ["conditions", "ACCEPTS_WITH_CONDITIONS", "listing_reentry_proposals_conditions_check"]]) {
+        await db.exec("BEGIN");
+        let constraint = null;
+        try {
+          await db.exec(BASE);
+          await db.exec(`${draft().replace("gen_random_uuid()", `'${reviewing}'`)}`);
+          const title = field === "support title" ? text : "Fictional confirmation letter";
+          const conditions = field === "conditions" ? text : null;
+          await db.query(
+            `INSERT INTO listing_reentry_proposals (id, listing_version_id, acceptance, conditions, support_source_type, support_title, support_dated_at, proposed_by_id, proposed_at, revision, updated_at)
+             VALUES ($1, $2, $3, $4, 'PROVIDER_CONFIRMATION', $5, now(), $6, now(), 1, now())`,
+            [proposalId, reviewing, acceptance, conditions, title, S1],
+          );
+        } catch (error) {
+          constraint = error.constraint ?? error.message;
+        } finally {
+          await db.exec("ROLLBACK");
+        }
+        assert.equal(constraint, blankToProfile ? expected : null, `${label} as ${field}: the database and the profile agree`);
+      }
     }
   });
 

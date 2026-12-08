@@ -1,12 +1,13 @@
 import { evidenceField } from "../catalog/format.js";
 import { freshnessExpiresAt, isFresh } from "../catalog/freshness.js";
 import { StaffProblem, changed, denied, idPattern, reasonText } from "../staff/common.js";
-import { DRAFT_FIELDS, changedGroups, describe, editableValues } from "./listing-draft.js";
+import { DRAFT_FIELDS, GROUP_LABELS, REENTRY_GROUP, changedGroups, describe, editableValues } from "./listing-draft.js";
 import { SELECT, openOf, publishedOf } from "./listing-drafts.js";
 import {
   CHANGES_CHECK, CHECK_LABELS, EVIDENCE_PROBLEMS, MINIMUM_CHECKS, OVERDUE_MESSAGE, REENTRY_LABELS, REQUIRED_CHECKS, WHOLE_CHECK,
-  confirmationPlan, evaluateMinimums, evidenceEligibility, parseEvidence, reentryObserved, valueDigest,
+  confirmationPlan, evaluateMinimums, evidenceEligibility, parseEvidence, proposalBlock, reentryObserved, valueDigest,
 } from "./listing-review.js";
+import { FACT_SELECT, confirmProposal, currentProposal, isReentryEvidence, meaningChanged, proposalAsSubmitted, reentryView, wordingPreview } from "./listing-reentry.js";
 import { REENTRY_SELECT, listingSnapshot } from "./listing-snapshot.js";
 
 // Publication review (PRD sections 8 and 9). An authorized listing editor submits the exact draft ID and revision;
@@ -18,6 +19,7 @@ import { REENTRY_SELECT, listingSnapshot } from "./listing-snapshot.js";
 // publication cannot turn a research listing into a participating one.
 
 const OWN_SUBMISSION = "You submitted these changes, so another designated reviewer must decide them.";
+const OWN_PROPOSAL = "You proposed the reentry acceptance in these changes, so another designated reviewer must decide them. A proposal is confirmed only by someone who did not propose it.";
 const idOf = (value) => (typeof value === "string" && idPattern.test(value) ? value.toLowerCase() : null);
 const revisionOf = (value) => (typeof value === "string" && /^[1-9]\d{0,8}$/.test(value) ? Number(value) : null);
 
@@ -52,6 +54,13 @@ const lapsed = (rows, key, value, now) => {
   return row ? { ...evidenceView(row), problem: EVIDENCE_PROBLEMS[evidenceEligibility(row, now).problem] } : null;
 };
 
+// The support a proposal gives, in the shape of an evidence record: recorded by the proposer, with a source address only
+// for a public source. It is judged by the same rules as any evidence (supportEligibility) wherever it is relied on.
+const proposalSupport = (p) => p.supportSourceType && {
+  id: p.id, sourceType: p.supportSourceType, title: p.supportTitle, url: PUBLIC_SOURCES.has(p.supportSourceType) ? p.supportUrl : null,
+  date: p.supportDatedAt, recordedBy: p.proposedBy?.displayName ?? null,
+};
+
 // The submit panel and the state of review for the open version of a location, for the editor's draft page.
 export async function submissionPanel(tx, location, now) {
   const open = await tx.listingVersion.findFirst({
@@ -64,7 +73,7 @@ export async function submissionPanel(tx, location, now) {
     select: { id: true, outcome: true, submittedAt: true, decidedAt: true, decisionReason: true, changedFields: true, submittedBy: { select: { displayName: true } } },
   });
   if (open.status === "IN_REVIEW") {
-    return { review: { state: "in-review", submittedBy: latest?.submittedBy.displayName ?? null, submittedAt: latest?.submittedAt ?? null, groups: (latest?.changedFields ?? []).map((k) => DRAFT_FIELDS[k]) } };
+    return { review: { state: "in-review", submittedBy: latest?.submittedBy.displayName ?? null, submittedAt: latest?.submittedAt ?? null, groups: (latest?.changedFields ?? []).map((k) => GROUP_LABELS[k]) } };
   }
   const returned = latest?.outcome === "CHANGES_REQUESTED" ? { reason: latest.decisionReason, at: latest.decidedAt } : null;
   const published = await publishedOf(tx, location.id);
@@ -74,13 +83,21 @@ export async function submissionPanel(tx, location, now) {
   else if (!isFresh(published, now)) blockers.push(OVERDUE_MESSAGE);
   const values = editableValues(open);
   const groups = base ? changedGroups(editableValues(base), values) : [];
-  if (base && !groups.length) blockers.push("Nothing to review yet: this draft has no changes from its base version.");
+  // A reentry acceptance proposal is a change to review, with its own support. One that can't be published (a value
+  // that is not a supported acceptance, or support that has aged out) is not submitted at all, and says why.
+  const proposal = await currentProposal(tx, open.id);
+  if (base && !groups.length && !proposal) blockers.push("Nothing to review yet: this draft has no changes from its base version.");
+  const block = proposal ? proposalBlock(proposal, now) : null;
+  if (block) blockers.push(block);
   const evidence = await proposalEvidence(tx, open.id);
   const wholeAllowed = Boolean(base) && base.listingType === "PROVIDER_MANAGED";
   return {
     review: {
-      state: "draft", returned, blockers, wholeAllowed, snapshot: wholeAllowed ? await listingSnapshot(tx, open.id) : null,
-      groups: groups.map((key) => ({ key, label: DRAFT_FIELDS[key], evidence: evidenceView(supports(evidence, key, values[key], now)), lapsed: lapsed(evidence, key, values[key], now) })),
+      state: "draft", returned, blockers, wholeAllowed, snapshot: wholeAllowed ? await listingSnapshot(tx, open.id, now) : null,
+      groups: [
+        ...groups.map((key) => ({ key, label: DRAFT_FIELDS[key], evidence: evidenceView(supports(evidence, key, values[key], now)), lapsed: lapsed(evidence, key, values[key], now) })),
+        ...(proposal ? [{ key: REENTRY_GROUP, label: GROUP_LABELS[REENTRY_GROUP], own: true, evidence: block ? null : proposalSupport(proposal), lapsed: null }] : []),
+      ],
     },
   };
 }
@@ -103,17 +120,24 @@ export async function submitDraft(tx, actor, location, now, { draftId, revision,
   if (!published || published.id !== draft.baseVersionId) throw changed("The published listing changed after this draft started. It no longer matches the version it was started from, so it can't be submitted.");
   if (!isFresh(published, now)) throw changed(OVERDUE_MESSAGE);
   const values = editableValues(draft);
-  const groups = changedGroups(editableValues(published), values);
+  const columnGroups = changedGroups(editableValues(published), values);
+  // The reentry acceptance proposal, if the draft has one, is a changed group of its own. Its support is recorded with
+  // the proposal, so it needs no evidence entry here, but it is judged again as of now: a proposal that is not a
+  // supported acceptance, or whose support has aged out, is never submitted.
+  const proposal = await currentProposal(tx, draft.id);
+  const groups = [...columnGroups, ...(proposal ? [REENTRY_GROUP] : [])];
   if (!groups.length) throw changed("Nothing to review: this draft has no changes from base version " + published.versionNumber + ".");
+  const block = proposal ? proposalBlock(proposal, now) : null;
+  if (block) throw changed(`${block} Nothing was submitted.`);
 
   const recorded = await proposalEvidence(tx, draft.id);
-  const missing = groups.filter((key) => !supports(recorded, key, values[key], now));
+  const missing = columnGroups.filter((key) => !supports(recorded, key, values[key], now));
   const { entries, errors } = parseEvidence(body, missing, now);
   if (body?.attest !== "yes") errors.attest = "Confirm that these changes are accurate and that you are authorized to submit them.";
   // A whole-listing confirmation is a provider's own statement. A research listing has none to give. It confirms
   // the exact version and revision the editor was shown, so it must carry the digest of that read-only snapshot.
   const whole = published.listingType === "PROVIDER_MANAGED" && body?.whole === "yes";
-  const snapshot = whole ? await listingSnapshot(tx, draft.id) : null;
+  const snapshot = whole ? await listingSnapshot(tx, draft.id, now) : null;
   if (whole && body?.snapshot !== snapshot.digest) {
     errors.whole = "The listing details shown to you have changed, or were not shown. Read the exact version below, then confirm the whole listing again.";
   }
@@ -136,7 +160,7 @@ export async function submitDraft(tx, actor, location, now, { draftId, revision,
     listingVersionId: draft.id, baseVersionId: published.id, submittedRevision: draft.revision, submittedById: actor.id, submittedAt: now,
     attestationConfirmed: true, confirmsWholeListing: whole, confirmedSnapshotDigest: whole ? snapshot.digest : null, changedFields: groups,
   } });
-  return { number: draft.versionNumber, groups: groups.map((key) => DRAFT_FIELDS[key]) };
+  return { number: draft.versionNumber, groups: groups.map((key) => GROUP_LABELS[key]) };
 }
 
 // ---- Reviewer queue and detail ---------------------------------------------------------------------------------
@@ -154,7 +178,7 @@ export async function reviewQueue(tx) {
     organization: orgName(s.listingVersion.programLocation.program.organization),
     city: s.listingVersion.programLocation.location.city, state: s.listingVersion.programLocation.location.state,
     providerManaged: s.listingVersion.listingType === "PROVIDER_MANAGED", submittedBy: s.submittedBy.displayName, submittedAt: s.submittedAt,
-    groups: s.changedFields.map((k) => DRAFT_FIELDS[k]), outcome: s.outcome, decidedAt: s.decidedAt, reason: s.decisionReason,
+    groups: s.changedFields.map((k) => GROUP_LABELS[k]), outcome: s.outcome, decidedAt: s.decidedAt, reason: s.decisionReason,
   });
   const select = {
     listingVersionId: true, outcome: true, submittedAt: true, decidedAt: true, decisionReason: true, changedFields: true, submittedBy: { select: { displayName: true } },
@@ -204,24 +228,25 @@ async function loadCase(tx, versionId) {
   return { version, submissions, pending: version.status === "IN_REVIEW" ? submissions.find((s) => s.outcome === "PENDING") ?? null : null };
 }
 
-async function minimumsFor(tx, version) {
+async function minimumsFor(tx, version, now, proposal) {
   const reentry = await tx.listingReentryFact.findUnique({ where: { listingVersionId: version.id }, select: REENTRY_SELECT });
   const evidenceCount = await tx.sourceEvidence.count({ where: { listingVersionId: version.id, withdrawnAt: null } });
   const place = version.programLocation;
-  return evaluateMinimums({ program: place.program, organization: place.program.organization, location: place.location, reentry, version, evidenceCount });
+  return evaluateMinimums({ program: place.program, organization: place.program.organization, location: place.location, reentry, reentryProposal: proposal, version, evidenceCount, now });
 }
 
 const observedText = {
   IDENTITY: (o) => `${o.program} · ${o.organization} (${String(o.organizationStatus).toLowerCase()})`,
   ARIZONA_LOCATION: (o) => `${o.city}, ${o.state}`,
   CATEGORY: (o) => (o.category === "SOBER_LIVING" ? "Sober living" : o.category === "TRANSITIONAL_HOUSING" ? "Transitional housing" : "Not recorded"),
-  REENTRY_ACCEPTANCE: (o) => REENTRY_LABELS[o.acceptance] ?? "Not yet confirmed",
+  REENTRY_ACCEPTANCE: (o) => `${REENTRY_LABELS[o.acceptance] ?? "Not yet confirmed"}${o.stage === "PROPOSED" ? " (proposed by an editor, not yet confirmed by a reviewer)" : ""}`,
   CONTACT_OR_SOURCE: (o) => [o.publicPhone && "public phone", o.publicWebsite && "public website", o.evidenceRecords && `${o.evidenceRecords} source evidence record${o.evidenceRecords === 1 ? "" : "s"}`].filter(Boolean).join(", ") || "None recorded",
 };
 
 // The reviewer's detail lines for the reentry value: its conditions, who recorded it and what supports it.
 const reentryLines = (o) => [
   o.conditions && `Conditions: ${o.conditions}`,
+  o.stage === "PROPOSED" && `Proposed by ${o.proposedBy ?? "an editor"}; no reviewer has confirmed it yet. Ticking this check confirms exactly this value`,
   o.reviewedBy && `Recorded by ${o.reviewedBy}`,
   o.support && `Supported by ${[o.support.type === "PROVIDER_CONFIRMATION" ? "provider confirmation" : o.support.type === "PUBLIC_WEBPAGE" ? "a public web page" : o.support.type === "PUBLIC_DOCUMENT" ? "a public document" : "a reviewer's contact with the program", o.support.title, o.support.url].filter(Boolean).join(" · ")}`,
 ].filter(Boolean);
@@ -245,7 +270,10 @@ export async function reviewDetail(tx, actor, now, versionId) {
   const place = version.programLocation;
   const baseMoved = !published || published.id !== latest.baseVersionId;
   const overdue = Boolean(published) && !isFresh(published, now);
-  const own = latest.submittedById === actor.id;
+  // Independent review: nobody decides a submission they made, or one carrying a reentry value they proposed.
+  const proposal = latest.changedFields.includes(REENTRY_GROUP) ? await proposalAsSubmitted(tx, version.id, latest.submittedAt) : null;
+  const ownProposal = Boolean(proposal) && proposal.proposedById === actor.id;
+  const own = latest.submittedById === actor.id || ownProposal;
   const common = {
     submission: { id: latest.id, revision: latest.submittedRevision, submittedBy: latest.submittedBy.displayName, submittedAt: latest.submittedAt, wholeListing: latest.confirmsWholeListing, outcome: latest.outcome },
     version: { id: version.id, number: version.versionNumber, status: version.status, revision: version.revision, providerManaged: version.listingType === "PROVIDER_MANAGED" },
@@ -253,16 +281,25 @@ export async function reviewDetail(tx, actor, now, versionId) {
     participation: { status: place.participationStatus, inquiries: place.inquiriesEnabled, applications: place.applicationsEnabled },
     base: { number: base.versionNumber, confirmedAt: base.lastValidConfirmationAt },
     current: published && { number: published.versionNumber, confirmedAt: published.lastValidConfirmationAt, expiresAt: freshnessExpiresAt(published) },
-    baseMoved, overdue, own, history: historyOf(submissions),
+    baseMoved, overdue, own, ownReason: latest.submittedById === actor.id ? "submission" : ownProposal ? "proposal" : null, history: historyOf(submissions),
   };
   // Once an editor has withdrawn the submission, or discarded the draft, its content is the editor's own work (or
   // closed) and is not shown to a reviewer as current: only the submission record and its history remain.
   if (latest.outcome === "WITHDRAWN" || version.status === "DISCARDED") {
     return { ...common, closed: true, pending: false, canDecide: false };
   }
-  const minimums = await minimumsFor(tx, version);
-  const snapshot = await listingSnapshot(tx, version.id);
+  // While the submission waits, the reentry proposal is what a publication would confirm, so the minimum judges it (with
+  // its support as of now). Once decided, the version's confirmed fact is the record.
+  const minimums = await minimumsFor(tx, version, now, pending ? proposal : null);
+  const snapshot = await listingSnapshot(tx, version.id, now);
   const wholeOffered = version.listingType === "RESEARCH";
+  // The value the proposal would replace is the base version's confirmed fact, exactly as that reviewer recorded it.
+  const previousFact = proposal ? await tx.listingReentryFact.findUnique({ where: { listingVersionId: latest.baseVersionId }, select: FACT_SELECT }) : null;
+  const statement = proposal ? await tx.listingFact.findUnique({ where: { listingVersionId_factKey: { listingVersionId: version.id, factKey: "REENTRY_ACCEPTANCE" } }, select: { state: true, statement: true } }) : null;
+  const reentry = proposal && {
+    key: REENTRY_GROUP, label: GROUP_LABELS[REENTRY_GROUP], previous: reentryView(previousFact, "CONFIRMED"), proposed: reentryView(proposal, "PROPOSED"),
+    support: proposalSupport(proposal), block: proposalBlock(proposal, now), wording: wordingPreview(statement, previousFact, proposal),
+  };
   const planFor = (reviewerWhole) => (pending && published && !baseMoved
     ? confirmationPlan({ listingType: version.listingType, base: published, confirmsWholeListing: pending.confirmsWholeListing, submittedAt: pending.submittedAt, reviewerWhole, now })
     : null);
@@ -279,12 +316,19 @@ export async function reviewDetail(tx, actor, now, versionId) {
         stale: evidence.filter((row) => row.fieldKey === key && row !== support && !matching(evidence, key, values[key]).includes(row)).length,
       };
     }),
-    unchangedLabels: FIELD_ORDER.filter((key) => !groups.includes(key)).map((key) => DRAFT_FIELDS[key]),
-    copied: copied.map((row) => ({ ...evidenceView(row), field: evidenceField(row.fieldKey), changes: latest.changedFields.includes(row.fieldKey) })),
+    reentry,
+    unchangedLabels: [...FIELD_ORDER.filter((key) => !groups.includes(key)).map((key) => DRAFT_FIELDS[key]), ...(reentry ? [] : [GROUP_LABELS[REENTRY_GROUP]])],
+    // Copied evidence is withdrawn on publication when its field changed. For reentry acceptance that means the proposal
+    // changes what the value means (acceptance or conditions); new support for the same meaning withdraws nothing.
+    copied: copied.map((row) => ({
+      ...evidenceView(row), field: evidenceField(row.fieldKey),
+      changes: isReentryEvidence(row) ? Boolean(proposal) && meaningChanged(previousFact, proposal) : latest.changedFields.includes(row.fieldKey),
+    })),
     unknowns: snapshot.unknowns, snapshot,
     minimums: Object.keys(MINIMUM_CHECKS).map((key) => ({
       key, label: MINIMUM_CHECKS[key], met: minimums[key].met, reason: minimums[key].reason, observed: observedText[key](minimums[key].observed),
       lines: key === "REENTRY_ACCEPTANCE" ? reentryLines(minimums[key].observed) : [],
+      confirmLabel: key === "REENTRY_ACCEPTANCE" && pending && proposal ? "I confirm this exact proposed value as the listing's reentry acceptance, with the support shown" : null,
     })),
     plan: shown(planFor(false)), planWithWhole: wholeOffered ? shown(planFor(true)) : null, wholeOffered,
   };
@@ -307,7 +351,15 @@ async function pendingFor(tx, actor, { versionId, submissionId, revision }) {
     throw changed("This submission changed after the page was loaded. Open it again to see what is waiting for review.");
   }
   if (pending.submittedById === actor.id) throw changed(OWN_SUBMISSION);
-  return { version, pending };
+  // A draft in review is locked, so the current proposal is the one that was submitted. The editor who proposed it can't
+  // be the reviewer who confirms (or returns) it.
+  let proposal = null;
+  if (pending.changedFields.includes(REENTRY_GROUP)) {
+    proposal = await currentProposal(tx, version.id);
+    if (!proposal) throw changed("The reentry acceptance proposal these changes name is no longer on the draft. Request changes instead.");
+    if (proposal.proposedById === actor.id) throw changed(OWN_PROPOSAL);
+  }
+  return { version, pending, proposal };
 }
 
 // Returns the draft to its editors with the reviewer's reason. The revision moves on, so pages opened before the
@@ -332,17 +384,19 @@ export async function requestChanges(tx, actor, now, form) {
 // superseded and this one published in one transaction, with the freshness clock set from a valid confirmation
 // and never from the click.
 export async function publish(tx, actor, now, form) {
-  const { version, pending } = await pendingFor(tx, actor, form);
+  const { version, pending, proposal } = await pendingFor(tx, actor, form);
   const body = form.body;
   const published = await publishedOf(tx, version.programLocationId);
   if (!published || published.id !== pending.baseVersionId) throw changed("The published listing changed after these changes were submitted, so they can't be published. Request changes instead.");
   if (!isFresh(published, now)) throw changed(OVERDUE_MESSAGE);
 
   const values = editableValues(version);
+  // The five column groups, each with evidence recorded for its value; the reentry proposal is judged separately, with
+  // its own support, as a minimum the reviewer confirms.
   const groups = FIELD_ORDER.filter((key) => changedGroups(editableValues(published), values).includes(key));
   if (groups.join() !== FIELD_ORDER.filter((key) => pending.changedFields.includes(key)).join()) throw changed("The proposed content no longer matches what was submitted. Request changes instead.");
   const evidence = await proposalEvidence(tx, version.id);
-  const minimums = await minimumsFor(tx, version);
+  const minimums = await minimumsFor(tx, version, now, proposal);
   const whole = version.listingType === "RESEARCH" && body?.[`check_${WHOLE_CHECK}`] === "yes";
 
   const errors = {};
@@ -359,7 +413,7 @@ export async function publish(tx, actor, now, form) {
     ].filter(Boolean).join(" ");
   }
   // A whole-listing review confirms the exact version and revision the reviewer was shown.
-  const snapshot = whole ? await listingSnapshot(tx, version.id) : null;
+  const snapshot = whole ? await listingSnapshot(tx, version.id, now) : null;
   if (whole && body?.snapshot !== snapshot.digest) {
     errors[WHOLE_CHECK] = "The listing details shown to you have changed, or were not shown. Read the exact version on this page, then confirm the whole-listing review again.";
   }
@@ -371,7 +425,10 @@ export async function publish(tx, actor, now, form) {
 
   const observed = {
     ...Object.fromEntries(Object.keys(MINIMUM_CHECKS).map((key) => [key, minimums[key].observed])),
-    [CHANGES_CHECK]: { changed: groups, evidence: Object.fromEntries(groups.map((key) => [key, supports(evidence, key, values[key], now).id])) },
+    [CHANGES_CHECK]: {
+      changed: [...groups, ...(proposal ? [REENTRY_GROUP] : [])], evidence: Object.fromEntries(groups.map((key) => [key, supports(evidence, key, values[key], now).id])),
+      ...(proposal ? { reentryProposal: proposal.id } : {}),
+    },
     ...(whole ? { [WHOLE_CHECK]: { baseVersion: published.versionNumber, reviewedAt: now.toISOString(), revision: version.revision, snapshotDigest: snapshot.digest } } : {}),
   };
   await tx.listingReviewCheck.createMany({
@@ -385,6 +442,13 @@ export async function publish(tx, actor, now, form) {
     data: { status: "PUBLISHED", reviewedById: actor.id, reviewedAt: now, publishedById: actor.id, publishedAt: now, lastValidConfirmationAt: plan.at },
   });
   if (live.count !== 1) throw changed("These changes changed while they were being decided. Nothing was published.");
+
+  // The proposal becomes the version's confirmed reentry fact only here, with the deciding reviewer and the decision time,
+  // and the public wording follows the confirmed value when what it means changes. The earlier confirmed value and
+  // wording stay on the superseded version.
+  const wording = proposal
+    ? await confirmProposal(tx, version, proposal, await tx.listingReentryFact.findUnique({ where: { listingVersionId: published.id }, select: FACT_SELECT }), actor, now)
+    : null;
 
   // Evidence that does not certify the published content stays for history but is withdrawn: copied evidence for
   // a field whose value changed, and evidence recorded for a value that was not the one published.
@@ -400,7 +464,10 @@ export async function publish(tx, actor, now, form) {
     data: { outcome: "PUBLISHED", decidedById: actor.id, decidedAt: now, appliedConfirmationAt: plan.at, confirmationBasis: plan.basis },
   });
   if (decided.count !== 1) throw changed();
-  return { number: version.versionNumber, program: version.programLocation.program.name, basis: plan.basis, at: plan.at, previous: published.versionNumber };
+  return {
+    number: version.versionNumber, program: version.programLocation.program.name, basis: plan.basis, at: plan.at, previous: published.versionNumber,
+    reentry: proposal ? { acceptance: proposal.acceptance, statement: wording.statement } : null,
+  };
 }
 
 export { CHECK_LABELS };
