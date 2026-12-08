@@ -104,7 +104,8 @@ export async function loadRevision(root) {
     secrets, staff, provider, tokens, helpers, mfa, review, drafts, catalog, migrations };
 }
 
-// The role choices the enrollment demo offers (the same server-owned list as scripts/lib/professional-demo.js).
+// The role choices the earlier revisions' enrollment demo offered, facility keys by code (the current list in
+// src/services.js keys facilities by ID). The earlier revision's services are driven with their own list.
 function choicesFrom(fixtures) {
   const choices = [];
   for (const role of ["DESIGNATED_REVIEWER", "SENSITIVE_QUESTION_REVIEWER"]) {

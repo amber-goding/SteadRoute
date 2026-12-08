@@ -8,6 +8,7 @@ import os from "node:os";
 import { once } from "node:events";
 import { chromium } from "playwright-core";
 import { PROJECT_ROOT } from "../../src/config.js";
+import { facilityChoiceKey } from "../../src/services.js";
 import { ids } from "../../prisma/seed-data.js";
 
 it("browser: invited staff reach their own facility workspaces, a supervisor suspends and restores access, and denied, invalid and expired states read clearly", async () => {
@@ -79,7 +80,7 @@ it("browser: invited staff reach their own facility workspaces, a supervisor sus
     const officerPassword = password();
     await signIn(admin.page, "administrator@fictional-demo.example", adminPassword);
     await admin.page.getByRole("heading", { name: "Professional workspace" }).waitFor();
-    await invite(admin.page, supervisorEmail, "Fictional Saguaro Supervisor", "SUPERVISOR-SAGUARO");
+    await invite(admin.page, supervisorEmail, "Fictional Saguaro Supervisor", facilityChoiceKey("SUPERVISOR", ids.facilities.saguaro));
     await redeem(supervisor.page, supervisorEmail, supervisorPassword);
     await approve(admin.page);
 
@@ -94,7 +95,7 @@ it("browser: invited staff reach their own facility workspaces, a supervisor sus
     assert.equal(new URL(supervisor.page.url()).pathname, "/staff/coverage/" + ids.facilities.saguaro);
     await supervisor.page.getByRole("heading", { name: "Fictional COIII, Saguaro" }).first().waitFor();
     await supervisor.page.getByRole("link", { name: "Invite a COIII and review enrollment" }).click();
-    await invite(supervisor.page, officerEmail, "Fictional Saguaro Officer", "COIII-SAGUARO");
+    await invite(supervisor.page, officerEmail, "Fictional Saguaro Officer", facilityChoiceKey("COIII", ids.facilities.saguaro));
     await redeem(officer.page, officerEmail, officerPassword);
     await signIn(officer.page, officerEmail, officerPassword);
     await officer.page.getByRole("alert").waitFor();

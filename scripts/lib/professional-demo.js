@@ -7,12 +7,8 @@ import { PrismaClient } from "../../src/generated/prisma/client.ts";
 import * as fixtures from "../../prisma/seed-data.js";
 import { applyFixtures } from "../../prisma/seed-apply.js";
 import { applyMigrations } from "./migrations.js";
-import { createProfessionalDatabaseStore } from "../../src/auth/professional-database.js";
-import { createDatabaseParticipantStore } from "../../src/auth/database-store.js";
-import { createProfessionalAuth } from "../../src/auth/professional-auth.js";
-import { createProfessionalEnrollment, passwordOnlyDemoAccounts } from "../../src/auth/professional-enrollment.js";
-import { createStaffWorkspaces } from "../../src/staff/workspaces.js";
-import { createProviderWorkspaces } from "../../src/provider/workspaces.js";
+import { passwordOnlyDemoAccounts } from "../../src/auth/professional-enrollment.js";
+import { createDatabaseServices, enrollmentChoices } from "../../src/services.js";
 import { hashParticipantPassword, validProfessionalPassword } from "../../src/auth/secrets.js";
 import { isCommonPassword } from "../../src/auth/password-policy.js";
 
@@ -43,24 +39,6 @@ export async function createPgliteDatabase() {
   };
 }
 
-function grants() {
-  const choices = [];
-  for (const role of ["DESIGNATED_REVIEWER", "SENSITIVE_QUESTION_REVIEWER"]) {
-    choices.push({ key: role, label: role === "DESIGNATED_REVIEWER" ? "Platform reviewer" : "Sensitive-question reviewer", role, scopeId: null, scopeType: "PLATFORM" });
-  }
-  for (const facility of fixtures.facilities) {
-    for (const role of ["SUPERVISOR", "COIII"]) choices.push({
-      key: role + "-" + facility.code, role, label: role + " · " + facility.name, scopeType: "FACILITY", scopeId: facility.id,
-    });
-  }
-  for (const program of fixtures.programs) {
-    for (const role of ["PROVIDER_MANAGER", "LISTING_EDITOR", "INTAKE_STAFF"]) choices.push({
-      key: role + "-" + program.id, role, label: role.replaceAll("_", " ").toLowerCase() + " · " + program.name,
-      scopeType: "PROGRAM", scopeId: program.id, organizationId: program.organizationId,
-    });
-  }
-  return choices;
-}
 export async function createEnrollmentDemo({ adminPassword, operatorPassword, deliver, clock = () => new Date(), database = createPgliteDatabase }) {
   for (const phrase of [adminPassword, ...(operatorPassword ? [operatorPassword] : [])]) {
     if (!validProfessionalPassword(phrase) || isCommonPassword(phrase)) throw new Error("Choose a demo passphrase of 12 to 64 characters for each configured operator.");
@@ -93,19 +71,13 @@ export async function createEnrollmentDemo({ adminPassword, operatorPassword, de
     // The independent recovery operator and every other professional keep MFA.
     const passwordOnlyAccount = passwordOnlyDemoAccounts({ administratorId: admin });
     const key = randomBytes(32);
-    const choices = grants();
-    // Every service set shares the same key, operator and rules, so a second set on an independent connection
-    // reads the same challenges, sessions and invitations as the first.
+    const choices = enrollmentChoices(fixtures);
+    // Every service set comes from the shared database builder (src/services.js, also used by the hosted entry) and
+    // shares the same key, operator and rules, so a second set on an independent connection reads the same
+    // challenges, sessions and invitations as the first. Only this local demo passes the workstation exception.
     function services(client) {
-      const { consumeAttempt } = createDatabaseParticipantStore(async () => client);
-      return {
-        db: client,
-        professionalAuth: createProfessionalAuth(createProfessionalDatabaseStore(async () => client, consumeAttempt),
-          { key, isDemo: true, passwordOnlyAccount, clock }),
-        professionalEnrollment: createProfessionalEnrollment({ db: client, deliver, choices, operatorId, consumeAttempt, passwordOnlyAccount, clock }),
-        staffWorkspaces: createStaffWorkspaces({ db: client, passwordOnlyAccount, clock }),
-        providerWorkspaces: createProviderWorkspaces({ db: client, passwordOnlyAccount, clock }),
-      };
+      return { db: client, ...createDatabaseServices({ getClient: async () => client, db: client, clock, mfaKey: key, passwordOnlyAccount,
+        enrollment: { deliver, choices, operatorId } }) };
     }
     // Another service set on a new, independent database connection (PostgreSQL only). Tests may pass `wrap` to
     // observe or time that client's transactions; the services themselves are unchanged.

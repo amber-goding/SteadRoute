@@ -8,6 +8,7 @@ import os from "node:os";
 import { once } from "node:events";
 import { chromium } from "playwright-core";
 import { PROJECT_ROOT } from "../../src/config.js";
+import { facilityChoiceKey } from "../../src/services.js";
 import { ids } from "../../prisma/seed-data.js";
 
 const SHOTS = path.join(PROJECT_ROOT, "test-results", "browser");
@@ -82,12 +83,12 @@ it("browser: a supervisor delegates, the COIII manages a participant's permissio
     const officerPassword = password();
     await signIn(admin.page, "administrator@fictional-demo.example", adminPassword);
     await admin.page.getByRole("heading", { name: "Professional workspace" }).waitFor();
-    await invite(admin.page, supervisorEmail, "Fictional Saguaro Supervisor", "SUPERVISOR-SAGUARO");
+    await invite(admin.page, supervisorEmail, "Fictional Saguaro Supervisor", facilityChoiceKey("SUPERVISOR", ids.facilities.saguaro));
     await redeem(supervisor.page, supervisorEmail, supervisorPassword);
     await approve(admin.page);
     await signIn(supervisor.page, supervisorEmail, supervisorPassword);
     await supervisor.page.getByRole("heading", { name: "Your workspaces" }).waitFor();
-    await invite(supervisor.page, officerEmail, "Fictional Saguaro Officer", "COIII-SAGUARO");
+    await invite(supervisor.page, officerEmail, "Fictional Saguaro Officer", facilityChoiceKey("COIII", ids.facilities.saguaro));
     await redeem(officer.page, officerEmail, officerPassword);
     await approve(supervisor.page);
 

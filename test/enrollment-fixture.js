@@ -5,11 +5,14 @@ import { authenticatorCode } from "./professional-fixtures.js";
 import { ids } from "../prisma/seed-data.js";
 import { actionToken } from "../src/auth/browser-tokens.js";
 import { startTestServer } from "./helpers.js";
+import { facilityChoiceKey } from "../src/services.js";
 import { fixtureDatabase } from "./postgresql-harness.js";
 
 export const phrase = () => randomBytes(18).toString("hex");
 export const address = (name) => name + "@fictional-demo.example";
 export const keyFor = (role) => role + "-" + ids.programs.canyon;
+// The enrollment choice for a role at a seeded facility ("saguaro" or "mesquite"), keyed by the facility's ID.
+export const facilityKey = (role, facility) => facilityChoiceKey(role, ids.facilities[facility]);
 // The fictional enrollment demo on a new database: PGlite by default, a disposable PostgreSQL schema when
 // STEADROUTE_TEST_ENGINE=postgresql (see test/postgresql-harness.js), or the factory a test passes in `database`.
 export async function setup(t, { database = fixtureDatabase() } = {}) {

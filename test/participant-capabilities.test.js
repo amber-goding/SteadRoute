@@ -5,7 +5,7 @@ import { newToken } from "../src/auth/secrets.js";
 import { loadSubmissionPermissions } from "../src/capabilities/effective.js";
 import { StaffProblem } from "../src/staff/workspaces.js";
 import { startTestServer, testConfig } from "./helpers.js";
-import { address, keyFor, web } from "./enrollment-fixture.js";
+import { address, facilityKey, keyFor, web } from "./enrollment-fixture.js";
 
 // Participant inquiry and application permission management in the fictional enrollment demo
 // (PRD sections 3, 6, 12 and 17). The demo sets Saguaro's facility inquiries ON and applications OFF, and
@@ -37,15 +37,15 @@ const pageOf = (w, session, profile, facility = SAGUARO) => w.get(w.inside, `/st
 const section = (html, kind) => html.slice(html.indexOf(`id="permission-${kind}"`), html.indexOf("</section>", html.indexOf(`id="permission-${kind}"`)));
 
 async function team(w, { delegated = true } = {}) {
-  const supervisor = await w.onboard(w.admin.session, address("sup.saguaro"), "SUPERVISOR-SAGUARO", "Fictional Saguaro Supervisor");
-  const officer = await w.onboard(supervisor.session, address("officer.saguaro"), "COIII-SAGUARO", "Fictional Saguaro Officer");
+  const supervisor = await w.onboard(w.admin.session, address("sup.saguaro"), facilityKey("SUPERVISOR", "saguaro"), "Fictional Saguaro Supervisor");
+  const officer = await w.onboard(supervisor.session, address("officer.saguaro"), facilityKey("COIII", "saguaro"), "Fictional Saguaro Officer");
   const grant = await grantOf(w, officer.email, "COIII");
   if (delegated) assert.equal((await delegate(w, supervisor.session, grant)).status, 200);
   return { supervisor, officer, grant, profile: await profileOf(w, A) };
 }
 async function mesquiteTeam(w) {
-  const supervisor = await w.onboard(w.admin.session, address("sup.mesquite"), "SUPERVISOR-MESQUITE", "Fictional Mesquite Supervisor");
-  const officer = await w.onboard(supervisor.session, address("officer.mesquite"), "COIII-MESQUITE", "Fictional Mesquite Officer");
+  const supervisor = await w.onboard(w.admin.session, address("sup.mesquite"), facilityKey("SUPERVISOR", "mesquite"), "Fictional Mesquite Supervisor");
+  const officer = await w.onboard(supervisor.session, address("officer.mesquite"), facilityKey("COIII", "mesquite"), "Fictional Mesquite Officer");
   const grant = await grantOf(w, officer.email, "COIII");
   assert.equal((await delegate(w, supervisor.session, grant, {}, MESQUITE)).status, 200);
   return { supervisor, officer, grant };
@@ -256,7 +256,7 @@ it("refuses undelegated COIIIs, supervisors, administrators, other facilities, p
 it("protects every form: tokens are per action, participant and session, and a GET never changes anything", async (t) => {
   const w = await web(t);
   const { supervisor, officer, grant, profile } = await team(w);
-  const second = await w.onboard(supervisor.session, address("officer.second"), "COIII-SAGUARO", "Fictional Second Officer");
+  const second = await w.onboard(supervisor.session, address("officer.second"), facilityKey("COIII", "saguaro"), "Fictional Second Officer");
   const path = `/staff/capabilities/${SAGUARO}/participants/${profile.id}/applications`;
   const body = { csrf: w.token("applications", profile.id, officer.session), set: "on", revision: "1", reason: REASON };
   const other = await profileOf(w, C);
@@ -364,7 +364,7 @@ it("enforces delegation scope: only the facility's supervisor, only a COIII assi
   await denied(await delegate(w, supervisor.session, ownCoiii));
   assert.equal(await w.db.capabilityDelegation.count(), 1);   // Only the Mesquite delegation exists.
   // Another supervisor of the same facility may delegate to the supervisor's own COIII role, but not revoke their own.
-  const colleague = await w.onboard(w.admin.session, address("sup.second"), "SUPERVISOR-SAGUARO", "Fictional Second Supervisor");
+  const colleague = await w.onboard(w.admin.session, address("sup.second"), facilityKey("SUPERVISOR", "saguaro"), "Fictional Second Supervisor");
   assert.equal((await delegate(w, colleague.session, ownCoiii)).status, 200);
   await denied(await revokeDelegation(w, supervisor.session, ownCoiii));
   assert.equal((await revokeDelegation(w, colleague.session, ownCoiii)).status, 200);
@@ -387,7 +387,7 @@ it("enforces delegation scope: only the facility's supervisor, only a COIII assi
 it("serializes competing and stale edits so a newer decision is never overwritten and history never duplicates", async (t) => {
   const w = await web(t);
   const { supervisor, officer, profile } = await team(w);
-  const second = await w.onboard(supervisor.session, address("officer.second"), "COIII-SAGUARO", "Fictional Second Officer");
+  const second = await w.onboard(supervisor.session, address("officer.second"), facilityKey("COIII", "saguaro"), "Fictional Second Officer");
   assert.equal((await delegate(w, supervisor.session, await grantOf(w, second.email, "COIII"))).status, 200);
   const call = (actor, kind, enabled, revision, p = profile) => w.staff.setCapability({ token: actor.session, facilityId: SAGUARO, profileId: p.id, kind, enabled, reason: REASON, revision });
   const settle = (results) => results.map((r) => (r.status === "fulfilled" ? "ok" : r.reason.kind)).sort();
@@ -536,7 +536,7 @@ it("computes effective ability from the facility setting, the participant's own 
 it("requires a real reason, keeps attribution when staff later lose access, and preserves unrelated records", async (t) => {
   const w = await web(t);
   const { supervisor, officer, grant, profile } = await team(w);
-  const second = await w.onboard(supervisor.session, address("officer.second"), "COIII-SAGUARO", "Fictional Second Officer");
+  const second = await w.onboard(supervisor.session, address("officer.second"), facilityKey("COIII", "saguaro"), "Fictional Second Officer");
   const secondGrant = await grantOf(w, second.email, "COIII");
   assert.equal((await delegate(w, supervisor.session, secondGrant)).status, 200);
   const unrelated = { b: await recordOf(w, await profileOf(w, B), MESQUITE), profile: await profileOf(w, A), other: await profileOf(w, C) };
@@ -580,7 +580,7 @@ it("requires a real reason, keeps attribution when staff later lose access, and 
   assert.equal((await revokeDelegation(w, supervisor.session, secondGrant)).status, 200);
   assert.equal((await w.post(w.inside, `/staff/coverage/${SAGUARO}/assignments/${grant.id}/suspend`, supervisor.session,
     { csrf: w.token("suspend", grant.id, supervisor.session), reason: "Fictional: leave pending review" })).status, 200);
-  const third = await w.onboard(supervisor.session, address("officer.third"), "COIII-SAGUARO", "Fictional Third Officer");
+  const third = await w.onboard(supervisor.session, address("officer.third"), facilityKey("COIII", "saguaro"), "Fictional Third Officer");
   assert.equal((await delegate(w, supervisor.session, await grantOf(w, third.email, "COIII"))).status, 200);
   const page = await (await pageOf(w, third.session, profile)).text();
   assert.match(page, /Fictional Saguaro Officer ·[\s\S]*Fictional Second Officer ·[\s\S]*Fictional Saguaro Officer ·|Fictional Second Officer ·[\s\S]*Fictional Saguaro Officer/);

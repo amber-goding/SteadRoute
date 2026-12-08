@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { it } from "node:test";
-import { phrase, address, keyFor, setup } from "./enrollment-fixture.js";
+import { phrase, address, facilityKey, keyFor, setup } from "./enrollment-fixture.js";
 import { ids } from "../prisma/seed-data.js";
 import { startTestServer } from "./helpers.js";
 import { actionToken } from "../src/auth/browser-tokens.js";
@@ -17,12 +17,12 @@ import { testConfig } from "./helpers.js";
 
 it("requires recipient proof, current inviter authority and an explicit scoped grant", async (t) => {
   const f = await setup(t);
-  const supervisor = await f.onboard(f.admin.session, address("supervisor.new"), "SUPERVISOR-SAGUARO");
+  const supervisor = await f.onboard(f.admin.session, address("supervisor.new"), facilityKey("SUPERVISOR", "saguaro"));
   assert.equal(supervisor.key, undefined);
-  const person = await f.invite(supervisor.session, address("officer.new"), "COIII-SAGUARO");
+  const person = await f.invite(supervisor.session, address("officer.new"), facilityKey("COIII", "saguaro"));
   assert.equal((await f.access.list(f.admin.session)).cases.some((c) => c.id === person.id), false);
   await assert.rejects(f.approve(f.admin.session, person.id));
-  await assert.rejects(f.access.enrollment({ session: supervisor.session, email: address("officer.other"), choice: "COIII-MESQUITE", name: "Other", ip: "local" }));
+  await assert.rejects(f.access.enrollment({ session: supervisor.session, email: address("officer.other"), choice: facilityKey("COIII", "mesquite"), name: "Other", ip: "local" }));
   const grant = await f.db.accessAssignment.findFirst({ where: { account: { organizationalEmail: supervisor.email } } });
   await f.db.accessAssignment.update({ where: { id: grant.id }, data: { status: "SUSPENDED", suspendedAt: new Date(), suspendedById: ids.accounts.administrator, suspensionReason: "test" } });
   await assert.rejects(f.approve(supervisor.session, person.id));
@@ -135,9 +135,9 @@ it("honors revoked and expired invitations and refuses recovery after suspension
 
 it("limits reset attempts with equal public outcomes and requires current recovery authority for the same facility", async (t) => {
   const f = await setup(t);
-  const s = await f.onboard(f.admin.session, address("saguaro.supervisor"), "SUPERVISOR-SAGUARO");
-  const m = await f.onboard(f.admin.session, address("mesquite.supervisor"), "SUPERVISOR-MESQUITE");
-  const officer = await f.onboard(s.session, address("saguaro.officer"), "COIII-SAGUARO");
+  const s = await f.onboard(f.admin.session, address("saguaro.supervisor"), facilityKey("SUPERVISOR", "saguaro"));
+  const m = await f.onboard(f.admin.session, address("mesquite.supervisor"), facilityKey("SUPERVISOR", "mesquite"));
+  const officer = await f.onboard(s.session, address("saguaro.officer"), facilityKey("COIII", "saguaro"));
   const input = { email: officer.email, replacement: address("officer.replacement"), purpose: "EMAIL", ...f.evidence };
   await assert.rejects(f.access.recover({ ...input, session: m.session }));
   await f.access.recover({ ...input, session: s.session });
@@ -205,7 +205,7 @@ it("signs in only the server-designated administrator with a password, then mana
   assert.equal(await f.auth.inspectChallenge(begun.token), null);
   assert.equal((await f.db.professionalCredential.findUnique({ where: { accountId: ids.accounts.administrator } })).confirmedAt, null);
   assert.equal((await f.auth.readSession(begun.token)).accountId, ids.accounts.administrator);
-  const supervisor = await f.onboard(f.admin.session, address("new.supervisor"), "SUPERVISOR-SAGUARO");
+  const supervisor = await f.onboard(f.admin.session, address("new.supervisor"), facilityKey("SUPERVISOR", "saguaro"));
   assert.equal(supervisor.key, undefined);
   assert.deepEqual((await f.auth.readSession(supervisor.session)).assignments.map((g) => g.permissionGroup), ["SUPERVISOR"]);
 });
@@ -245,7 +245,7 @@ it("keeps MFA for a second administrator, the operator, reviewers and providers,
 
 it("completes password resets for the designated administrator and an approved supervisor, ending sessions and reused links", async (t) => {
   const f = await setup(t);
-  const supervisor = await f.onboard(f.admin.session, address("reset.supervisor"), "SUPERVISOR-SAGUARO");
+  const supervisor = await f.onboard(f.admin.session, address("reset.supervisor"), facilityKey("SUPERVISOR", "saguaro"));
   async function resetPassword(email, previous, session) {
     await f.access.reset({ email, ip: "local" });
     const { token } = f.messages.at(-1);

@@ -5,7 +5,7 @@ import { actionToken } from "../src/auth/browser-tokens.js";
 import { newToken } from "../src/auth/secrets.js";
 import { StaffProblem } from "../src/staff/workspaces.js";
 import { startTestServer, testConfig } from "./helpers.js";
-import { address, keyFor, setup } from "./enrollment-fixture.js";
+import { address, facilityKey, keyFor, setup } from "./enrollment-fixture.js";
 
 // Facility-scoped COIII and supervisor workspaces in the fictional enrollment demo (PRD sections 3, 5, 6).
 const SAGUARO = ids.facilities.saguaro;
@@ -32,8 +32,8 @@ async function web(t) {
 const grantOf = (w, email, group) => w.db.accessAssignment.findFirst({ where: { account: { organizationalEmail: email }, permissionGroup: group } });
 const reload = (w, id) => w.db.accessAssignment.findUnique({ where: { id } });
 async function saguaroTeam(w) {
-  const supervisor = await w.onboard(w.admin.session, address("sup.saguaro"), "SUPERVISOR-SAGUARO", "Fictional Saguaro Supervisor");
-  const officer = await w.onboard(supervisor.session, address("officer.saguaro"), "COIII-SAGUARO", "Fictional Saguaro Officer");
+  const supervisor = await w.onboard(w.admin.session, address("sup.saguaro"), facilityKey("SUPERVISOR", "saguaro"), "Fictional Saguaro Supervisor");
+  const officer = await w.onboard(supervisor.session, address("officer.saguaro"), facilityKey("COIII", "saguaro"), "Fictional Saguaro Officer");
   return { supervisor, officer, grant: await grantOf(w, officer.email, "COIII") };
 }
 // A form submission exactly as the page would send it.
@@ -56,8 +56,8 @@ it("sends an approved COIII to their own facility queue, marks the fictional exa
   for (const text of ["Saguaro Demonstration Facility (fictional)", "Application review", "Demonstration example", "Fictional demonstration"]) assert.ok(html.includes(text), text);
   assert.ok(!html.includes("Mesquite"));
 
-  const mesquiteSupervisor = await w.onboard(w.admin.session, address("sup.mesquite"), "SUPERVISOR-MESQUITE");
-  const mesquiteOfficer = await w.onboard(mesquiteSupervisor.session, address("officer.mesquite"), "COIII-MESQUITE");
+  const mesquiteSupervisor = await w.onboard(w.admin.session, address("sup.mesquite"), facilityKey("SUPERVISOR", "mesquite"));
+  const mesquiteOfficer = await w.onboard(mesquiteSupervisor.session, address("officer.mesquite"), facilityKey("COIII", "mesquite"));
   const empty = await (await w.get(w.inside, `/staff/queue/${MESQUITE}`, mesquiteOfficer.session)).text();
   assert.match(empty, /No work items for this facility yet/);
   assert.ok(!empty.includes("Application review"));
@@ -83,8 +83,8 @@ it("offers only the facilities where the account currently holds the role", asyn
 it("denies another facility's URLs and changes, spoofed scope, other roles, foreign credentials and outside connections", async (t) => {
   const w = await web(t);
   const { supervisor, officer, grant } = await saguaroTeam(w);
-  const mesquiteSupervisor = await w.onboard(w.admin.session, address("sup.mesquite"), "SUPERVISOR-MESQUITE");
-  const mesquiteOfficer = await w.onboard(mesquiteSupervisor.session, address("officer.mesquite"), "COIII-MESQUITE");
+  const mesquiteSupervisor = await w.onboard(w.admin.session, address("sup.mesquite"), facilityKey("SUPERVISOR", "mesquite"));
+  const mesquiteOfficer = await w.onboard(mesquiteSupervisor.session, address("officer.mesquite"), facilityKey("COIII", "mesquite"));
   const mesquiteGrant = await grantOf(w, mesquiteOfficer.email, "COIII");
   const reviewer = await w.onboard(w.admin.session, address("reviewer.staff"), "DESIGNATED_REVIEWER");
   const manager = await w.onboard(reviewer.session, address("manager.staff"), keyFor("PROVIDER_MANAGER"));
@@ -214,7 +214,7 @@ it("rejects self changes and supervisor changes by a supervisor, and lets an adm
   assert.equal((await restoration(w, supervisor.session, ownCoiii)).status, 403);
   assert.equal((await reload(w, ownCoiii.id)).status, "SUSPENDED");
   assert.equal(await w.db.accessAssignmentChange.count(), 0);
-  const colleague = await w.onboard(w.admin.session, address("sup.second"), "SUPERVISOR-SAGUARO", "Fictional Second Supervisor");
+  const colleague = await w.onboard(w.admin.session, address("sup.second"), facilityKey("SUPERVISOR", "saguaro"), "Fictional Second Supervisor");
   const colleagueGrant = await grantOf(w, colleague.email, "SUPERVISOR");
   assert.equal((await suspension(w, supervisor.session, colleagueGrant)).status, 403);
 

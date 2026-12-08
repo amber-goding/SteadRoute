@@ -8,6 +8,8 @@ import os from "node:os";
 import { once } from "node:events";
 import { chromium } from "playwright-core";
 import { PROJECT_ROOT } from "../../src/config.js";
+import { facilityChoiceKey } from "../../src/services.js";
+import { ids } from "../../prisma/seed-data.js";
 
 it("browser: the designated fictional administrator signs in by password, approves an invitation and a reset ends old access while others keep MFA", async () => {
   const adminPassword = randomBytes(20).toString("hex");
@@ -47,7 +49,7 @@ it("browser: the designated fictional administrator signs in by password, approv
     await admin.getByRole("link", { name: "Manage enrollment and recovery" }).click();
     await admin.getByLabel("Professional name").fill("Fictional Saguaro supervisor");
     await admin.getByLabel("Fictional organizational email").fill(email);
-    await admin.getByLabel("Requested role and scope").selectOption("SUPERVISOR-SAGUARO");
+    await admin.getByLabel("Requested role and scope").selectOption(facilityChoiceKey("SUPERVISOR", ids.facilities.saguaro));
     await admin.getByRole("button", { name: "Issue invitation" }).click();
     await admin.getByRole("status").waitFor();
     const [mailDir] = await readdir(storage);

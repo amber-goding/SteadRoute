@@ -6,7 +6,7 @@ import { createDatabaseCatalog } from "../src/catalog/database-catalog.js";
 import { providerInteractions, programRepresentatives } from "../src/provider/representation.js";
 import { StaffProblem } from "../src/provider/workspaces.js";
 import { startTestServer, testConfig } from "./helpers.js";
-import { address, web } from "./enrollment-fixture.js";
+import { address, facilityKey, web } from "./enrollment-fixture.js";
 
 // Provider workspaces and colleague access in the fictional enrollment demo (PRD sections 3, 5 and 8, AC10).
 // The database is PGlite through Prisma and the real migrations: one connection, so simultaneous requests are
@@ -289,7 +289,7 @@ it("requires a designated reviewer to restore, blocks self-restoration, and reco
 
   const denied = async (response) => { assert.equal(response.status, 403); assert.match(await response.text(), /isn't available/); };
   // The manager who suspended, a colleague, an administrator and a supervisor cannot restore.
-  const supervisor = await w.onboard(w.admin.session, address("supervisor.restore"), "SUPERVISOR-SAGUARO", "Fictional Saguaro Supervisor");
+  const supervisor = await w.onboard(w.admin.session, address("supervisor.restore"), facilityKey("SUPERVISOR", "saguaro"), "Fictional Saguaro Supervisor");
   for (const actor of [manager, w.admin, supervisor]) {
     await denied(await restoration(w, actor, editorGrant));
     assert.equal((await page(w, "/provider/restorations", actor)).status, 403);

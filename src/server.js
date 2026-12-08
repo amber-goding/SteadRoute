@@ -7,12 +7,12 @@ import { createLogger } from "./logger.js";
 import { createDatabase } from "./db.js";
 import { createApp } from "./app.js";
 import { createParticipantAuth } from "./auth/participant-auth.js";
-import { createDatabaseParticipantStore } from "./auth/database-store.js";
 import { createParticipantEnrollment } from "./auth/participant-enrollment.js";
 import { participantCookies } from "./auth/participant-cookies.js";
 import { createSavedPrograms } from "./participant/saved-programs.js";
 import { createProfessionalAuth } from "./auth/professional-auth.js";
 import { createProfessionalDatabaseStore } from "./auth/professional-database.js";
+import { createDatabaseServices } from "./services.js";
 
 let config;
 try {
@@ -49,29 +49,47 @@ if (config.isHostedDemo) {
   }
   checkHosted = createHostedHealthChecks(database.getClient, { logger });
 }
-// The fictional demo catalog is loaded only when selected (never in
-// production; configuration refuses that combination).
-const catalog =
-  config.catalogSource === "demo"
-    ? (await import("./catalog/demo-catalog.js")).createDemoCatalog()
-    : (await import("./catalog/database-catalog.js")).createDatabaseCatalog(database.getClient);
-const participantStore = config.catalogSource === "demo"
-  ? await (await import("./auth/demo-store.js")).createDemoParticipantStore(config.demoPasswords)
-  : createDatabaseParticipantStore(database.getClient);
-const participantAuth = createParticipantAuth(participantStore, { isDemo: config.catalogSource === "demo" });
-const participantEnrollment = createParticipantEnrollment(participantStore);
-const savedPrograms = createSavedPrograms({ store: participantStore, auth: participantAuth, catalog, cookies: participantCookies(config), logger });
-let professionalAuth = null;
-if (config.demoEnrollmentStaffPassword) {
-  const { createDemoProfessionalStore } = await import("./auth/professional-demo.js");
-  const store = await createDemoProfessionalStore(config.demoEnrollmentStaffPassword, participantStore.consumeAttempt);
-  professionalAuth = createProfessionalAuth(store, { isDemo: true, workstationOnly: true });
-} else if (config.professionalMfaKey && !config.isHostedDemo) {
-  // The hosted profile closes professional sign-in until role-aware hosted access exists (plan H2/H3).
-  const store = createProfessionalDatabaseStore(database.getClient, participantStore.consumeAttempt);
-  professionalAuth = createProfessionalAuth(store, { key: Buffer.from(config.professionalMfaKey, "base64url") });
+const mfaKey = config.professionalMfaKey ? Buffer.from(config.professionalMfaKey, "base64url") : null;
+let built;
+if (config.catalogSource === "demo") {
+  // The fictional demo catalog and in-memory participant store are loaded only when selected (never in production;
+  // configuration refuses that combination). Unchanged by the shared database builder.
+  const catalog = (await import("./catalog/demo-catalog.js")).createDemoCatalog();
+  const participantStore = await (await import("./auth/demo-store.js")).createDemoParticipantStore(config.demoPasswords);
+  const participantAuth = createParticipantAuth(participantStore, { isDemo: true });
+  const participantEnrollment = createParticipantEnrollment(participantStore);
+  const savedPrograms = createSavedPrograms({ store: participantStore, auth: participantAuth, catalog, cookies: participantCookies(config), logger });
+  let professionalAuth = null;
+  if (config.demoEnrollmentStaffPassword) {
+    const { createDemoProfessionalStore } = await import("./auth/professional-demo.js");
+    const store = await createDemoProfessionalStore(config.demoEnrollmentStaffPassword, participantStore.consumeAttempt);
+    professionalAuth = createProfessionalAuth(store, { isDemo: true, workstationOnly: true });
+  } else if (mfaKey) {
+    const store = createProfessionalDatabaseStore(database.getClient, participantStore.consumeAttempt);
+    professionalAuth = createProfessionalAuth(store, { key: mfaKey });
+  }
+  built = { catalog, participantAuth, participantEnrollment, savedPrograms, professionalAuth };
+} else if (config.isHostedDemo) {
+  // Every database-backed service from the one Prisma client (plan H2). src/app.js still decides what each surface
+  // mounts: professional, staff, provider and enrollment routes stay closed until their hosted access controls (H3)
+  // and delivery (H5) exist.
+  const { createHostedServices } = await import("./hosted/services.js");
+  try {
+    built = await createHostedServices({ config, getClient: database.getClient, db: await database.getClient(), logger });
+  } catch (error) {
+    // Name and code only: driver messages can include connection details.
+    logger.error("Hosted services could not be composed", { errorName: error?.name, errorCode: error?.code });
+    process.stderr.write("SteadRoute could not start.\nThe hosted services could not be composed from the database.\n");
+    await database.disconnect();
+    process.exit(1);
+  }
+} else {
+  // Standard: the catalog, participant access and saved programs, and MFA professional sign-in when its key is set.
+  // The workspaces and enrollment are not composed here; src/app.js serves them only in the local demonstrations.
+  built = createDatabaseServices({ getClient: database.getClient, cookies: participantCookies(config), logger, mfaKey });
 }
-const services = { config, logger, checkDatabase: database.check, checkHosted, catalog, participantAuth, participantEnrollment, savedPrograms, professionalAuth };
+const { professionalAuth } = built;
+const services = { config, logger, checkDatabase: database.check, checkHosted, ...built };
 const server = createServer(createApp(services));
 const workstation = professionalAuth?.workstationOnly
   ? createServer(createApp({ ...services, approvedDemoWorkstation: true }))

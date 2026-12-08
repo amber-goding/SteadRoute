@@ -11,7 +11,7 @@ import { createDatabaseParticipantStore } from "../../src/auth/database-store.js
 import { AccessProblem } from "../../src/auth/professional-enrollment.js";
 import { tokenDigest } from "../../src/auth/secrets.js";
 import { StaffProblem } from "../../src/staff/common.js";
-import { address, phrase, setup, web } from "../enrollment-fixture.js";
+import { address, facilityKey, phrase, setup, web } from "../enrollment-fixture.js";
 import { authenticatorCode } from "../professional-fixtures.js";
 import { createPostgresqlDatabase, testDatabaseTarget } from "../postgresql-harness.js";
 import { team } from "../provider-draft-fixture.js";
@@ -190,9 +190,9 @@ describe("participant capability races on independent connections", () => {
     { csrf: w.token("delegate", grant.id, session), reason: "Fictional: completed permission training" });
 
   async function officers(w) {
-    const supervisor = await w.onboard(w.admin.session, address("sup.race"), "SUPERVISOR-SAGUARO", "Fictional Race Supervisor");
-    const officer = await w.onboard(supervisor.session, address("officer.race"), "COIII-SAGUARO", "Fictional Race Officer");
-    const second = await w.onboard(supervisor.session, address("officer2.race"), "COIII-SAGUARO", "Fictional Second Race Officer");
+    const supervisor = await w.onboard(w.admin.session, address("sup.race"), facilityKey("SUPERVISOR", "saguaro"), "Fictional Race Supervisor");
+    const officer = await w.onboard(supervisor.session, address("officer.race"), facilityKey("COIII", "saguaro"), "Fictional Race Officer");
+    const second = await w.onboard(supervisor.session, address("officer2.race"), facilityKey("COIII", "saguaro"), "Fictional Second Race Officer");
     for (const person of [officer, second]) assert.equal((await delegate(w, supervisor.session, await grantOf(w, person.email))).status, 200);
     return { officer, second };
   }
@@ -281,8 +281,8 @@ describe("Serializable conflict exhaustion on real PostgreSQL", () => {
 
   it("ends a staff permission change as 'The request changed' after three conflicts, leaving the record and history unchanged", async (t) => {
     const w = await web(t, { database });
-    const supervisor = await w.onboard(w.admin.session, address("sup.conflict"), "SUPERVISOR-SAGUARO", "Fictional Conflict Supervisor");
-    const officer = await w.onboard(supervisor.session, address("officer.conflict"), "COIII-SAGUARO", "Fictional Conflict Officer");
+    const supervisor = await w.onboard(w.admin.session, address("sup.conflict"), facilityKey("SUPERVISOR", "saguaro"), "Fictional Conflict Supervisor");
+    const officer = await w.onboard(supervisor.session, address("officer.conflict"), facilityKey("COIII", "saguaro"), "Fictional Conflict Officer");
     const grant = await w.db.accessAssignment.findFirst({ where: { account: { organizationalEmail: officer.email }, permissionGroup: "COIII" } });
     assert.equal((await w.post(w.inside, `/staff/coverage/${SAGUARO}/assignments/${grant.id}/delegate`, supervisor.session,
       { csrf: w.token("delegate", grant.id, supervisor.session), reason: "Fictional: completed permission training" })).status, 200);

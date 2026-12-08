@@ -4,11 +4,129 @@ Updated December 8, 2026.
 
 ## Current handoff
 
-Active writer: Claude (Opus 5.5), H1 and its three repairs only; it stopped before H2 for Codex re-review. Reviewer: Codex. Amber runs Git. Branch `codex/hosted-demo-baseline` at `768672e`, the committed H0 harness, which is also the tip of `codex/postgresql-test-harness`. **Uncommitted and unstaged: the H1 hosted baseline (section below).** `outputs/` is unrelated and untouched, and the owner's `.env` was not read or changed. The H0 section's "uncommitted" and "awaiting re-review" wording is superseded by `768672e`; real PostgreSQL verification of H0 is still pending. The waiting-period slice is committed as `4ea8d5c`; the "unstaged" and "awaiting review" wording in its section below is superseded. Earlier checkpoints are committed: reentry acceptance editing `e848619`, draft withdrawal and discard `23751dc`, publication review `abc148d`, provider listing drafts `7daced8`, provider workspaces and scoped colleague access `4b72233`, participant saved programs `a908c31`, participant inquiry and application permission management `1969dc4`, scoped staff workspaces `b0fa8fd`, professional enrollment and recovery `8c9d764`, and professional MFA with fictional DOC workstation sign-in merged in `c900664`. Amber selected Wayfinder and deferred styling.
+Active writer: Claude (Opus 5.5), H2, its facility-choice repair and the agency-code label follow-up only; it stopped before H3, initialization (H4), the presenter mailbox (H5) and the activation console (H6). Reviewer: Codex. Amber runs Git. Branch `codex/hosted-workspace-wiring` at `b866261`, the committed H1 hosted baseline (also the tip of `codex/hosted-demo-baseline`). **Uncommitted and unstaged: the H2 hosted composition and its facility-choice repair (section below).** `outputs/` is unrelated and untouched, and the owner's `.env` was not opened or changed. The H1 section's "ready for checkpoint" state is superseded by `b866261`; real PostgreSQL verification of H0, H1 and H2 is still pending. The waiting-period slice is committed as `4ea8d5c`; the "unstaged" and "awaiting review" wording in its section below is superseded. Earlier checkpoints are committed: reentry acceptance editing `e848619`, draft withdrawal and discard `23751dc`, publication review `abc148d`, provider listing drafts `7daced8`, provider workspaces and scoped colleague access `4b72233`, participant saved programs `a908c31`, participant inquiry and application permission management `1969dc4`, scoped staff workspaces `b0fa8fd`, professional enrollment and recovery `8c9d764`, and professional MFA with fictional DOC workstation sign-in merged in `c900664`. Amber selected Wayfinder and deferred styling.
 
 Amber approved a password-only exception for fictional DOC staff at the simulated facility workstation. Real DOC access policy, managed devices and network controls require agency approval. See [the access decision](DECISIONS.md#doc-facing-capstone-access---december-4-2026).
 
 Amber extended that exception to the one server-designated fictional administrator in the local enrollment demo, so invitations, approval and resets can be tested without an authenticator. See [the decision](DECISIONS.md#designated-demo-administrator-password-only-exception---december-4-2026).
+
+## H2 Hosted composition root (December 8, reviewed, ready for checkpoint)
+
+**Final Codex review.** The rendered enrollment form distinguishes identically named agencies and facilities by agency code. Submitting the second option records its exact facility ID, and the first facility's supervisor cannot invite or approve staff there. Independently reran 51 focused hosted services, routes, enrollment and staff tests and three local browser tests. All 54 passed with zero skips. Hosted professional routes remain closed as planned. Real PostgreSQL and hosted startup remain unverified.
+
+**Codex facility-choice re-review.** The ID-based selection and cross-agency authorization checks passed. One visible-label repair remains before the checkpoint. Agency codes are unique, but agency names may repeat. Two agencies with identical names, different codes, and identically named and coded facilities produced two supervisor option keys and just one distinct visible label in an offline check. Include the unique agency code in the label and cover that case. Independently reran 52 hosted wiring, routing, enrollment, staff and upgrade tests plus three local browser tests. All 55 passed with zero skips. No hosted connection or deployment.
+
+**Codex review — hold the checkpoint.** Independently reran 35 focused hosted wiring, route, startup and local enrollment browser tests. All passed with zero skips. A separate offline check found that two facilities in different agencies can share a code and both generate the same enrollment choice key. Selecting the second resolves to the first facility. Use an unambiguous facility identity for hosted enrollment choices and cover same-code facilities in two agencies before committing. The hosted enrollment routes remain closed. No deployment or real PostgreSQL run.
+
+**Facility-choice repair (Claude, December 8): unstaged, awaiting Codex review.**
+
+*Finding.* Enrollment choice keys were `ROLE-<facility code>`, but facility codes are unique only within an agency (`@@unique([agencyId, code])`). Hosted choices come from the database, so two agencies with the same code produced duplicate keys. `enrollment()` takes the first key match, so it would record the wrong facility, and the second facility could not be chosen.
+
+*Repair.*
+- **Keys:** `src/services.js` keys every role-and-facility choice by the facility's ID (`facilityChoiceKey(role, facilityId)` gives `ROLE-<uuid>`), matching the program choices. A key names one scope. Access cases store the role and scope ID, never the key, so no stored data changes.
+- **Labels (follow-up):** each facility label names its facility code, its agency's display name and its agency's unique code, for example "SUPERVISOR · Saguaro Demonstration Facility (fictional) (facility code SAGUARO; Demonstration Corrections Agency (fictional), agency code DEMO-AGENCY)". Agency codes are unique (`Agency.code @unique`) and facility codes are unique within an agency, so no two facilities share a label. That holds even with identical facility names and codes in agencies with identical display names.
+- **Refusals:** `enrollmentChoices` refuses repeated keys, and a facility whose agency name or code is not supplied.
+- `readEnrollmentChoices` reads the fictional agencies' IDs, names and codes, and includes only facilities whose agency is also fictional.
+- Authorization is unchanged. `canGrant`, `allowed` and `choose` already compared facility IDs.
+- **Local demo:** it passes the fixture agencies, and its workflow is unchanged: same roles, scopes, order and authorization. Only the option values (now facility IDs) and the label wording changed.
+- **Tests:** `test/enrollment-fixture.js` gains `facilityKey(role, "saguaro" | "mesquite")`. The code-based key literals in 9 test files now use it, or `facilityChoiceKey` with the seeded IDs in the three browser tests, which avoid importing the PGlite fixture. `test/prior-revision.js` keeps its earlier-revision copy with code keys, because it drives that revision's own services; only its comment changed.
+- Hosted enrollment routes stay closed. The H2 entrance test now also checks `/professional/access`.
+
+*Regression (`test/hosted-services.test.js`, one PGlite database, after the label follow-up).*
+- **Setup:** a second fictional agency has the seeded agency's **identical display name** and a distinct code (`SECOND-DEMO-AGENCY` versus `DEMO-AGENCY`). Its facility has the seeded Saguaro facility's **identical name and code**.
+- **Choices (service):** the database choices hold two SUPERVISOR and two COIII entries for that name and code. Keys are distinct and ID-based, and labels are distinct, though both name the same agency display name.
+- **Service:** the enrollment service is built by the shared builder from those choices, with the local workstation exception, as in the local demo.
+- **Visible options (HTTP):** the administrator's invitation form on the local approved workstation, served by that service, is parsed as a browser reads it. Exactly two SUPERVISOR options read "Saguaro Demonstration Facility (fictional) (facility code SAGUARO; …". The one ending "agency code DEMO-AGENCY)" has the value for the seeded facility's ID, and the one ending "agency code SECOND-DEMO-AGENCY)" has the value for the second facility's ID.
+- **Selecting (HTTP):** submitting the second option through the real invitation form records `scopeId` = the second facility's ID on the case. Approval creates a SUPERVISOR assignment with that exact `facilityId`.
+- **First facility's supervisor:**
+  - Enrolled through the local demo's own flow, their form shows a single option, the Saguaro COIII labeled with agency code DEMO-AGENCY.
+  - A forged form value for the second facility is refused over HTTP, as is the same value sent straight to the service, and no case is created. Their own facility's option works.
+  - They cannot approve the second facility's redeemed COIII; the case is unchanged and no assignment is created. The second facility's supervisor approves it, with that facility's ID.
+- **Unit check:** the label ends with the agency code. A repeated key, a missing agency and an agency without a code are refused.
+- **Mutation checks** (each file restored and verified by `diff`):
+  - Code-based keys, with the uniqueness check disabled, failed 3 of 8 tests in the file.
+  - Removing the agency code from the label failed 2 of 8, including this regression.
+
+| Repair command (December 8) | Shell | Engine | Result |
+| --- | --- | --- | --- |
+| `node --test test/hosted-services.test.js` | Git Bash | PGlite | **8/8** |
+| `node scripts/check-syntax.js` | PowerShell | none | 173/173 |
+| `node --test test/hosted-services.test.js test/hosted-profile.test.js test/server-entry.test.js test/professional-enrollment.test.js test/staff-workspaces.test.js test/participant-capabilities.test.js test/provider-workspaces.test.js test/prior-revision-upgrade.test.js` | PowerShell | PGlite / none | **91/91** |
+| `node --test --test-concurrency=1` on the browser `professional-enrollment`, `staff-workspaces`, `participant-capabilities` and `provider-workspaces` tests (each spawns the real `scripts/professional-demo.js`) | PowerShell | PGlite | **4/4** |
+| `npm run check` | PowerShell | PGlite | syntax 173/173; schema valid; **1365/1365 pass**, 0 fail/skip |
+| *Label follow-up:* `node --test test/hosted-services.test.js` | Git Bash | PGlite | **8/8** |
+| *Label follow-up:* `node scripts/check-syntax.js`, then `node --test test/hosted-services.test.js test/hosted-profile.test.js test/professional-enrollment.test.js test/staff-workspaces.test.js test/participant-capabilities.test.js test/provider-workspaces.test.js` | PowerShell | PGlite / none | 173/173; **80/80** |
+| *Label follow-up:* `node --test --test-concurrency=1` on the browser `professional-enrollment`, `staff-workspaces`, `participant-capabilities` and `provider-workspaces` tests (real `scripts/professional-demo.js`) | PowerShell | PGlite | **4/4** |
+| *Label follow-up:* `npm run check` | PowerShell | PGlite | syntax 173/173; schema valid; **1365/1365 pass**, 0 fail/skip (includes `test/server-entry.test.js` and `test/prior-revision-upgrade.test.js`) |
+| `git diff --check` | Git Bash | n/a | clean |
+
+Not rerun for the repair: the other 19 browser files, whose pages and choices are untouched. Real PostgreSQL is still pending (D9).
+
+**Outcome.** One shared builder now composes every database-backed service from a single Prisma client, for the hosted entry and the local professional demo ([plan §7 H2](RAILWAY_DEMO_PLAN.md#7-bounded-implementation-steps)). The hosted profile builds the full set on both surfaces, but **no hosted route opened**: what each surface serves is unchanged from H1. Standard and local-demo behavior is unchanged. Nothing was provisioned, contacted, deployed, staged or committed.
+
+**Hosted routes that can actually open after H2**
+
+| Surface | Serves | Still closed (403 unless noted), and why |
+| --- | --- | --- |
+| `web` | `/health`, `/assets`, `/robots.txt`, public search, program profiles and comparison (database catalog), `/participant` sign-in and saved programs (standard production rules) | `/professional`: refusing DOC-only accounts before any authenticator challenge is H3. `/staff`, `/demo-staff`: DOC actions are H3. `/provider` (provider and reviewer workspaces): needs that sign-in. `/professional/access` (enrollment, recovery): needs that sign-in and the H5 mailbox |
+| `doc` | `/health`, `/assets`, `/robots.txt`, the labeled entry page | Everything else. Public research is 404. DOC sign-in, staff workspaces and activation wait for the workstation grant (H3) and the console (H6) |
+
+No hosted participant can sign in in practice yet: activation codes are issued only on the local workstation until H6, and no hosted administrator exists until H4.
+
+**Changes.**
+- `src/services.js` (new): `createDatabaseServices` builds the catalog, participant store, auth, enrollment and saved programs, professional sign-in, professional enrollment and the staff and provider/reviewer workspaces from one client. It mounts nothing. Rules:
+  - The workspaces default to the local DOC exception when no predicate is passed, so the builder always passes one explicitly. Outside the local demo that predicate is `NO_PASSWORD_ONLY`.
+  - Only a caller that passes `passwordOnlyAccount` (the local demo) gets the exception. It requires the sign-in key.
+  - Enrollment requires a resolved client, the key, a real delivery function and scope choices.
+  - `enrollmentChoices` moved here unchanged from the demo's former `grants()`.
+- `src/hosted/services.js` (new): `createHostedServices` refuses outside the hosted profile and without a resolved client.
+  - It reads enrollment choices from the database's fictional facilities and programs, not the fixture file.
+  - Its delivery function refuses (`HOSTED_DELIVERY_UNAVAILABLE`), so an issued invitation or reset is revoked, never shown as sent.
+  - It throws if the result ever carries the local exception (`isDemo`, `workstationOnly` or `mixedWorkstation`).
+  - It takes an optional clock; `src/server.js` passes none, so the services use the real clock.
+- `src/server.js`:
+  - **Demo catalog:** the branch is unchanged, including the legacy workstation listener.
+  - **Hosted:** after the H1 guards, it calls `createHostedServices`, imported dynamically. A composition failure exits 1 and logs the error name and code only.
+  - **Standard:** it uses the builder without workspaces or enrollment, which is what it built before.
+  - `src/app.js` is unchanged, so it still decides what is mounted.
+- `scripts/lib/professional-demo.js`: `createEnrollmentDemo` builds each service set (including the second, independent connection) through `createDatabaseServices`, with the same key, exception, operator, delivery and clock. It now also returns the builder's catalog and participant services, which `scripts/professional-demo.js` does not mount (participants still cannot sign in beside the professional demo). PGlite, fixtures, the seed and the local mail directory stay in `scripts/`.
+- `test/hosted-services.test.js` (new, 6 tests). README: hosted composition notes and layout.
+
+**Validation.** All on one disposable PGlite database per case. The local demo built by the shared builder enrolls fictional people through the existing workflows. Then `createHostedServices` composes the hosted set on the **same client**, with the real `hostedStartupProblems` guard passing first. The `_prisma_migrations` history is a labeled test fixture, since the local demo applies migrations itself.
+
+| Check | Kind | Result |
+| --- | --- | --- |
+| Policy proposal privacy | HTTP (local routes, hosted `web` app) and service (hosted reviewer workspace and catalog) | A reviewer holding an editor role proposes a reentry acceptance with conditions and support, then submits it. Hosted `web` `/programs`, `/search` and `/compare`, and the hosted catalog service, show neither the conditions nor the support. Through the hosted reviewer workspace (MFA sessions), the proposer's publish is refused ("another designated reviewer must decide"), and a listing editor's is refused as not a reviewer. A second reviewer publishes. Participant pages on hosted `web` then show "…depending on these conditions: …". The support title stays private, and the local demo's catalog reads the same row |
+| Facility scope, existing workflow | HTTP (local approved workstation) and service | The administrator invites a Saguaro supervisor, who invites a Saguaro COIII. The COIII gets the Saguaro queue (200, no Mesquite), Mesquite is 403, and `destinations` lists Saguaro only |
+| Hosted DOC and web entrances | HTTP (hosted apps in-process) and database | The COIII's valid session, under both cookie names, gets 403 with no `Set-Cookie` on both surfaces for `/staff`, the queue, coverage, `/professional`, sign-in, `/professional/access/manage`, `/demo-staff` and `/provider`. A POST of the COIII's correct password also gets 403, and the challenge and session counts are unchanged. The DOC entry page is 200 and labeled. Presented directly to the hosted staff service, the COIII's workstation session is refused and deleted (fails closed) |
+| Enrollment composition | Service and database | Database choices equal the fixture choices. A public provider request through hosted enrollment is revoked with no token hash when delivery refuses. The designated local administrator's password-only session authorizes nothing, and no case is created. The hosted sign-in flags are all false |
+| Composition rules and imports | Unit and source scan | Non-hosted config and a missing client are refused. The standard set has no workspaces or enrollment, and the exception needs a key. A transitive import scan from `src/hosted/services.js` and `checks.js` finds only `src/` modules, with no PGlite, `pg`, seed, demo store, demo catalog or demo-staff module. `src/server.js` statically imports none of them |
+| Mutation checks (temporary, reverted, verified by `diff`) | Test sensitivity | Passing the DOC exception into the hosted composition, with the guard disabled, failed 3 of 6. Letting hosted `web` mount `/professional` failed the entrance test |
+
+**Commands actually run (December 8).**
+
+| Command | Shell | Engine | Result |
+| --- | --- | --- | --- |
+| `node --test test/hosted-services.test.js` | Git Bash | PGlite | **6/6** |
+| `node --test test/server-entry.test.js test/hosted-profile.test.js test/staff-workspaces.test.js test/professional-enrollment.test.js` | Git Bash | PGlite / none | 53/53 |
+| `npm run check` | PowerShell | PGlite | syntax 173/173; schema valid; **1363/1363 pass**, 0 fail/skip |
+| `npm run check` | Git Bash | PGlite | 1361/1363. The 2 failures are `test/config.test.js` path cases, where the expected path differs only in drive-letter case (`C:` vs `c:`) because of how Git Bash reports the working directory. `src/config.js` is unchanged, and the same tests pass from PowerShell |
+| `node --test --test-concurrency=1 "test/browser/*.test.js"` | PowerShell | PGlite | **129/129**. Includes the suites that spawn the real `scripts/professional-demo.js`, now built through the shared builder |
+| `git diff --check` | Git Bash | n/a | clean |
+
+**Not performed.**
+- Real PostgreSQL: no authorized database is available (D9). `STEADROUTE_TEST_ENGINE=postgresql` and `npm run test:db` were not run.
+- A real hosted boot: `src/server.js` was not started in the hosted profile against a database, because the profile needs a PostgreSQL URL and no reachable one exists. The hosted composition is exercised in-process with the same arguments the entry passes. Startup refusal on an unreachable database is still covered by `test/server-entry.test.js`.
+- No Railway, Neon or network check.
+
+**Implementation choices for review.**
+1. **Built but unmounted.** Hosted builds the professional, enrollment, staff and provider services on both surfaces but mounts none of them, so H3 only needs to mount. The H1 tests already show that supplied services stay unmounted; the new entrance test shows it with the real composed set.
+2. **Service-level DOC-only gap.** The hosted sign-in service itself would give a DOC-only account an authenticator challenge. Only the closed `/professional` route prevents that today. H3 must add the refusal before reopening the route (plan §4.2 item 1).
+3. **Defaults kept.** The workspace and enrollment defaults to `demoDocAccount` are not removed (plan §4.3 item 7, H3 paths). The builder passes the predicate explicitly instead.
+4. **Choices read once.** Hosted enrollment choices are read at startup, so a facility or program added later appears after a restart.
+5. **Revoked request.** A hosted public provider request creates, then revokes, an access case, because delivery refuses after issue. This is the existing enrollment failure path.
+
+**Next.** Codex review of H2, then Amber's Git checkpoint. H3 needs the revised D3/D8 approval before it starts.
 
 ## H1 Hosted baseline (December 8, reviewed, ready for checkpoint)
 
