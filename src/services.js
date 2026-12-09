@@ -9,6 +9,7 @@ import { createParticipantAuth } from "./auth/participant-auth.js";
 import { createParticipantEnrollment } from "./auth/participant-enrollment.js";
 import { createSavedPrograms } from "./participant/saved-programs.js";
 import { createProfessionalAuth } from "./auth/professional-auth.js";
+import { verifiedActor } from "./auth/professional-actor.js";
 import { createProfessionalDatabaseStore } from "./auth/professional-database.js";
 import { createProfessionalEnrollment, webEnrollmentAuthority } from "./auth/professional-enrollment.js";
 import { createStaffWorkspaces } from "./staff/workspaces.js";
@@ -76,9 +77,14 @@ export function createDatabaseServices({ getClient, db = null, clock = () => new
   const workstationRule = passwordOnlyAccount ?? NO_PASSWORD_ONLY;
   const requireWorkstationGrant = exception === "hosted-doc";
   const catalog = createDatabaseCatalog(getClient, { clock });
-  const participantStore = createDatabaseParticipantStore(getClient);
+  // Hosted DOC address (H6): facility staff issue participant activation and reset codes from their own signed-in
+  // session, verified with this composition's DOC rules (password-only session under a current workstation grant)
+  // inside the issuing transaction. No other composition issues codes from a session, and on the DOC address a caller
+  // can never name the issuing staff member instead.
+  const participantStore = createDatabaseParticipantStore(getClient, requireWorkstationGrant
+    ? { staffActor: (client, token, now) => verifiedActor(client, token, now, workstationRule, { requireWorkstationGrant: true }) } : {});
   const participantAuth = createParticipantAuth(participantStore, { clock });
-  const participantEnrollment = createParticipantEnrollment(participantStore, { clock });
+  const participantEnrollment = createParticipantEnrollment(participantStore, { clock, requireStaffSession: requireWorkstationGrant });
   const savedPrograms = cookies ? createSavedPrograms({ store: participantStore, auth: participantAuth, catalog, cookies, logger }) : null;
   const authOptions = exception === "local-demo" ? { isDemo: true, passwordOnlyAccount }
     : exception === "hosted-doc" ? { passwordOnlyAccount, exception }

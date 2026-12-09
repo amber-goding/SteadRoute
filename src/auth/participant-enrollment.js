@@ -24,20 +24,45 @@ function usable(account, facility, purpose) {
     : account.status === "ACTIVE" && !!account.activatedAt && !!account.passwordHash;
 }
 
-export function createParticipantEnrollment(store, { clock = () => new Date() } = {}) {
+// Staff identity for issuing comes from exactly one source:
+// - `staffId`: an account the calling router derived from its own session (the local fictional workstation demo).
+// - `staffSession`: a signed-in staff session token (hosted DOC address, deployment plan H6). The store verifies the
+//   session (account, current assignments, session limits, sign-in method and workstation grant) inside the issuing
+//   transaction, and the staff member is that session's account. A store without a session verifier refuses it.
+// `requireStaffSession` (hosted DOC address) refuses `staffId`, so a caller can never name the issuing staff member.
+// Either way, the staff member's current COIII assignment at this facility is re-checked inside the transaction that
+// writes the code, at a decision time read after the staff member's rows are locked, and the code records that
+// assignment.
+export function createParticipantEnrollment(store, { clock = () => new Date(), requireStaffSession = false } = {}) {
+  if (requireStaffSession && typeof store.staffActor !== "function") throw new Error("Session-based code issuing needs a store that verifies staff sessions.");
   let passwordWrites = 0;
 
-  async function issue({ staffId, facility, docNumber, purpose, identityVerified }) {
-    if (typeof staffId !== "string" || !staffId || identityVerified !== true ||
-        typeof purpose !== "string" || !Object.hasOwn(CODE_LIFETIMES, purpose)) return { status: "refused" };
+  async function issue({ staffId, staffSession, facility, docNumber, purpose, identityVerified }) {
+    const bySession = staffSession !== undefined;
+    if (bySession === (staffId !== undefined) || (!bySession && requireStaffSession)) return { status: "refused" };
+    if (bySession ? typeof staffSession !== "string" || !staffSession || typeof store.staffActor !== "function"
+      : typeof staffId !== "string" || !staffId) return { status: "refused" };
+    if (identityVerified !== true || typeof purpose !== "string" || !Object.hasOwn(CODE_LIFETIMES, purpose)) return { status: "refused" };
     const doc = cleanDocNumber(docNumber);
     if (!doc) return { status: "unavailable" };
-    if (!await store.enrollmentAssignment(staffId, facility.id, clock())) return { status: "refused" };
+    // A first check before the participant is locked; the one that counts is inside the transaction below.
+    const staffNow = async (records, now) => bySession
+      ? (typeof records.staffActor === "function" ? (await records.staffActor(staffSession, now))?.id ?? null : null)
+      : staffId;
+    const earlyStaff = await staffNow(store, clock());
+    if (!earlyStaff || !await store.enrollmentAssignment(earlyStaff, facility.id, clock())) return { status: "refused" };
 
     return store.withEnrollmentAccount(facility.agency.id, doc, async (account, records) => {
-      const currentFacility = await records.findFacility(facility.id);
+      // Wait for the issuing staff member's rows first (the database store share-locks the session and the facility
+      // COIII rows), then read the decision time. The session, its workstation grant and the assignment are all judged
+      // at that time, and the code is issued and expires from it, so authority that ran out while this transaction
+      // waited for the locks never counts. Nothing is replaced unless that judgment passes.
+      if (typeof records.lockStaff === "function") await records.lockStaff(bySession ? { staffSession } : { staffId }, facility.id);
+      else if (bySession) return { status: "refused" };
       const now = clock();
-      const assignmentId = await records.enrollmentAssignment(staffId, facility.id, now);
+      const currentFacility = await records.findFacility(facility.id);
+      const issuer = await staffNow(records, now);
+      const assignmentId = issuer && await records.enrollmentAssignment(issuer, facility.id, now);
       if (!assignmentId) return { status: "refused" };
       if (!usable(account, currentFacility, purpose)) return { status: "unavailable" };
 
@@ -88,5 +113,5 @@ export function createParticipantEnrollment(store, { clock = () => new Date() } 
     });
   }
 
-  return { issue, redeem };
+  return { issue, redeem, issuesFromSession: typeof store.staffActor === "function" };
 }

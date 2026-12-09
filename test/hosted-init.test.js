@@ -227,8 +227,9 @@ describe("hosted fictional demo initialization", () => {
     assert.equal((await signIn(station, supervisor.email, supervisor.password)).location, "/professional");
     assert.equal((await station.get(`/staff/coverage/${ids.facilities.saguaro}`)).status, 200);
     assert.equal((await station.get(`/staff/coverage/${ids.facilities.mesquite}`)).status, 403);
-    // 2. Participant C's staff-assisted activation through the participant enrollment service (the console is H6),
-    //    issued by the seeded Saguaro COIII's current assignment, then redeemed with C's own password.
+    // 2. Participant C's staff-assisted activation through the participant enrollment service (standing in for the H6
+    //    DOC console, which test/hosted-participant-access.test.js covers), issued by the seeded Saguaro COIII's current
+    //    assignment, then redeemed with C's own password.
     const facility = { id: ids.facilities.saguaro, agency: { id: ids.agency } };
     const issued = await web.services.participantEnrollment.issue({ staffId: ids.accounts.coiiiSaguaro, facility, docNumber: "A0007733", purpose: "ACTIVATION", identityVerified: true });
     assert.equal(issued.status, "ok");

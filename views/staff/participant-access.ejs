@@ -1,0 +1,55 @@
+<%- include("../partials/top") %>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1>Participant account access</h1>
+  <p class="lede"><strong><%= facility.name %></strong> · Signed in as <%= name %></p>
+  <% if (issued) { %>
+  <section class="notice" id="issued" tabindex="-1" autofocus aria-labelledby="issued-heading">
+    <h2 id="issued-heading"><%= issued.label %> code issued</h2>
+    <p>For DOC number <strong><%= issued.docNumber %></strong> at <%= facility.name %>.</p>
+    <p class="issued-code"><code id="issued-code"><%= issued.code %></code></p>
+    <p>Valid until <%= issued.expiresAt %> (<%= issued.lifetime %>), for one use. This page is the only place it is shown: it cannot be displayed again. Issuing another code for this participant cancels this one.</p>
+    <p>Give the code to the participant privately. On the main SteadRoute site they open this facility's participant sign-in link, choose <strong><%= issued.entryLabel %></strong>, and enter their DOC number, this code and a password they choose themselves. Facility entry: <code>/participant/<%= issued.entry %>/<%= facility.id %></code></p>
+  </section>
+  <% } %>
+  <% if (problem) { %>
+  <div class="error-summary" role="alert" tabindex="-1" autofocus aria-labelledby="access-error-title">
+    <h2 class="error-summary__title" id="access-error-title">No code was issued</h2>
+    <p><%= problem %></p>
+    <% if (Object.keys(fields).length) { %><ul class="error-summary__list">
+      <% if (fields.docNumber) { %><li><a href="#participant-doc"><%= fields.docNumber %></a></li><% } %>
+      <% if (fields.purpose) { %><li><a href="#code-type"><%= fields.purpose %></a></li><% } %>
+      <% if (fields.identityVerified) { %><li><a href="#identity-verified"><%= fields.identityVerified %></a></li><% } %>
+    </ul><% } %>
+  </div>
+  <% } %>
+  <div class="notice">
+    <p><strong>Fictional demonstration.</strong> Use only fictional participant accounts. Verify identity using the facility process before issuing a code. Never ask for or record a tablet PIN, and never choose or write down a password for the participant.</p>
+  </div>
+  <h2><%= issued ? "Issue another code" : "Issue a code" %></h2>
+  <form class="staff-form" method="post" action="<%= action %>">
+    <input type="hidden" name="csrf" value="<%= csrf %>">
+    <div class="field<%= fields.docNumber ? " field--error" : "" %>">
+      <label class="field__label" for="participant-doc">Participant DOC number</label>
+      <% if (fields.docNumber) { %><p class="field__error" id="participant-doc-error"><span class="visually-hidden">Error: </span><%= fields.docNumber %></p><% } %>
+      <input class="input" id="participant-doc" name="docNumber" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32" value="<%= typed.docNumber %>"<% if (fields.docNumber) { %> aria-describedby="participant-doc-error" aria-invalid="true"<% } %>>
+    </div>
+    <div class="field<%= fields.purpose ? " field--error" : "" %>">
+      <label class="field__label" for="code-type">Code type</label>
+      <% if (fields.purpose) { %><p class="field__error" id="code-type-error"><span class="visually-hidden">Error: </span><%= fields.purpose %></p><% } %>
+      <select class="select" id="code-type" name="purpose"<% if (fields.purpose) { %> aria-describedby="code-type-error" aria-invalid="true"<% } %>>
+        <option value="">Choose a code type</option>
+        <% for (const [value, type] of Object.entries(codeTypes)) { %><option value="<%= value %>"<%= typed.purpose === value ? " selected" : "" %>><%= type.choice %> (valid <%= type.lifetime %>)</option><% } %>
+      </select>
+    </div>
+    <% if (fields.identityVerified) { %><p class="field__error" id="identity-verified-error"><span class="visually-hidden">Error: </span><%= fields.identityVerified %></p><% } %>
+    <div class="field field--check<%= fields.identityVerified ? " field--error" : "" %>">
+      <input class="checkbox" type="checkbox" id="identity-verified" name="identityVerified" value="yes"<% if (fields.identityVerified) { %> aria-describedby="identity-verified-error" aria-invalid="true"<% } %>>
+      <label class="checkbox-label" for="identity-verified">I verified this participant's identity using the facility process.</label>
+    </div>
+    <p class="reference">Issuing a code cancels any earlier code for the participant. The code is recorded against your COIII assignment at this facility.</p>
+    <div class="form-actions"><button class="button button--primary" type="submit">Issue code</button></div>
+  </form>
+  <p><a class="action-link" href="/staff/queue/<%= facility.id %>">Back to the facility work queue</a></p>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

@@ -10,6 +10,7 @@ import { demoStaffRouter } from "./routes/demo-staff.js";
 import { professionalRouter } from "./routes/professional.js";
 import { professionalEnrollmentRouter } from "./routes/professional-enrollment.js";
 import { staffRouter } from "./routes/staff.js";
+import { participantAccessRouter } from "./routes/participant-access.js";
 import { providerRouter } from "./routes/provider.js";
 import { NO_SAVED_PROGRAMS } from "./participant/saved-programs.js";
 import { isLocalBrowser } from "./auth/browser-tokens.js";
@@ -82,13 +83,19 @@ export function createApp({ config, logger, checkDatabase, checkHosted, catalog,
     // browser holding the presenter-authorized workstation grant (deployment plan H3). Signed-in supervisors invite
     // COIIIs, review their enrollment and authorize verified recovery there (H5); the messages go to the shared
     // simulated outbox and are redeemed on the web address, so the public request, reset and redemption pages are not
-    // served here. Anything else passed in is deliberately not mounted. Participant activation (H6) stays closed.
+    // served here. A COIII issues participant activation and reset codes from the facility queue (H6), only with
+    // participant code issuing that verifies the staff session itself; the participant redeems the code on the web
+    // address. Anything else passed in is deliberately not mounted.
     app.use(healthRouter({ checkDatabase, checkHosted }));
     const docStaff = !!professionalAuth?.hostedDoc && !!staffWorkspaces && !!workstationGrants;
     if (docStaff) {
       app.get("/", workstationStatus(workstationGrants));
       app.use("/workstation", workstationRouter(workstationGrants, config));
       app.use(["/professional", "/staff"], requireWorkstation(workstationGrants, { sessionCookie: professionalCookiesFor(config, professionalAuth).session }));
+      if (participantEnrollment?.issuesFromSession) {
+        app.locals.participantAccessConsole = true;
+        app.use("/staff/participant-access", participantAccessRouter(professionalAuth, staffWorkspaces, participantEnrollment, config, logger));
+      }
       app.use("/staff", staffRouter(professionalAuth, staffWorkspaces, config));
       if (professionalEnrollment) {
         app.locals.professionalEnrollment = true;

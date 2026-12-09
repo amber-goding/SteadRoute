@@ -4,11 +4,176 @@ Updated December 9, 2026.
 
 ## Current handoff
 
-Active writer: Claude (Opus 5.5), H5 only (hosted fictional presenter mailbox). It stopped before the activation console (H6). Reviewer: Codex. Amber runs Git. Branch `codex/hosted-presenter-mailbox`. **H4 is committed as `abafb4b`** ("Add guarded initialization for the hosted fictional demo"), which supersedes the H4 section's "ready for checkpoint, still unstaged" state. **H3 is committed as `c0be1a3`**. **H5 and its three review repairs are unstaged and ready for checkpoint.** `outputs/` is unrelated and untouched, and the owner's `.env` was not opened or changed. Real PostgreSQL verification of H0 through H5 is still pending. The H2 section's "ready for checkpoint" state is superseded by `a8eb016`, and the H1 section's by `b866261`. The waiting-period slice is committed as `4ea8d5c`; the "unstaged" and "awaiting review" wording in its section below is superseded. Earlier checkpoints are committed: reentry acceptance editing `e848619`, draft withdrawal and discard `23751dc`, publication review `abc148d`, provider listing drafts `7daced8`, provider workspaces and scoped colleague access `4b72233`, participant saved programs `a908c31`, participant inquiry and application permission management `1969dc4`, scoped staff workspaces `b0fa8fd`, professional enrollment and recovery `8c9d764`, and professional MFA with fictional DOC workstation sign-in merged in `c900664`. Amber selected Wayfinder and deferred styling.
+Active writer: Claude (Opus 5.5), H6 only (hosted participant activation and reset console). It stopped before the smoke script and runbook (H7). Reviewer: Codex. Amber runs Git. Branch `codex/hosted-participant-activation`. **H5 is committed as `384388e`** ("Add hosted presenter mailbox for fictional enrollment and recovery"), which supersedes the H5 section's "ready for checkpoint" state and its branch name. **H6 and its issuance-timing repair are reviewed and ready for checkpoint.** **H4 is committed as `abafb4b`** ("Add guarded initialization for the hosted fictional demo"), which supersedes the H4 section's "ready for checkpoint, still unstaged" state. **H3 is committed as `c0be1a3`**. `outputs/` is unrelated and untouched, and the owner's `.env` was not opened or changed. Real PostgreSQL verification of H0 through H6 is still pending. The H2 section's "ready for checkpoint" state is superseded by `a8eb016`, and the H1 section's by `b866261`. The waiting-period slice is committed as `4ea8d5c`; the "unstaged" and "awaiting review" wording in its section below is superseded. Earlier checkpoints are committed: reentry acceptance editing `e848619`, draft withdrawal and discard `23751dc`, publication review `abc148d`, provider listing drafts `7daced8`, provider workspaces and scoped colleague access `4b72233`, participant saved programs `a908c31`, participant inquiry and application permission management `1969dc4`, scoped staff workspaces `b0fa8fd`, professional enrollment and recovery `8c9d764`, and professional MFA with fictional DOC workstation sign-in merged in `c900664`. Amber selected Wayfinder and deferred styling.
 
 Amber approved a password-only exception for fictional DOC staff at the simulated facility workstation. Real DOC access policy, managed devices and network controls require agency approval. See [the access decision](DECISIONS.md#doc-facing-capstone-access---december-4-2026).
 
 Amber extended that exception to the one server-designated fictional administrator in the local enrollment demo, so invitations, approval and resets can be tested without an authenticator. See [the decision](DECISIONS.md#designated-demo-administrator-password-only-exception---december-4-2026).
+
+## H6 Hosted participant activation and reset console (December 9, ready for checkpoint)
+
+**Final Codex review.** Confirmed that the issuance decision time follows both staff locks. Independently reran the hosted participant access, participant enrollment, hosted workstation and hosted participant access browser suites. All 30 passed, zero skipped, on local PGlite and Chrome. Wait timing was simulated. Live PostgreSQL contention remains unverified.
+
+**Codex review — hold checkpoint.** Independently reran hosted-participant-access, participant-enrollment, hosted-workstation and the hosted participant-access browser walkthrough: 27 passed, zero skipped (local PGlite/Chrome). Code review found that issuance captures its decision time before waiting on professional-session and assignment locks. Revalidate time-limited authority after both locks, before replacing a code. Add an expiry-during-wait regression covering preservation of the previous code. Real PostgreSQL remains unverified.
+
+**Review repair (Claude, December 9): issuance timing. Unstaged, awaiting Codex re-review.**
+- **Finding confirmed.** Inside the issuing transaction, `issue` read `now` and only then called the store's `staffActor` and `enrollmentAssignment`. Each took its share lock (session row, then COIII rows) and judged authority at that earlier `now`. Suppose a lock waited while the assignment's effective end, the workstation grant's expiry or the session's idle or absolute limit passed. The stale instant still counted, the earlier code was replaced, and the new code's issued and expiry times came from before the wait.
+- **Repair.**
+  - `src/auth/database-store.js`: one new step, `lockStaff({ staffId | staffSession }, facilityId)`. It share-locks the session row (when a session is named) and the account's COIII rows at the facility (the account named, or the session's), and judges nothing. The transaction's `staffActor` and `enrollmentAssignment` now only read; they take no locks of their own.
+  - `src/auth/participant-enrollment.js`: in the issuing transaction, `lockStaff` runs first. Only then is the decision time read. The session, its workstation grant (`verifiedActor`) and the facility COIII assignment are judged at that time before any code is replaced, and the code's `issued_at` and `expires_at` come from that same time.
+  - A store without `lockStaff` (the local demo's in-memory store) still serves the local `staffId` path, and refuses a session.
+  - The first check before the participant is locked is unchanged; it decides nothing on its own.
+- **Regression** (`test/hosted-participant-access.test.js`, 3 new cases, one per kind of time-limited authority). A labeled interposer around the real DOC store moves the fixture clock forward the moment `lockStaff` returns. That stands in for time spent waiting for the locks. Each case arranges for one piece of authority to end exactly ten minutes after the start, with the rest still current then:
+  - The Saguaro COIII assignment's effective end (a labeled change). A labeled Mesquite assignment keeps the session itself valid, so only the assignment check can refuse.
+  - The workstation grant's two-hour end. The COIII signs in ten minutes before it.
+  - The session's 15-minute idle limit. Five idle minutes have passed since sign-in.
+
+  Each case runs the same steps:
+  1. **Control:** with a one-minute wait, a code is issued. It is issued at start + 1 minute, the decision time read after the locks, and expires 24 hours after that.
+  2. A replacement begins with every earlier check passing. Its locks are held only at the instant authority ends (a nine-minute wait). It is **refused**, no new code is stored, and the earlier code is not ended (`ended_at` and `end_reason` null, 0 attempts).
+  3. C then activates on the web address with the **earlier code**: 200, C is active, and the code is `USED`.
+- **Mutation checks** (temporary; each file restored and compared byte for byte):
+
+| Mutation | Failed (of 9) |
+| --- | --- |
+| Decision time read before the staff locks (the reviewed order) | 3 (all three timing cases) |
+| Code issued and expiring from the request's start time | 3 (each control's issued time) |
+| Assignment judged at the request's start time, session at the decision time | 1 (assignment case) |
+| Session and grant judged at the request's start time, assignment at the decision time | 2 (grant and idle cases) |
+| `lockStaff` takes no locks | **0**: needs two concurrent connections, so not exercised on PGlite |
+
+  The first and last rows were run again against the final test file, after the Mesquite assignment was added to the assignment case. The middle three first failed to apply, because the anchor line occurs in both `issue` and `redeem`. They ran after the anchor was corrected. Every file was restored each time.
+- **Commands actually run (December 9, final code).**
+
+| Command | Shell | Engine | Result |
+| --- | --- | --- | --- |
+| `node scripts/check-syntax.js` | Git Bash | none | 190/190 |
+| `node --test test/hosted-participant-access.test.js` | Git Bash | PGlite | **9 pass, 0 fail** |
+| `node --test` on `hosted-participant-access`, `participant-enrollment`, `participant-access`, `professional-enrollment`, `hosted-workstation`, `doc-workstation`, `hosted-init` (whose H4 case issues through the database store's `staffId` path, now through `lockStaff`), `hosted-services` | Git Bash | PGlite | **81 pass, 2 skipped, 0 fail** of 83. The skips are the two PostgreSQL-only H4 races |
+| `node --test` on the browser files `hosted-participant-access`, `participant-enrollment` (the local `/demo-staff` console), `hosted-doc-workstation`, `participant-access` | Git Bash | PGlite, Chrome | **9 pass, 0 fail** |
+| `npm run check` | PowerShell | PGlite | CHECK2_RESULT |
+| Mutation scripts (scratch, outside the repository) | Git Bash | PGlite | table above |
+
+- **Not run for this repair.** The full browser suite: the repair changes no view, and the four browser files above cover issuing and redemption. Also not run: real PostgreSQL, so the locks' ordering against a real concurrent suspension, revocation or sign-out remains unexercised, and hosted checks.
+
+**Outcome.** Plan §5, §7 H6, §8 checks 2–4; PRD §4 and AC03.
+- On the hosted DOC address, a COIII currently assigned to a facility opens **Participant account activation and password reset** from that facility's queue (`/staff/participant-access/<facility ID>`).
+- After ticking the facility identity-verification confirmation, they issue a single-use activation code (24 hours) or reset code (15 minutes). The code is shown once, on that response only, for a staff-assisted handoff.
+- The participant redeems it on the web address through the facility entry (`/participant/activate|reset/<facility ID>`) and chooses their own password. A reset ends every earlier participant session.
+- The existing `participantEnrollment.issue` and `redeem` are reused, so the expiry, replacement, five-attempt, single-use and reset-session rules are unchanged.
+- The local demo's `/demo-staff` console, its in-memory store and the participant routes are byte-for-byte unchanged.
+- Nothing was provisioned, deployed, sent, contacted, staged or committed. No owner decision was needed.
+
+**Changes**
+- **`src/auth/participant-enrollment.js`.**
+  - `issue` takes exactly one staff source: `staffId` (the local demo router, unchanged) or `staffSession` (hosted DOC). Both or neither is refused.
+  - With `staffSession`, the issuing staff member is the session's account. The store verifies that account inside the transaction that writes the code, after a first check before the participant is locked. The current COIII assignment at the facility is re-checked in the same transaction and recorded on the code. Since the review repair, both are judged at a decision time read after the staff locks, and the code's times come from it.
+  - The new `requireStaffSession` option (hosted DOC) refuses `staffId`, so a caller can never name the issuer.
+  - A store without a session verifier refuses `staffSession`. `issuesFromSession` reports whether the store has a verifier.
+- **`src/auth/database-store.js`.**
+  - New optional `staffActor` verifier.
+  - Inside the enrollment transaction (current code, after the review repair), `lockStaff` share-locks the professional session row (when a session is named) and the staff member's COIII rows at the facility. This also applies to the existing `staffId` path, in the database store only. `staffActor(token, now)` and `enrollmentAssignment` then only read.
+  - The locks order a concurrent sign-out, revocation (which deletes the session with its grant) or suspension against the issue.
+- **`src/services.js`.** Only when the workstation grant is required (the hosted DOC composition), the participant store gets `verifiedActor(…, demoDocAccount, { requireWorkstationGrant: true })` and the enrollment gets `requireStaffSession`. Every other composition is unchanged.
+- **`src/staff/workspaces.js`.** New `participantAccess(token, facilityId)` read: the session is re-verified and must hold a COIII assignment at that facility. It returns the facility (with its agency) and the actor's name.
+- **`src/routes/participant-access.js` (new).**
+  - Routes: `GET /:facilityId` and `POST /:facilityId/codes`.
+  - Check order: session cookie, then the form token (`staff-participant-access-<facility>`, derived from the session), then the page authority read, then the fields (DOC number, code type, identity confirmation), then `issue`.
+  - Outcomes:
+    - **200:** the code, the DOC number, the expiry time and the facility entry path.
+    - **400:** a field problem, or "This code type isn't available for that participant at this facility". The typed DOC number and code type are kept; the confirmation never is.
+    - **403:** not authorized, a bad form token, or a refusal at issuance after the page check.
+    - **303 or 401:** the session ended.
+  - It logs only `purpose`, on issue and on a refusal at issuance, and continues the staff session after a successful issue, as the local console does.
+- **Views.** `views/staff/participant-access.ejs` (new) has an error summary with field links, `aria-invalid`, autofocus on the result or the error, and a notice not to ask for a tablet PIN or choose a password. `views/staff/queue.ejs` links the console when it is mounted. `public/css/main.css` adds `.issued-code` and `.notice:focus`.
+- **`src/app.js`.** The DOC address mounts `/staff/participant-access` behind the workstation guard, only when `participantEnrollment.issuesFromSession`. The web address still returns 403 for every `/staff` and `/demo-staff` path.
+- **README.** The DOC surface description and a new "Presenter walkthrough: participant activation and reset (H6)".
+- **`test/hosted-init.test.js`.** A comment only.
+
+**Tests**
+
+`test/hosted-participant-access.test.js` (new, 9 cases: the 6 below and the 3 timing cases described in the review repair above). Each case uses one disposable fictional database. The Saguaro supervisor and COIII are enrolled through the local demo workflow, then the hosted DOC and web compositions serve on the same database after the real startup guard, on the fixture clock.
+
+| Case | What it shows |
+| --- | --- |
+| Walkthrough | The queue links the console (no-store, facility and COIII named, no code). Activation for pending C (`A0007733`): the code is shown once and not on a re-read. Its row records C, Saguaro, the COIII's Saguaro assignment, 24 hours and only a digest. C activates at Saguaro's web entry with their own password, cannot reuse the code, and signs in. A reset code (15 minutes, same assignment) is redeemed in another browser. The prior session gives 401 "Your session ended", the old password fails, and only the new one works. A and B (account, profile, credential, sessions, codes) are unchanged. No code, DOC number, password or participant session value appears in any log line. The console's only log lines are `{level, message, purpose, time}` |
+| Denials | Missing or "no" identity confirmation, missing or unknown code type, or an empty DOC number: 400, the field named, the DOC number kept and the confirmation not. Forged, empty or other-facility form tokens: 403. A (activation or reset), B (Mesquite), C (reset with no password) and an unknown number get one 400 answer. Mesquite's console, read or posted with a valid Mesquite token: 403. A malformed facility: 403. A supervisor without a COIII assignment at the authorized browser: queue, console and post all 403, though their coverage page works. Service level on the DOC composition: the supervisor's session, a caller-named COIII, a named COIII beside a session, the COIII's local session (not under a grant), an ended DOC session and a non-session are all refused. The web address returns 403 for `/staff/participant-access/…`, `/staff`, `/demo-staff` and their posts, with replayed DOC cookies, the presenter's cookie or nothing. The DOC address without this browser's grant returns 403 "DOC workstation required" for a fresh browser, the presenter's cookie and the bare session cookie. Participant pages, redemption included, return 403 at the DOC address. After sign-out, the page asks for sign-in and the old form gets 401. **No code row exists, and C, A and B are unchanged** |
+| Stale form, suspension | With a labeled second (Mesquite) COIII assignment, the supervisor suspends the Saguaro assignment through the existing coverage service while both forms are open. The Saguaro post gives 403 with no code, Saguaro's console and queue give 403, and Mesquite's console still works. Called directly with the live session, `issue` refuses Saguaro. A labeled change ends the Mesquite assignment: the open Mesquite form gives 401, and the session row is deleted |
+| Stale form, grant | The presenter revokes while the form is open: 403 "DOC workstation required", the session row is gone, and `issue` refuses it. After re-authorization the old cookie redirects to sign-in and the old form gets 401. A grant that expires while a form is open (sign-in 5 minutes before the two-hour end): 403, and `issue` refuses. No code |
+| Recheck at issuance | A labeled interposer around the real DOC store applies a change after every earlier check and before the issuing transaction. A Saguaro suspension, with the session still valid through Mesquite, is refused by the assignment re-check. A revocation is refused by the session re-check. The control with no change issues one code recorded against the Saguaro assignment |
+| Code rules | A replaced code fails, Mesquite's entry fails, and the code fails at 24 hours. Five wrong codes end the code (`ATTEMPTS`) without disabling the account, and a new code then activates. A reset code fails at 15 minutes, and the chosen password still works |
+
+`test/browser/hosted-participant-access.test.js` (new, Chrome).
+- The COIII is at desktop width in the authorized DOC browser. C is in a separate tablet-sized context (800 × 1280, touch) on the web address.
+- The COIII tabs to the console link (focus outline shown) and fills the DOC number, the code type (type-ahead) and the confirmation by keyboard.
+- Without the confirmation, focus moves to the error summary, the entries are kept, the checkbox is `aria-invalid` and nothing is issued.
+- With it, focus moves to the issued code.
+- C starts at the skip link, tabs to **Activate with a staff code**, activates by keyboard and signs in by keyboard.
+- The console no longer shows the activation code. The COIII issues a reset by keyboard, and C resets by keyboard from the facility entry.
+- The old session shows "Your session ended", the old password is refused and the new one signs in.
+- Every page fits its width. Only C has a password, and both codes belong to C. No requested URL contains either code, the DOC number or either password.
+
+**Mutation checks** (temporary; each file restored and compared byte for byte). Failures are in `test/hosted-participant-access.test.js`:
+
+| Mutation | Failed (of 6) |
+| --- | --- |
+| DOC composition accepts a caller-named staff ID (no `requireStaffSession`) | 1 (denials) |
+| Staff session verifier ignores the workstation grant | 1 (denials: the COIII's local session issued a code) |
+| Inner session re-check skipped (the early answer reused) | 1 (recheck at issuance: revocation) |
+| Inner assignment re-check skipped (the early answer reused) | 1 (recheck at issuance: suspension) |
+| A named staff ID wins over a session | 1 (denials) |
+| Route does not require the identity confirmation | 1 (denials) |
+| Route does not check the form token | 1 (denials) |
+| Console read does not require a COIII assignment | 2 (denials; stale form, suspension) |
+| Route logs the DOC number | 1 (walkthrough) |
+| Console mounted outside the workstation gate | 2 (denials; stale form, grant) |
+| Share lock on the session row removed | **0**: needs two concurrent connections, so not exercised on PGlite |
+| Share lock on the COIII rows removed | **0**: as above |
+
+The first mutation script stopped at its fifth entry (a line-ending mismatch in the script, not in the code) before printing. Every file was restored and compared. The corrected script then ran all twelve, with the results above.
+
+The table above was measured on the code Codex reviewed, before the timing repair. The two lock rows then sat in `staffActor` and `enrollmentAssignment`; they are now `lockStaff` (see the repair's own table).
+
+**Commands actually run (December 9, before the review).**
+
+| Command | Shell | Engine | Result |
+| --- | --- | --- | --- |
+| `node --test` on `participant-enrollment`, `participant-access`, `hosted-services`, `hosted-workstation`, `hosted-init`, `staff-workspaces`, `app` (after the service wiring, before the console tests existed) | Git Bash | PGlite | **83 pass, 2 skipped, 0 fail** of 85. The skips are the two PostgreSQL-only H4 races |
+| `node --test test/hosted-participant-access.test.js test/browser/hosted-participant-access.test.js` (after the screenshot fixes) | Git Bash | PGlite, Chrome | **7 pass, 0 fail** (6 HTTP cases, 1 browser walkthrough) |
+| `npm run check` (after the screenshot fixes) | PowerShell | PGlite | syntax 190/190; schema valid; **1418 pass, 2 skipped (the same two), 0 fail** of 1420 |
+| `npm run test:browser` | PowerShell | PGlite, Chrome | **131 pass, 1 fail** of 132. The failure is `test/browser/participant-access.test.js` "announces the warning, resets idle time on Continue, and closes the page at expiration": it timed out waiting for the status element under the suite's parallel load. H6 changes none of its files (participant views, `participant-session.js`, the test). Rerun alone: **5 pass, 0 fail** |
+| `node scripts/test-postgresql.js --list` with `TEST_DATABASE_URL` unset (`.env` not loaded) | Git Bash | none | 22 files, `test\hosted-participant-access.test.js` among them |
+| Mutation scripts and screenshots (scratch, outside the repository) | Git Bash | PGlite, Chrome | the table above; the visual check below |
+| `git diff --check`, and each new file against an empty file | Git Bash | n/a | clean (line-ending notices only) |
+
+**Visual check.** Scratch screenshots, outside the repository, were looked at: the queue, the empty console, the error and the issued code at 1280, 390 and 320 px, and C's sign-in, activation and result pages at 800 px. Two problems were fixed after this check:
+- At 390 px the reset code wrapped mid-code, so the code now stays on one line and scales down to fit.
+- The longest code-type label was cut off, so the labels are now "Activate account" and "Reset password".
+
+After the fixes there is no overflow, labels are visible and the focus outlines show.
+
+**Implementation choices for review**
+1. **Issuing from a session lives in the participant service.** The store resolves the issuing staff member inside the same transaction that writes the code, so the staff check and the code cannot come from different moments. The alternative, where the router verifies the session and then passes `staffId`, would have split them. The console also checks authority on page read, for the session-ended and denied answers and so the form reveals nothing to someone without access.
+2. **Share locks** on the session row and the COIII rows in the issuing transaction, taken by `lockStaff` before the decision time is read (review repair). The locks themselves cannot be exercised on PGlite, and no PostgreSQL race test was added (see Not run). The timing cases show the decision time's place with a deterministic interposer instead.
+3. **The result shows the DOC number,** and a 400 keeps the typed DOC number and code type. This is page content only (no-store, never a URL or log). The identity confirmation is never kept.
+4. **The facility entry is shown as a path.** The DOC service does not know the web address's host, and no new configuration variable was added.
+5. **No `required` attributes.** Server-side checks with an error summary handle missing fields the same way for every input method.
+6. **A separate router and view.** The local `/demo-staff` console, its in-memory store and its tests are unchanged.
+7. **Open question for review:** the hosted *web* composition's `participantEnrollment` still accepts `staffId`. No route reaches it. `test/hosted-init.test.js` uses it as a labeled stand-in for the console. Should web refuse it too, or build no issuing at all?
+
+**Known limitations**
+- Refreshing the issue result re-posts the form after the browser asks. The form token is still valid for the session, so a new code is issued and replaces the first. Nothing is shown twice, and the earlier code stops working.
+- Staff identify the participant by DOC number only. There is no participant lookup in the console.
+- The 60 redemption attempts per network address per 15 minutes is the existing limit. Behind Railway's proxy every visitor shares it (as for sign-in).
+- An issued code is recorded only in its row (`issued_at`, `assignment_id`, `facility_id`, `purpose`) and one log line with the code type. There is no separate audit view.
+
+**Not run.**
+- `npm run test:postgresql`: no authorized PostgreSQL is available. The new file is in its selection (`--list`).
+- A concurrent issue-versus-suspension or issue-versus-revocation race.
+- A real hosted boot on HTTPS domains.
+- A screen reader or physical tablet check.
+
+**Next.** Codex re-review of the H6 timing repair, then Amber's Git checkpoint, then H7 (smoke script and runbook).
 
 ## H5 Hosted presenter mailbox (December 9, ready for checkpoint)
 

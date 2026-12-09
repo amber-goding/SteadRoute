@@ -93,6 +93,20 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
       });
     },
 
+    // The participant access console (hosted DOC address, H6): only a COIII currently assigned to this facility. Returns
+    // the facility in the shape participant code issuing takes; issuing re-checks the session and assignment itself.
+    async participantAccess(token, facilityId) {
+      if (!idPattern.test(facilityId)) throw denied();
+      return read(token, async (tx, actor) => {
+        if (!holds(actor, "COIII", facilityId)) throw denied();
+        const facility = await tx.facility.findUnique({
+          where: { id: facilityId }, select: { id: true, name: true, status: true, agency: { select: { id: true, name: true, status: true } } },
+        });
+        if (!facility) throw denied();
+        return { facility, name: actor.displayName };
+      });
+    },
+
     async coverage(token, facilityId) {
       if (!idPattern.test(facilityId)) throw denied();
       return read(token, async (tx, actor, now) => {

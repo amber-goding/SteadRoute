@@ -238,6 +238,21 @@ main {
   margin-bottom: 0;
 }
 
+/* A staff-issued participant code, shown once for a spoken or written handoff. */
+.issued-code code {
+  /* One unbroken line, so a group of the code is never read across a line break; it scales down to fit 320 px. */
+  font-size: clamp(1rem, 4.6vw, 1.375rem);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.notice:focus {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
 .disclosure {
   margin-top: var(--space-4);
   background: var(--color-surface);

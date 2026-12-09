@@ -1,4 +1,7 @@
 import { ABSOLUTE_MS, IDLE_MS } from "./participant-auth.js";
+import { isToken, tokenDigest } from "./secrets.js";
+
+const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 const facilityFields = { id: true, name: true, status: true, agency: { select: { id: true, name: true, status: true } } };
 const identityFields = {
@@ -47,8 +50,19 @@ async function liveSession(tx, { tokenHash, accountId, now }) {
   return rows.length === 1;
 }
 
-export function createDatabaseParticipantStore(getClient) {
+// `staffActor(client, token, now)` (hosted DOC address only, src/services.js) verifies a signed-in staff session on the
+// given client: the account, its current assignments, the session's limits and sign-in method, and the workstation
+// grant. With it, staff codes can be issued from a session (participant-enrollment.js), and staff identity is taken
+// from that session inside the issuing transaction, never from the request.
+export function createDatabaseParticipantStore(getClient, { staffActor = null } = {}) {
+  if (staffActor !== null && typeof staffActor !== "function") throw new Error("staffActor must be a session verifier.");
   return {
+    // Present only when the composition supplied a verifier.
+    ...(staffActor && {
+      async staffActor(token, now) {
+        return staffActor(await getClient(), token, now);
+      },
+    }),
     async enrollmentAssignment(staffId, facilityId, now) {
       const db = await getClient();
       const assignment = await db.accessAssignment.findFirst({
@@ -195,7 +209,36 @@ export function createDatabaseParticipantStore(getClient) {
         const scoped = createDatabaseParticipantStore(async () => tx);
         return work(await scoped.findAccount(agencyId, docNumber), {
           findFacility: scoped.findFacility,
+          // Share-locks the issuing staff member's rows before anything about them is judged: the session row (named by
+          // `staffSession`) and that account's COIII rows at this facility (the account named by `staffId`, or the
+          // session's). A sign-out, workstation revocation (which deletes the session with its grant), credential
+          // change, suspension, expiry edit or removal of those rows then waits for this transaction, or has already
+          // committed and is seen by the reads that follow. The caller reads its decision time only after this returns
+          // (participant-enrollment.js), so time spent waiting here cannot leave authority judged at an earlier instant.
+          async lockStaff({ staffId = null, staffSession = null }, facilityId) {
+            let accountId = staffId;
+            if (staffSession !== null) {
+              if (!isToken(staffSession)) return;
+              const [session] = await tx.$queryRaw`
+                SELECT account_id::text AS "accountId" FROM professional_sessions WHERE token_hash = ${tokenDigest(staffSession)} FOR SHARE`;
+              accountId = session?.accountId ?? null;
+            }
+            if (typeof accountId !== "string" || !uuidPattern.test(accountId) || !uuidPattern.test(facilityId)) return;
+            await tx.$queryRaw`
+              SELECT id FROM access_assignments
+              WHERE account_id = ${accountId}::uuid AND facility_id = ${facilityId}::uuid
+                AND scope_type = 'FACILITY' AND permission_group = 'COIII'
+              FOR SHARE
+            `;
+          },
           enrollmentAssignment: scoped.enrollmentAssignment,
+          // The signed-in staff member, judged at the caller's decision time on the rows lockStaff holds. Present only
+          // when the composition supplied a verifier.
+          ...(staffActor && {
+            async staffActor(token, now) {
+              return isToken(token) ? staffActor(tx, token, now) : null;
+            },
+          }),
           async replaceEnrollmentCode(data) {
             await tx.participantAccessCode.updateMany({
               where: { accountId: data.accountId, endedAt: null },
