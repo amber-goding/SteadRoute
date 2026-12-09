@@ -36,14 +36,28 @@ function accountInclude(now) {
   return { credential: { include: { account: { select: accountFields(now) } } } };
 }
 
+// A session also carries its hosted DOC workstation grant (if any), so every read can judge the grant's expiry.
+function sessionInclude(now) {
+  return { ...accountInclude(now), workstationGrant: { select: { expiresAt: true } } };
+}
+
 export function createProfessionalDatabaseStore(getClient, consumeAttempt) {
   return {
     consumeAttempt,
+    // Returns false, recording nothing, when a hosted DOC session's workstation grant is no longer current. The grant is
+    // locked for the insert, so a concurrent revocation either waits for this session (and then ends it with the grant)
+    // or wins first (and this session is refused).
     async startWorkstationSession(session, previousHash) {
       const db = await getClient();
-      await db.$transaction(async (tx) => {
+      return db.$transaction(async (tx) => {
+        if (session.workstationGrantHash) {
+          const [grant] = await tx.$queryRaw`
+            SELECT expires_at AS "expiresAt" FROM hosted_workstation_grants WHERE token_hash = ${session.workstationGrantHash} FOR SHARE`;
+          if (!grant || !(new Date(grant.expiresAt) > session.createdAt)) return false;
+        }
         if (previousHash) await tx.professionalSession.deleteMany({ where: { tokenHash: previousHash } });
         await tx.professionalSession.create({ data: session });
+        return true;
       });
     },
     async findAccount(email, now) {
@@ -88,6 +102,9 @@ export function createProfessionalDatabaseStore(getClient, consumeAttempt) {
             const code = await tx.professionalRecoveryCode.findUnique({ where: { accountId_digest: { accountId, digest } } });
             return !!code && code.usedAt === null;
           },
+          async discard() {
+            await tx.professionalChallenge.delete({ where: { tokenHash } });
+          },
           async reject(challenge) {
             const attempts = challenge.attempts + 1;
             await tx.professionalChallenge.update({ where: { tokenHash }, data: { attempts } });
@@ -121,7 +138,7 @@ export function createProfessionalDatabaseStore(getClient, consumeAttempt) {
     },
     async findSession(tokenHash, now) {
       const db = await getClient();
-      return toRecord(await db.professionalSession.findUnique({ where: { tokenHash }, include: accountInclude(now) }));
+      return toRecord(await db.professionalSession.findUnique({ where: { tokenHash }, include: sessionInclude(now) }));
     },
     async touchSession(tokenHash, { now, idleAfter, createdAfter }) {
       const db = await getClient();

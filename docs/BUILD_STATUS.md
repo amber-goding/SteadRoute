@@ -1,14 +1,182 @@
 # Build status
 
-Updated December 8, 2026.
+Updated December 9, 2026.
 
 ## Current handoff
 
-Active writer: Claude (Opus 5.5), H2, its facility-choice repair and the agency-code label follow-up only; it stopped before H3, initialization (H4), the presenter mailbox (H5) and the activation console (H6). Reviewer: Codex. Amber runs Git. Branch `codex/hosted-workspace-wiring` at `b866261`, the committed H1 hosted baseline (also the tip of `codex/hosted-demo-baseline`). **Uncommitted and unstaged: the H2 hosted composition and its facility-choice repair (section below).** `outputs/` is unrelated and untouched, and the owner's `.env` was not opened or changed. The H1 section's "ready for checkpoint" state is superseded by `b866261`; real PostgreSQL verification of H0, H1 and H2 is still pending. The waiting-period slice is committed as `4ea8d5c`; the "unstaged" and "awaiting review" wording in its section below is superseded. Earlier checkpoints are committed: reentry acceptance editing `e848619`, draft withdrawal and discard `23751dc`, publication review `abc148d`, provider listing drafts `7daced8`, provider workspaces and scoped colleague access `4b72233`, participant saved programs `a908c31`, participant inquiry and application permission management `1969dc4`, scoped staff workspaces `b0fa8fd`, professional enrollment and recovery `8c9d764`, and professional MFA with fictional DOC workstation sign-in merged in `c900664`. Amber selected Wayfinder and deferred styling.
+Active writer: Claude (Opus 5.5), H3 only (the hosted DOC workstation grant and the surface sign-in rules). It stopped before initialization (H4), the presenter mailbox (H5) and the activation console (H6). Reviewer: Codex. Amber runs Git. Branch `codex/hosted-doc-workstation` at `a8eb016`, which is the committed H2 hosted composition and its facility-choice repair (also the tip of `codex/hosted-workspace-wiring`). **H3 and its web-challenge repair are uncommitted and unstaged and ready for checkpoint.** `outputs/` is unrelated and untouched, and the owner's `.env` was not opened or changed. Real PostgreSQL verification of H0 through H3 is still pending. The H2 section's "ready for checkpoint" state is superseded by `a8eb016`, and the H1 section's by `b866261`. The waiting-period slice is committed as `4ea8d5c`; the "unstaged" and "awaiting review" wording in its section below is superseded. Earlier checkpoints are committed: reentry acceptance editing `e848619`, draft withdrawal and discard `23751dc`, publication review `abc148d`, provider listing drafts `7daced8`, provider workspaces and scoped colleague access `4b72233`, participant saved programs `a908c31`, participant inquiry and application permission management `1969dc4`, scoped staff workspaces `b0fa8fd`, professional enrollment and recovery `8c9d764`, and professional MFA with fictional DOC workstation sign-in merged in `c900664`. Amber selected Wayfinder and deferred styling.
 
 Amber approved a password-only exception for fictional DOC staff at the simulated facility workstation. Real DOC access policy, managed devices and network controls require agency approval. See [the access decision](DECISIONS.md#doc-facing-capstone-access---december-4-2026).
 
 Amber extended that exception to the one server-designated fictional administrator in the local enrollment demo, so invitations, approval and resets can be tested without an authenticator. See [the decision](DECISIONS.md#designated-demo-administrator-password-only-exception---december-4-2026).
+
+## H3 Hosted DOC workstation grant (December 9, reviewed and ready for checkpoint)
+
+**Initial Codex review (resolved below).** Independently reran the hosted workstation, hosted services, hosted profile, local DOC workstation, professional auth and hosted DOC browser test files together: 50 passed, zero skipped. `git diff --check` passed. Code review found that a pending web MFA challenge still allows inspection and completion if its account becomes DOC-only after the password step. Recheck web eligibility at both steps and cover the role change before checkpointing. Database evidence remains local to PGlite.
+
+**Final Codex review (December 9).** Ready for checkpoint. Independently reran the hosted workstation, hosted services, hosted profile, local DOC workstation, professional auth and hosted DOC browser tests. All 51 passed, zero skipped, including the role-change regression. Database checks used PGlite. Next milestone is H4 hosted initialization.
+
+*Finding.* The hosted web rule refused DOC-only accounts only when the challenge was created. A challenge started while an account was still mixed-role could still be displayed, which revealed its setup key, and completed after the account became DOC-only. Completing it could confirm an authenticator, use a recovery code or create a session.
+
+*Repair* (`src/auth/professional-auth.js`, `src/auth/professional-database.js`). The web account rule (`refuseAccount`, the DOC predicate) is now judged again on the account's current assignments:
+- **When a challenge is displayed** (`inspectChallenge`): a refused account's challenge is deleted and returns nothing, so no setup key is shown. The page says "This sign-in attempt ended", the same as an expired challenge.
+- **Inside the transaction that would complete it** (`verifyFactor`, under the existing challenge and credential row locks, on the account and assignments read in that transaction): a refused account's challenge is deleted (new `records.discard`) before any code is checked. No credential, recovery code or session is written.
+
+Only the hosted web composition sets `refuseAccount`. Standard production, the local demonstrations and the hosted DOC address are unchanged.
+
+*Regression* (`test/hosted-workstation.test.js`, "pending web authenticator challenge"; one PGlite database):
+- **Accounts.** Two fictional mixed-role accounts (a Saguaro COIII who also holds a Canyon Path listing editor role), enrolled through the existing workflow. A has no authenticator yet; B sets one up on the web address and receives recovery codes.
+- **Pending challenges,** all started while each account is still mixed-role: A1 is never displayed, A2 is displayed once (its setup key is legitimately shown then), and B1 and B2 each wait for a code.
+- **Role change.** The Canyon Path manager suspends both editor roles through the existing colleague workflow (local approved workstation, same database), so both accounts become DOC-only. The fixture clock then moves to a fresh authenticator step.
+- **Results.**
+  - A1, displayed: 401 with no setup key.
+  - A2, given a correct code for the key it showed earlier: 401.
+  - B1, given one of B's real recovery codes: 401.
+  - B2, given a correct authenticator code: 401.
+  - No session cookie in any of the four browsers.
+  - Credentials, recovery codes and sessions of both accounts are byte-for-byte identical to before. A's authenticator is not confirmed, B still has 8 unused codes, and all four challenges were discarded.
+- **Afterwards.** A new web sign-in is refused before any challenge. A then signs in phone-free in the authorized DOC browser and opens Saguaro's queue.
+- **Sensitivity** (temporary mutations, file restored and verified with `diff`):
+  - without the display recheck, A1 shows the setup page (200; line 536);
+  - without the transaction recheck, A2 completes setup (200 recovery-codes page; line 542);
+  - with neither recheck (the code before this repair), the test fails.
+- Ordinary provider MFA (a newly enrolled listing editor completes setup and reaches their program) and phone-free DOC sign-in are covered by the existing tests in the same file, which pass.
+
+| Repair command (December 8) | Shell | Engine | Result |
+| --- | --- | --- | --- |
+| `node --test --test-name-pattern="pending web" test/hosted-workstation.test.js` | Git Bash | PGlite | 1/1 (3 mutation runs failed as expected) |
+| `node scripts/check-syntax.js` | PowerShell | none | 177/177 |
+| `node --test test/hosted-workstation.test.js test/hosted-services.test.js test/hosted-profile.test.js test/professional-auth.test.js test/doc-workstation.test.js test/professional-enrollment.test.js test/participant-access.test.js` | PowerShell | PGlite / none | **72/72**, 0 skipped (`hosted-workstation` now has 13 tests) |
+| `node --test --test-concurrency=1` on browser `hosted-doc-workstation`, `professional-auth`, `professional-enrollment`, `provider-workspaces` | PowerShell | PGlite, Chrome | **5/5** |
+| `git diff --check` | Git Bash | n/a | clean |
+
+*Not rerun for the repair:* the full `npm run check` (1376/1376 below predates it) and the other browser files. *Limitation:* an assignment change committed concurrently, after the completing transaction has read the assignments, is not blocked; that transaction locks the challenge and credential, not the assignments. The resulting session is still refused and ended on its first read, because `readSession` applies the same rule. PGlite only; no real PostgreSQL concurrency.
+
+**Outcome.** The hosted fictional demonstration now applies its own sign-in rules on each surface (PRD §5 hosted amendment and AC09; [plan §4](RAILWAY_DEMO_PLAN.md#4-phone-free-hosted-doc-access), [§7 H3](RAILWAY_DEMO_PLAN.md#7-bounded-implementation-steps)):
+- **DOC address.** The presenter authorizes one browser with the DOC setup secret. Eligible fictional COIIIs and supervisors then sign in there with their own passwords and no phone, and reach their facility's workspaces.
+- **Web address.** DOC-only accounts are refused before any authenticator challenge. Providers, reviewers and administrators keep MFA.
+
+Standard production and the local demonstrations behave as before. Nothing was provisioned, contacted, deployed, staged or committed.
+
+**Hosted routes after H3**
+
+| Surface | Serves | Still closed, and why |
+| --- | --- | --- |
+| `doc` | `/health`, `/assets`, `/robots.txt`, the entry page (shows whether this browser is authorized), `/workstation` (presenter authorize and revoke), and, **only with this browser's current grant**, `/professional` (DOC staff sign-in) and `/staff` (queue, coverage, delegation, participant permissions) | Public research is 404. `/participant`, `/provider`, `/demo-staff` (activation: H6) and `/professional/access` (enrollment: H5) are 403 |
+| `web` | Everything H2 served, plus `/professional` (authenticator sign-in; DOC-only accounts refused) and `/provider` (provider and reviewer workspaces, authenticator sessions only) | `/staff` and `/demo-staff` (DOC routes) are 403. `/professional/access` (enrollment) needs the H5 mailbox. A hosted administrator can sign in but has no hosted workspace yet: supervisor access lives under `/staff`, and invitations need H5 |
+
+**The workstation grant** (`src/hosted/workstation.js`)
+- **Authorizing.** The presenter POSTs `HOSTED_DEMO_WORKSTATION_SECRET` to `/workstation/authorize`. The secret is accepted only in the form body and compared in constant time. The server stores the SHA-256 digest of a new random 32-byte value in `hosted_workstation_grants`. The browser gets the value in `__Host-steadroute-doc-workstation` (Secure, HttpOnly, SameSite=Strict, Path=/, no Domain, Max-Age 7200).
+- **Lifetime: two hours** (`WORKSTATION_GRANT_MS`), which is enough to authorize offscreen, rehearse and present. A DOC staff session ends with its grant, before its own 15-minute idle or 8-hour absolute limit would. Authorizing again issues a fresh two-hour grant.
+- **One browser at a time.** Each authorization deletes every earlier grant, under a table lock, and so ends their staff sessions.
+- **Revoking.** `/workstation/revoke` takes the same secret, deletes every grant, and ends every staff session started under one. A database cascade does this in the same statement.
+- **Rate limit.** Authorization and revocation share 10 attempts per network address per 15-minute window. Attempts are counted before the secret is compared, using the existing database attempt limiter. Behind a hosting proxy every visitor shares one address (G7).
+- **Logs.** Only "grant issued" (with its expiry time), "revoked" (with a count), "secret refused" and "limit reached". No secret or grant value appears in a URL, log line or page, which the tests check.
+
+**Enforcement**
+- **Route level.** `requireWorkstation` guards every `/professional` and `/staff` request on `doc`, sign-in included. It refuses a browser without a current grant (403 "DOC workstation required"). A staff session presented with a grant it was not started under, or one from the main site or the local demo, is ended.
+- **Sign-in.** Hosted DOC sign-in starts nothing without a grant token. The account must match the existing DOC predicate: fictional, with every current assignment a facility COIII or supervisor role. Anyone else gets the generic refusal and no challenge. The session records its grant, and the store re-checks the grant under a row lock as it inserts the session.
+- **Every service transaction.** On the DOC composition, the only sessions that count are password-only sessions started under a current grant. Account status, current assignments, facility and agency status, credential revision, and the 15-minute idle and 8-hour absolute limits are re-read as before (`verifiedActor`). The 8-hour limit cannot be reached under a two-hour grant.
+- **Web address.** `refuseAccount` (the DOC predicate) refuses a DOC-only account after the password check and before any challenge or session, and again on every session read. A DOC session replayed to the main site is refused and ended.
+
+**Changes**
+- `prisma/schema.prisma` and the additive migration `20261215120000_hosted_workstation_grants`:
+  - the `hosted_workstation_grants` table, with CHECKs on a 64-hex digest and a positive lifetime;
+  - a nullable `professional_sessions.workstation_grant_hash` with an index, an `ON DELETE CASCADE` foreign key, and a CHECK that only a password-only session may name a grant.
+  - Existing rows are unchanged and nothing is backfilled. **This is a shared-schema change.**
+- `src/auth/professional-auth.js`:
+  - an explicit exception scope (`local-demo` or `hosted-doc`) replaces the boolean (plan §4.3 item 5);
+  - `hosted-doc` has no authenticator path, and combinations it does not allow throw;
+  - `refuseAccount` serves the web address;
+  - adds `workstationGrantCurrent`, and the `hostedDoc` and `refusesAccounts` flags.
+- `src/auth/professional-database.js`: grant-checked session start and grant data on session reads.
+- `src/auth/professional-actor.js`: the grant rule, plus `requireWorkstationGrant`.
+- `src/staff/transaction.js`, `src/staff/workspaces.js`, `src/provider/workspaces.js`, `src/auth/professional-enrollment.js`: the silent default to the local DOC exception is removed (plan §4.3 item 7). Each now requires an explicit rule and passes `requireWorkstationGrant`.
+- `src/services.js`: `exception`, `refuseAccount` and `config`. `hosted-doc` is refused unless the config is the hosted DOC surface.
+- `src/hosted/services.js`: per-surface rules and the DOC grant service. It fails closed if the rules do not match the configured surface.
+- `src/hosted/workstation.js` (new): the grant service, the presenter routes, the entry status and `requireWorkstation`.
+- `src/app.js`: the hosted `doc` and `web` branches. Routes open only with the hosted composition's flags, so services passed in without them stay unmounted.
+- `src/routes/professional.js`, `staff.js`, `provider.js`: cookie names follow the sign-in mode (`professionalCookiesFor`; the DOC address uses `__Host-steadroute-doc-professional`), DOC sign-in passes the grant, and the web workspace page lists provider destinations.
+- Views:
+  - `views/hosted/workstation.ejs` (new);
+  - `views/hosted/doc-entry.ejs` (status);
+  - `views/errors/doc-workstation.ejs` (hosted wording);
+  - `views/professional/sign-in.ejs` (DOC and web notes).
+- `src/server.js` and `src/config.js`: comments only.
+- README: the hosted profile notes and a short presenter walkthrough.
+- Tests:
+  - `test/hosted-workstation.test.js` (new, 12 tests; 13 with the web-challenge repair);
+  - `test/browser/hosted-doc-workstation.test.js` (new);
+  - `test/hosted-fixture.js` (new; the shared hosted helper and a cookie-keeping test browser);
+  - `test/hosted-services.test.js`: the H2 entrance test now expects H3's rules;
+  - `test/helpers.js`: passes the grants through;
+  - `test/migration-constraints.test.js`: 41 tables;
+  - `test/prior-revision.js`: the new migration is listed as later than the pinned revision.
+
+**Validation.** Each case uses one disposable fictional PGlite database. Fictional staff are enrolled through the existing local demo workflows, using the same shared builder and database. The hosted `doc` and `web` compositions are built exactly as `src/server.js` builds them, after the real startup guard, and served in-process on 127.0.0.1 on the demo's explicit fixture clock.
+
+| Check (`test/hosted-workstation.test.js` unless noted) | Kind | Result |
+| --- | --- | --- |
+| Presenter authorization | HTTP and database | Refused (401, no cookie, no grant): a wrong, empty or missing secret, the secret in a query string, or a GET. The correct secret sets the cookie with the attributes above, and only the digest is stored. A second browser's authorization replaces the first, which is then refused. No secret or grant value appears in pages or the captured logs, and the request log has paths only |
+| Normal journey | HTTP and database | Authorize, then the Saguaro COIII signs in with no challenge. The session is bound to the grant. `/professional` leads to Saguaro's queue, which does not show Mesquite. Sign out removes the session, and the queue then needs a new sign-in |
+| Fresh browser, replay without the grant, another facility, web address | HTTP and database | A fresh browser gets 403 on sign-in and staff pages, with no cookie. A valid session cookie alone, or with an invented grant, gets 403, and session and challenge counts are unchanged. In the authorized browser, Mesquite's queue and Saguaro coverage give 403, and enrollment, activation, provider, participant and search stay closed. On web, the COIII's and the supervisor's correct passwords are refused (401), with no challenge or session. DOC staff routes on web give 403. A DOC session replayed to web is ended |
+| Idle limit | HTTP | 200 at 15 minutes minus 1 ms, then the session ends at 15 minutes while the grant is still current |
+| Live session ends: grant expiry, revocation, suspension | HTTP, service and database | Kept active with Continue session every 10 minutes: 200 at 119 minutes, 403 at 120. The staff service refuses and ends the session on its own, and an expired grant cannot start a new session. A wrong revocation secret changes nothing. The correct one deletes the grant and the bound session at once, after which the station is refused. When the supervisor suspends the COIII's assignment through the existing workflow, the COIII's next request ends their session, and they cannot sign in again |
+| Protected write | HTTP and database | The supervisor suspends and restores the COIII in the authorized browser. The same restore, with a valid session and a correct form token but no grant, is refused (403) and changes nothing, including the change history. After revocation, the suspend is refused and the service refuses the ended session |
+| Rate limit | HTTP | 10 wrong attempts across authorize and revoke, then 429 even with the correct secret, and no grant. The next window allows the presenter. The log notes the limit without the secret |
+| Non-DOC accounts and MFA | HTTP, service and database | In the authorized DOC browser, a reviewer, a provider manager, a listing editor, the administrator and a mixed-role COIII (who also holds listing editor) each get the generic refusal, with no challenge or session. On web, each is sent to the authenticator step. A newly enrolled listing editor completes authenticator setup on web, gets recovery codes and reaches their program. That session replayed into the DOC browser is ended. A second authenticator session presented straight to the DOC staff service is refused |
+| Foreign grant | HTTP and service | A session started under another grant (a labeled direct-row fixture) is ended when presented with this browser's grant; the browser's own session is untouched. Hosted DOC sign-in without a grant token returns "workstation" before any attempt is counted |
+| Storage | Database | The migration's CHECKs refuse a non-digest hash, a zero lifetime and a grant on a non-password-only session. Deleting a grant removes its session |
+| Composition rules | Unit | The rules refuse an unknown scope, `hosted-doc` without a rule or combined with the local modes or a refusal, a refusal combined with an exception, `hosted-doc` outside the hosted DOC config, a short secret, a grant longer than two hours, and workspaces or enrollment without an explicit password-only rule |
+| Browser (`test/browser/hosted-doc-workstation.test.js`, Chrome) | Real browser | The station starts unauthorized and the presenter authorizes it through the page. Chrome stores the grant cookie as HttpOnly, Secure, SameSite=Strict, host-only. At 390 px, the COIII signs in with no authenticator wording and reaches Saguaro's queue; the page has no horizontal overflow, the skip link is the first tab stop, and the banner stays visible. Mesquite is refused. A fresh browser gets 403 "DOC workstation required" on sign-in and the queue. Sign out works. After the presenter revokes from another browser, reloading the station gives "DOC workstation required". No requested URL contains the secret or the grant value |
+
+**Mutation checks** (temporary, each file restored and verified with `diff`; `test/hosted-workstation.test.js`, before the idle test was added, so 11 tests):
+
+| Mutation | Failed |
+| --- | --- |
+| No route-level grant check | 8 of 11 |
+| Grant expiry ignored in session checks | 1 |
+| Web does not refuse DOC-only accounts | 1 |
+| No ending of foreign sessions | 1 |
+| No grant check when a session starts | 1 |
+| Authenticator sessions count in the DOC staff services | 1 |
+| DOC address lets non-DOC accounts through to a challenge | 1 |
+| Authorizing keeps earlier grants | 2 |
+
+**Commands actually run (December 8, final code unless noted)**
+
+| Command | Shell | Engine | Result |
+| --- | --- | --- | --- |
+| `npx prisma validate`, `npx prisma generate` | Git Bash | none | valid; client generated (ignored `src/generated/`) |
+| `node --test test/hosted-workstation.test.js` | Git Bash | PGlite | **12/12** |
+| `node --test test/hosted-services.test.js` | Git Bash | PGlite | 8/8 |
+| `node --test test/migration-constraints.test.js test/prior-revision-upgrade.test.js` | Git Bash | PGlite | 625/625 |
+| `node --test test/browser/hosted-doc-workstation.test.js` | PowerShell | PGlite, Chrome | **1/1** |
+| `npm run check` | PowerShell | PGlite | syntax 177/177; schema valid; **1376/1376 pass**, 0 fail/skip (before the idle test was added) |
+| `node --test --test-concurrency=1 "test/browser/*.test.js"` | PowerShell | PGlite, Chrome | **130/130 (129 existing, including the suites that spawn the real `scripts/professional-demo.js`, plus the new hosted DOC test)** |
+| `git diff --check` | Git Bash | n/a | clean (tracked files, and each new file against an empty file) |
+
+The first `npm run check` on this work failed 2 of 1375: the table count (40 to 41) and the upgrade rehearsal's list of later migrations, both updated for the new migration.
+
+**What can be shown locally now.** Only through the automated tests above, including the real-browser test. No local runner serves the hosted profile, because the profile needs a PostgreSQL URL and the hosted entry never loads PGlite. A local hosted-profile instance with both addresses is H7, and fictional hosted staff and an administrator are H4. The local professional demo (`npm run demo:professionals`) is unchanged.
+
+**Not performed / still unverified**
+- **Real PostgreSQL** (D9): `STEADROUTE_TEST_ENGINE=postgresql` and `npm run test:db` were not run. The grant lock, the `FOR SHARE` check at session start and the cascade have been exercised on PGlite only, which has a single connection, so concurrent authorization and revocation races were not run.
+- **A real hosted boot** with `src/server.js` in the hosted profile, against a database.
+- **Railway, Neon, TLS, the proxy and real `__Host-` behavior on HTTPS domains.** The cookie checks ran on http://127.0.0.1, where Chrome accepts Secure cookies.
+- **Authenticator setup completed end to end on web** for a listing editor only. Reviewer, manager and administrator were checked as far as the authenticator challenge.
+- **No real device or network check.** The grant is a bearer value in an HttpOnly cookie: it demonstrates a presenter-authorized browser, not device identity. Copying that browser's cookie store would carry it until it expires or is revoked.
+
+**Implementation choices for review**
+1. **Database-backed grant.** A shared-schema migration, rather than memory, so revocation survives multiple instances and ends sessions atomically. A service restart keeps the grant.
+2. **One browser at a time; revoke all.** Authorizing replaces any earlier grant, and revocation removes every grant. There is no per-browser list or label.
+3. **Two-hour lifetime**, fixed in code and not configurable. Rotating `HOSTED_DEMO_WORKSTATION_SECRET` does not revoke an issued grant; use **Revoke every authorization**.
+4. **Sessions bound to their grant.** A staff session counts only with the grant it started under. A mismatched or main-site session presented on `doc`, or a DOC session replayed to `web`, is ended rather than ignored, which fails closed.
+5. **No CSRF token on the presenter forms.** Both require the secret in the body, cookies are SameSite=Strict and the CSP has `form-action 'self'`. A cross-site post could still spend rate-limit attempts.
+6. **The web workspace page** lists provider and reviewer destinations only. The hosted administrator sees "no workspace in this build yet" until H4 and H5 decide what the hosted administrator does.
+7. **Cookie names.** The DOC staff session uses `__Host-steadroute-doc-professional`, so the two addresses never share a cookie name, even on one host during local checks.
+
+**Next.** Codex review of H3, then Amber's Git checkpoint. H4 (initialization) needs D2 and D7.
 
 ## H2 Hosted composition root (December 8, reviewed, ready for checkpoint)
 
@@ -16,7 +184,7 @@ Amber extended that exception to the one server-designated fictional administrat
 
 **Codex facility-choice re-review.** The ID-based selection and cross-agency authorization checks passed. One visible-label repair remains before the checkpoint. Agency codes are unique, but agency names may repeat. Two agencies with identical names, different codes, and identically named and coded facilities produced two supervisor option keys and just one distinct visible label in an offline check. Include the unique agency code in the label and cover that case. Independently reran 52 hosted wiring, routing, enrollment, staff and upgrade tests plus three local browser tests. All 55 passed with zero skips. No hosted connection or deployment.
 
-**Codex review — hold the checkpoint.** Independently reran 35 focused hosted wiring, route, startup and local enrollment browser tests. All passed with zero skips. A separate offline check found that two facilities in different agencies can share a code and both generate the same enrollment choice key. Selecting the second resolves to the first facility. Use an unambiguous facility identity for hosted enrollment choices and cover same-code facilities in two agencies before committing. The hosted enrollment routes remain closed. No deployment or real PostgreSQL run.
+**Initial Codex review (resolved below).** Independently reran 35 focused hosted wiring, route, startup and local enrollment browser tests. All passed with zero skips. A separate offline check found that two facilities in different agencies can share a code and both generate the same enrollment choice key. Selecting the second resolves to the first facility. Use an unambiguous facility identity for hosted enrollment choices and cover same-code facilities in two agencies before committing. The hosted enrollment routes remain closed. No deployment or real PostgreSQL run.
 
 **Facility-choice repair (Claude, December 8): unstaged, awaiting Codex review.**
 
@@ -132,7 +300,7 @@ No hosted participant can sign in in practice yet: activation codes are issued o
 
 **Final Codex review.** All three repair findings below are resolved. Independently reran 122 focused tests across configuration, startup, health, both hosted entries, rate limits, Prisma configuration, the PostgreSQL target guard and existing sign-in and activation flows. All passed with zero skips. Real PostgreSQL, successful hosted startup and Railway proxy behavior still await rehearsal. Amber runs the Git checkpoint.
 
-**Codex review — hold the checkpoint.** Independently reran 95 baseline/configuration/entry tests and 24 participant and professional access regressions locally. All 119 passed with zero skips. Three hosted boundaries need repair: require the separate surface-specific secrets from plan §§4–6 at configuration time, keep DOC-only staff out of the web professional MFA flow, and default network rate limits to the socket until the proxy supplying the client address can be trusted. Existing tests accept the current behavior in those cases. Real PostgreSQL, Railway edge behavior and a successful hosted boot remain unverified.
+**Initial Codex review (resolved below).** Independently reran 95 baseline/configuration/entry tests and 24 participant and professional access regressions locally. All 119 passed with zero skips. Three hosted boundaries need repair: require the separate surface-specific secrets from plan §§4–6 at configuration time, keep DOC-only staff out of the web professional MFA flow, and default network rate limits to the socket until the proxy supplying the client address can be trusted. Existing tests accept the current behavior in those cases. Real PostgreSQL, Railway edge behavior and a successful hosted boot remain unverified.
 
 **Repair status (Claude, December 8): all three findings repaired, unstaged, awaiting Codex re-review.** Real PostgreSQL, the Railway edge and a successful hosted boot remain unverified. No hosted connection, provisioning or deployment happened. `.env` and `outputs/` were not touched.
 1. **Surface secrets.** `src/config.js` now requires `HOSTED_DEMO_PRESENTER_KEY` on `web` and `HOSTED_DEMO_WORKSTATION_SECRET` on `doc`.
@@ -221,7 +389,7 @@ Not rerun for the repair: the browser suite (its standard pages are unchanged by
 
 **Final Codex review.** Both repair findings are resolved. Independently ran the target-guard and pinned-revision upgrade tests alongside the three PostgreSQL-only race and upgrade files with the test URL unset. Ten passed (nine offline guard cases and one PGlite workflow upgrade), zero failed, and twenty PostgreSQL cases explicitly skipped. The real-server rehearsal remains pending. Amber runs the Git checkpoint.
 
-**Codex review — hold the checkpoint.** The test-target guard compares raw URL paths. With two fictional URLs, pg resolved the same database name while the guard accepted them as different. Also add the plan §8 item 8 rehearsal that starts with records created through the previous application's workflows. Keep the staged SQL cases for historical backfills. Independently ran the harness, staff, provider, race and upgrade test files with the test URL unset and the fixture engine set to PGlite. Result: 32 passed, 19 PostgreSQL cases skipped, zero failures. Separately applied both SQL fixture stages and all migrations on PGlite. Real PostgreSQL remains unverified. No hosted account was accessed.
+**Initial Codex review (resolved below).** The test-target guard compares raw URL paths. With two fictional URLs, pg resolved the same database name while the guard accepted them as different. Also add the plan §8 item 8 rehearsal that starts with records created through the previous application's workflows. Keep the staged SQL cases for historical backfills. Independently ran the harness, staff, provider, race and upgrade test files with the test URL unset and the fixture engine set to PGlite. Result: 32 passed, 19 PostgreSQL cases skipped, zero failures. Separately applied both SQL fixture stages and all migrations on PGlite. Real PostgreSQL remains unverified. No hosted account was accessed.
 
 **Repair status (Claude, December 8): both findings repaired, unstaged, awaiting Codex re-review.** Real PostgreSQL is still unrun.
 1. **Target guard.** `test/postgresql-harness.js` now resolves both URLs with the installed driver's own `pg/lib/connection-parameters` (pg 8.23.1 / pg-connection-string 2.14.1). That covers percent-decoding, the `host`, `port` and `user` query overrides, this process's `PG*` variables, and the defaults (localhost, 5432, the user's name as the database). It then compares server, port and exact database name. Every spelling of this computer (localhost, 127.x, `::1`, `0.0.0.0`, a Unix socket) counts as one server; DNS aliases are not resolved. The test target is refused before any connection, both when `TEST_DATABASE_URL` is read and again inside `createPostgresqlDatabase` for direct callers. Errors never contain credentials, hosts or database names. The scheme check no longer uses the WHATWG `URL` parser, which rejects forms pg accepts (an empty host). Offline regressions in `test/postgresql-harness.test.js` (now 9 cases, all hosts in `.invalid`): encoded names (`stead%72oute`, fully encoded, `%20`), exact-case names, host and port overrides in both directions, `PG*` fallbacks, the database defaulting to the user, loopback spellings, an unreadable `DATABASE_URL`, and a direct factory call refused before connecting.

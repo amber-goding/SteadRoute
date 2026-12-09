@@ -11,13 +11,21 @@ const roles = {
   SENSITIVE_QUESTION_REVIEWER: "Sensitive-question reviewer", ADMINISTRATOR: "Administrator",
 };
 
-export function professionalCookies(config, workstationOnly = false, mixedWorkstation = false) {
+export function professionalCookies(config, workstationOnly = false, mixedWorkstation = false, hostedDoc = false) {
   const prefix = mixedWorkstation ? "demo-enroll-" : workstationOnly ? "demo-doc-" : config.isProduction ? "__Host-" : "";
+  // The hosted DOC address names its own cookies, so a DOC session can never be mistaken for a main-site one, even when
+  // both addresses share a host name during local checks.
+  const name = hostedDoc ? "steadroute-doc-professional" : "steadroute-professional";
   return {
-    session: `${prefix}steadroute-professional`, challenge: `${prefix}steadroute-professional-challenge`,
-    login: `${prefix}steadroute-professional-login`,
+    session: `${prefix}${name}`, challenge: `${prefix}${name}-challenge`,
+    login: `${prefix}${name}-login`,
     options: { path: "/", httpOnly: true, sameSite: "strict", secure: config.isProduction },
   };
+}
+
+// The cookies of the sign-in mode `auth` was built for.
+export function professionalCookiesFor(config, auth) {
+  return professionalCookies(config, auth.workstationOnly, auth.mixedWorkstation, auth.hostedDoc);
 }
 
 export function professionalSessionView(session, token) {
@@ -33,7 +41,7 @@ export function professionalSessionView(session, token) {
 
 export function professionalRouter(auth, config, { workspaces = null, providerWorkspaces = null } = {}) {
   const router = Router();
-  const cookies = professionalCookies(config, auth.workstationOnly, auth.mixedWorkstation);
+  const cookies = professionalCookiesFor(config, auth);
   const sessionToken = (req) => readCookie(req, cookies.session);
   const challengeToken = (req) => readCookie(req, cookies.challenge);
 
@@ -50,8 +58,9 @@ export function professionalRouter(auth, config, { workspaces = null, providerWo
       res.cookie(cookies.login, token, { ...cookies.options, maxAge: 10 * 60_000 });
     }
     return res.status(status).render("professional/sign-in", {
-      pageTitle: auth.workstationOnly ? "DOC workstation sign-in" : "Professional sign-in",
+      pageTitle: auth.workstationOnly || auth.hostedDoc ? "DOC workstation sign-in" : "Professional sign-in",
       error, notice, isDemo: auth.isDemo, workstationOnly: auth.workstationOnly, mixedWorkstation: auth.mixedWorkstation,
+      hostedDoc: auth.hostedDoc, refusesDoc: auth.refusesAccounts,
       csrf: actionToken("professional-password", token),
     });
   }
@@ -79,7 +88,12 @@ export function professionalRouter(auth, config, { workspaces = null, providerWo
     if (!browser || !sameSecret(req.body?.csrf, actionToken("professional-password", browser))) {
       return renderSignIn(req, res, { status: 403, error: "The sign-in form expired. Enter your details and try again." });
     }
-    const result = await auth.start({ email: req.body.email, password: req.body.password, ip: clientIp(req), previousToken: sessionToken(req) });
+    // On the hosted DOC address, requireWorkstation (src/hosted/workstation.js) has already found this browser's current
+    // grant; the sign-in records the session under that grant, or refuses if it ended meanwhile.
+    const result = await auth.start({
+      email: req.body.email, password: req.body.password, ip: clientIp(req), previousToken: sessionToken(req), workstationGrant: res.locals.workstationGrant,
+    });
+    if (result.status === "workstation") return res.status(403).render("errors/doc-workstation", { pageTitle: "DOC workstation required", hostedDoc: true });
     if (result.status === "limited") {
       return renderSignIn(req, res, { status: 429, error: "Too many sign-in attempts. Wait 15 minutes and try again." });
     }
@@ -136,7 +150,9 @@ export function professionalRouter(auth, config, { workspaces = null, providerWo
     if (auth.workstationOnly) return res.redirect(303, "/staff/queue");
     // Offer only the workspaces the current assignments authorize. A COIII with a single facility and
     // nothing else goes straight to that facility's queue.
-    const destinations = workspaces ? await workspaces.destinations(token).catch(() => null) : null;
+    // On the hosted web address only the provider and reviewer workspaces exist, so facility destinations start empty.
+    const noFacilities = { queues: [], coverage: [], capabilities: [], supervisorAccess: false, enrollment: false };
+    const destinations = workspaces ? await workspaces.destinations(token).catch(() => null) : providerWorkspaces ? noFacilities : null;
     // Provider programs come from verified provider assignments only; a manager role alone adds no intake.
     const provider = providerWorkspaces ? await providerWorkspaces.destinations(token).catch(() => null) : null;
     if (destinations) {

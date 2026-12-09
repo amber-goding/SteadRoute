@@ -1,4 +1,3 @@
-import { demoDocAccount } from "../auth/professional-enrollment.js";
 import { StaffProblem, changed, denied, idPattern, reasonText, stateOf } from "../staff/common.js";
 import { createRunner } from "../staff/transaction.js";
 import { draftPage, draftSummary, locationFor, saveDraft, startDraft } from "./listing-drafts.js";
@@ -38,8 +37,8 @@ const versionOf = (assignment) => assignment.changes[0]?.id ?? "none";
 // verified provider authority from the database (representation.js). Nothing from the browser names a
 // scope: the URL names a candidate program or assignment and the service re-checks it. No applicant,
 // draft, message or attachment content is read here, and none exists in this build for providers.
-export function createProviderWorkspaces({ db, passwordOnlyAccount = demoDocAccount, clock = () => new Date() }) {
-  const { read, atomic } = createRunner({ db, passwordOnlyAccount, clock });
+export function createProviderWorkspaces({ db, passwordOnlyAccount, requireWorkstationGrant = false, clock = () => new Date() }) {
+  const { read, atomic } = createRunner({ db, passwordOnlyAccount, requireWorkstationGrant, clock });
 
   // Programs an actor's grants cover, with the roles held for each.
   async function programsFor(tx, grants) {

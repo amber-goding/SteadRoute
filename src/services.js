@@ -54,33 +54,43 @@ export function enrollmentChoices({ agencies = [], facilities, programs }) {
 
 // `getClient` resolves the Prisma client (lazily in the standard entry, which may have no database). The workspaces and
 // enrollment run their own transactions on a resolved client, so they are built only when `db` is given.
-// `passwordOnlyAccount` is the local fictional workstation exception (PRD section 5, AC09): only the local demo passes
-// it. Without it, professional sign-in always requires the authenticator and every workspace refuses a password-only
-// session. `enrollment` ({ deliver, choices, operatorId }) adds professional enrollment and recovery; `deliver` must
-// deliver or throw, never pretend.
-export function createDatabaseServices({ getClient, db = null, clock = () => new Date(), cookies = null, logger = null, mfaKey = null, passwordOnlyAccount = null, enrollment = null }) {
+// `passwordOnlyAccount` is a password-only exception's account rule (PRD section 5, AC09), and `exception` names where it
+// applies: "local-demo" (the default when a rule is given; only the local demo passes it) or "hosted-doc" (only the
+// hosted composition of the DOC address, checked against `config`). Under "hosted-doc" every scoped service also
+// requires a current workstation grant for each session. Without a rule, professional sign-in always requires the
+// authenticator and every workspace refuses a password-only session. `refuseAccount` (hosted web address) refuses an
+// account before any authenticator challenge. `enrollment` ({ deliver, choices, operatorId }) adds professional
+// enrollment and recovery; `deliver` must deliver or throw, never pretend.
+export function createDatabaseServices({ getClient, db = null, clock = () => new Date(), cookies = null, logger = null, mfaKey = null, passwordOnlyAccount = null, exception = passwordOnlyAccount ? "local-demo" : null, refuseAccount = null, config = null, enrollment = null }) {
   if (typeof getClient !== "function") throw new Error("The database services need a Prisma client source (getClient).");
   if (passwordOnlyAccount !== null && typeof passwordOnlyAccount !== "function") throw new Error("passwordOnlyAccount must be a predicate.");
+  if (exception !== null && !passwordOnlyAccount) throw new Error("A password-only exception needs its account rule.");
   if (passwordOnlyAccount && !mfaKey) throw new Error("The local workstation exception needs the professional sign-in key.");
+  if (exception === "hosted-doc" && !(config?.isHostedDemo && config.hostedSurface === "doc")) {
+    throw new Error("The hosted DOC exception applies only to the hosted fictional demonstration's DOC address.");
+  }
+  if (refuseAccount !== null && (typeof refuseAccount !== "function" || !mfaKey || exception !== null)) throw new Error("An account refusal needs authenticator sign-in without an exception.");
   if (enrollment && (!db || !mfaKey || typeof enrollment.deliver !== "function" || !Array.isArray(enrollment.choices))) {
     throw new Error("Professional enrollment needs a resolved database client, the professional sign-in key, a delivery function and scope choices.");
   }
   const workstationRule = passwordOnlyAccount ?? NO_PASSWORD_ONLY;
+  const requireWorkstationGrant = exception === "hosted-doc";
   const catalog = createDatabaseCatalog(getClient, { clock });
   const participantStore = createDatabaseParticipantStore(getClient);
   const participantAuth = createParticipantAuth(participantStore, { clock });
   const participantEnrollment = createParticipantEnrollment(participantStore, { clock });
   const savedPrograms = cookies ? createSavedPrograms({ store: participantStore, auth: participantAuth, catalog, cookies, logger }) : null;
+  const authOptions = exception === "local-demo" ? { isDemo: true, passwordOnlyAccount }
+    : exception === "hosted-doc" ? { passwordOnlyAccount, exception }
+      : refuseAccount ? { refuseAccount } : {};
   const professionalAuth = mfaKey
-    ? createProfessionalAuth(createProfessionalDatabaseStore(getClient, participantStore.consumeAttempt), {
-      key: mfaKey, clock, ...(passwordOnlyAccount && { isDemo: true, passwordOnlyAccount }),
-    })
+    ? createProfessionalAuth(createProfessionalDatabaseStore(getClient, participantStore.consumeAttempt), { key: mfaKey, clock, ...authOptions })
     : null;
   const professionalEnrollment = enrollment
     ? createProfessionalEnrollment({ db, deliver: enrollment.deliver, choices: enrollment.choices, operatorId: enrollment.operatorId ?? null,
-      consumeAttempt: participantStore.consumeAttempt, passwordOnlyAccount: workstationRule, clock })
+      consumeAttempt: participantStore.consumeAttempt, passwordOnlyAccount: workstationRule, requireWorkstationGrant, clock })
     : null;
-  const staffWorkspaces = db ? createStaffWorkspaces({ db, passwordOnlyAccount: workstationRule, clock }) : null;
-  const providerWorkspaces = db ? createProviderWorkspaces({ db, passwordOnlyAccount: workstationRule, clock }) : null;
+  const staffWorkspaces = db ? createStaffWorkspaces({ db, passwordOnlyAccount: workstationRule, requireWorkstationGrant, clock }) : null;
+  const providerWorkspaces = db ? createProviderWorkspaces({ db, passwordOnlyAccount: workstationRule, requireWorkstationGrant, clock }) : null;
   return { catalog, participantStore, participantAuth, participantEnrollment, savedPrograms, professionalAuth, professionalEnrollment, staffWorkspaces, providerWorkspaces };
 }

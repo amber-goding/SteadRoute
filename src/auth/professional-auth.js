@@ -27,13 +27,37 @@ function makeRecoveryCodes() {
   return Array.from({ length: 8 }, () => randomBytes(12).toString("hex"));
 }
 
-export function createProfessionalAuth(store, { key, isDemo = false, workstationOnly = false, passwordOnlyAccount, clock = () => new Date() }) {
-  if (passwordOnlyAccount && !isDemo) throw new Error("Password-only demo accounts require the local fictional workstation.");
+// The password-only exceptions (PRD section 5, AC09). Each is fictional-only and names where it applies:
+// - "local-demo": the local fictional workstation listener (loopback only, never production or database mode).
+// - "hosted-doc": the hosted fictional demonstration's DOC address. Every password-only session there is started under,
+//   and counts only while, a current presenter-authorized workstation grant (src/hosted/workstation.js), and no
+//   authenticator path exists on that address.
+export const PASSWORD_ONLY_SCOPES = Object.freeze(["local-demo", "hosted-doc"]);
+
+// A password-only session's workstation grant check. A session started under a grant counts only while that grant is
+// current; where a grant is required (hosted DOC), a session without one never counts.
+export function workstationGrantCurrent(session, now, required) {
+  if (!session.workstationGrantHash) return !required;
+  return !!session.workstationGrant && session.workstationGrant.expiresAt > now;
+}
+
+// `refuseAccount` (hosted web address): accounts that may not sign in here at all, refused after the password check and
+// before any authenticator challenge or session is created, and refused again on every session read.
+export function createProfessionalAuth(store, { key, isDemo = false, workstationOnly = false, passwordOnlyAccount, exception = passwordOnlyAccount ? "local-demo" : null, refuseAccount = null, clock = () => new Date() }) {
+  if (exception !== null && !PASSWORD_ONLY_SCOPES.includes(exception)) throw new Error("Unknown password-only exception scope.");
+  if (exception !== null && typeof passwordOnlyAccount !== "function") throw new Error("A password-only exception needs its account rule.");
+  if (exception === "local-demo" && !isDemo) throw new Error("Password-only demo accounts require the local fictional workstation.");
+  if (exception === "hosted-doc" && (isDemo || workstationOnly || refuseAccount)) throw new Error("The hosted DOC exception cannot be combined with the local demonstration modes or an account refusal.");
+  if (refuseAccount !== null && (typeof refuseAccount !== "function" || isDemo || workstationOnly || exception !== null)) throw new Error("An account refusal applies only to authenticator sign-in.");
   if (workstationOnly && (!isDemo || !store.isDemoFacilityOfficer)) throw new Error("Workstation access requires the fictional DOC store.");
-  const authenticator = workstationOnly ? null : createAuthenticator(key);
+  const hostedDoc = exception === "hosted-doc";
+  // The hosted DOC address has no authenticator path: every sign-in there is password-only or refused.
+  const authenticator = workstationOnly || hostedDoc ? null : createAuthenticator(key);
   let passwordChecks = 0;
 
-  async function start({ email, password, ip, previousToken }) {
+  async function start({ email, password, ip, previousToken, workstationGrant }) {
+    // Hosted DOC: no sign-in attempt is even counted without this browser's workstation grant.
+    if (hostedDoc && !isToken(workstationGrant)) return { status: "workstation" };
     const now = clock();
     const address = typeof email === "string" && email.length <= 254 ? email.trim().toLowerCase() : "";
     const window = new Date(Math.floor(+now / PROFESSIONAL_IDLE_MS) * PROFESSIONAL_IDLE_MS);
@@ -54,17 +78,23 @@ export function createProfessionalAuth(store, { key, isDemo = false, workstation
       passwordChecks -= 1;
     }
     if (!verified) return { status: "invalid" };
+    const passwordOnly = workstationOnly || !!passwordOnlyAccount?.(account);
+    // Hosted DOC: an account outside the exception (provider, reviewer, administrator or mixed roles) gets the same
+    // generic answer and no challenge. Hosted web: a DOC-only account is refused before any challenge exists.
+    if ((hostedDoc && !passwordOnly) || (!passwordOnly && refuseAccount?.(account))) return { status: "invalid" };
     const token = newToken();
     const createdAt = clock();
     await store.pruneSessions(createdAt);
-    if (workstationOnly || passwordOnlyAccount?.(account)) {
+    if (passwordOnly) {
       if (!accountIsActive(account, createdAt) || (workstationOnly && !store.isDemoFacilityOfficer(account)) || account.credential.revision !== verifiedRevision) {
         return { status: "invalid" };
       }
-      await store.startWorkstationSession({
+      const started = await store.startWorkstationSession({
         tokenHash: tokenDigest(token), accountId: account.id, revision: verifiedRevision, workstationOnly: true,
-        createdAt, lastActivityAt: createdAt,
+        createdAt, lastActivityAt: createdAt, ...(hostedDoc && { workstationGrantHash: tokenDigest(workstationGrant) }),
       }, isToken(previousToken) ? tokenDigest(previousToken) : null);
+      // The store refuses a hosted session whose grant was revoked or expired before the session could be recorded.
+      if (started === false) return { status: "workstation" };
       return { status: "ok", token, passwordComplete: true };
     }
     await store.createChallenge({
@@ -76,10 +106,17 @@ export function createProfessionalAuth(store, { key, isDemo = false, workstation
   }
 
   async function inspectChallenge(token) {
-    if (workstationOnly || !isToken(token)) return null;
+    if (!authenticator || !isToken(token)) return null;
     const now = clock();
-    const challenge = await store.findChallenge(tokenDigest(token), now);
+    const hash = tokenDigest(token);
+    const challenge = await store.findChallenge(hash, now);
     if (!validChallenge(challenge, now)) return null;
+    // Hosted web: the account rule is judged again on its current assignments. A challenge whose account became
+    // DOC-only after the password step is discarded without revealing its setup key.
+    if (refuseAccount?.(challenge.account)) {
+      await store.deleteChallenge(hash);
+      return null;
+    }
     return {
       setupKey: challenge.setupCiphertext ? authenticator.setupKey(challenge.accountId, challenge.setupCiphertext) : null,
       expiresIn: +challenge.expiresAt - +now,
@@ -87,11 +124,18 @@ export function createProfessionalAuth(store, { key, isDemo = false, workstation
   }
 
   async function verifyFactor({ token, code, method, previousToken }) {
-    if (workstationOnly || !isToken(token)) return { status: "expired" };
+    if (!authenticator || !isToken(token)) return { status: "expired" };
     const hash = tokenDigest(token);
     return store.withChallenge(hash, clock, async (challenge, records) => {
       const now = clock();
       if (!validChallenge(challenge, now)) return { status: "expired" };
+      // Hosted web: judged again inside the transaction that would complete the challenge, on the account and current
+      // assignments read under the challenge and credential locks. A refused account changes no credential, uses no
+      // recovery code and gets no session; the challenge is discarded.
+      if (refuseAccount?.(challenge.account)) {
+        await records.discard(challenge);
+        return { status: "expired" };
+      }
       const { account, accountId, setupCiphertext } = challenge;
       const { credential } = account;
       const input = typeof code === "string" && code.length <= 40 ? code.trim() : "";
@@ -136,8 +180,8 @@ export function createProfessionalAuth(store, { key, isDemo = false, workstation
     if (!session) return null;
     const { account } = session;
     const validMethod = session.workstationOnly
-      ? (workstationOnly && store.isDemoFacilityOfficer(account)) || passwordOnlyAccount?.(account)
-      : !workstationOnly && account?.credential?.confirmedAt;
+      ? ((workstationOnly && store.isDemoFacilityOfficer(account)) || !!passwordOnlyAccount?.(account)) && workstationGrantCurrent(session, now, hostedDoc)
+      : !!authenticator && !!account?.credential?.confirmedAt && !refuseAccount?.(account);
     if (!accountIsActive(account, now) || !validMethod || session.revision !== account.credential.revision) {
       await store.deleteSession(tokenHash);
       return null;
@@ -153,7 +197,7 @@ export function createProfessionalAuth(store, { key, isDemo = false, workstation
   }
 
   return {
-    isDemo, workstationOnly, mixedWorkstation: !!passwordOnlyAccount, start, inspectChallenge, verifyFactor, readSession,
+    isDemo, workstationOnly, mixedWorkstation: exception === "local-demo", hostedDoc, refusesAccounts: !!refuseAccount, start, inspectChallenge, verifyFactor, readSession,
     async continueSession(token) {
       if (!await readSession(token)) return false;
       const now = clock();

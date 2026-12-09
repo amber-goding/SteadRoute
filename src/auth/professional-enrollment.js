@@ -42,7 +42,8 @@ function canGrant(actor, role, scopeId, organizationId) {
 }
 
 // Only this controlled, fictional delivery lane is wired. Scope choices are server-owned.
-export function createProfessionalEnrollment({ db, choices, deliver, consumeAttempt, operatorId, passwordOnlyAccount = demoDocAccount, clock = () => new Date() }) {
+export function createProfessionalEnrollment({ db, choices, deliver, consumeAttempt, operatorId, passwordOnlyAccount, requireWorkstationGrant = false, clock = () => new Date() }) {
+  if (typeof passwordOnlyAccount !== "function") throw new Error("Professional enrollment needs the composition's password-only rule.");
   async function atomic(work) {
     for (let attempt = 0; ; attempt++) {
       try { return await db.$transaction(work, { isolationLevel: "Serializable" }); }
@@ -63,7 +64,7 @@ export function createProfessionalEnrollment({ db, choices, deliver, consumeAtte
       !existing._count.accessAssignments && !existing._count.enrollmentSubject;
   }
   async function actorFor(tx, token, now) {
-    const actor = await verifiedActor(tx, token, now, passwordOnlyAccount);
+    const actor = await verifiedActor(tx, token, now, passwordOnlyAccount, { requireWorkstationGrant });
     requireAccess(actor);
     return actor;
   }

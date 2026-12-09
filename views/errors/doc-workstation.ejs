@@ -1,7 +1,11 @@
 <%- include("../partials/top") %>
 <section class="measure">
   <h1>DOC workstation required</h1>
+<% if (locals.hostedDoc) { %>
+  <p>This browser is not the authorized demonstration workstation, or its authorization ended. Facility staff work opens only in the browser the presenter authorized.</p>
+<% } else { %>
   <p>This connection is outside the approved demo workstation. Open the DOC workspace from the facility workstation.</p>
+<% } %>
   <p><a href="/">Go to the home page</a></p>
 </section>
 <%- include("../partials/bottom") %>

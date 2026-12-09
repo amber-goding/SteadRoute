@@ -2,18 +2,18 @@ import express, { Router } from "express";
 import { actionToken, readCookie } from "../auth/browser-tokens.js";
 import { sameSecret } from "../auth/secrets.js";
 import { StaffProblem } from "../staff/workspaces.js";
-import { professionalCookies, professionalSessionView } from "./professional.js";
+import { professionalCookiesFor, professionalSessionView } from "./professional.js";
 
 const form = express.urlencoded({ extended: false, limit: "2kb", parameterLimit: 4 });
 const when = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Phoenix" });
 const formatTime = (value) => (value ? `${when.format(value)} MST` : "");
 
-// Facility-scoped COIII and supervisor workspaces for the fictional enrollment demo. app.js mounts this
-// behind the approved-workstation gate. Scope comes only from the signed-in account's current assignments:
+// Facility-scoped COIII and supervisor workspaces: the local fictional enrollment demo and the hosted DOC address.
+// app.js mounts this behind the approved-workstation gate (local) or the presenter-authorized workstation grant (hosted). Scope comes only from the signed-in account's current assignments:
 // the URL names a candidate and the service re-checks it; form fields never name a facility or role.
 export function staffRouter(auth, workspaces, config) {
   const router = Router();
-  const { session: cookie } = professionalCookies(config, false, true);
+  const { session: cookie } = professionalCookiesFor(config, auth);
   const sessionToken = (req) => readCookie(req, cookie);
   const notAvailable = () => new StaffProblem("denied", "This workspace isn't available.");
 

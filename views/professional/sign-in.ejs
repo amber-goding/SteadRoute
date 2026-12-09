@@ -2,7 +2,9 @@
 <section class="measure">
   <h1><%= pageTitle %></h1>
   <% if (workstationOnly) { %><p>Fictional DOC facility workstation. Sign in with your individual demo staff account.</p>
+  <% } else if (locals.hostedDoc) { %><p>Fictional DOC facility workstation. Facility COIIIs and supervisors sign in with their own fictional account and password. Other roles use the main demonstration address.</p>
   <% } else if (isDemo) { %><p>Fictional demo. Use only your demo account.</p><% } %>
+  <% if (locals.refusesDoc) { %><p>Provider, reviewer and administrator accounts sign in here with an authenticator app. DOC facility staff sign in at the simulated DOC workstation instead.</p><% } %>
   <% if (notice) { %><p role="status"><%= notice %></p><% } %>
   <% if (error) { %><p class="error-summary" role="alert" tabindex="-1" autofocus><%= error %></p><% } %>
   <form method="post" action="/professional/sign-in">
@@ -15,7 +17,7 @@
       <label for="professional-password">Password</label>
       <input class="input" type="password" id="professional-password" name="password" autocomplete="current-password" required>
     </div>
-    <button class="button button--primary" type="submit"><%= workstationOnly || mixedWorkstation ? "Sign in" : "Continue to authenticator" %></button>
+    <button class="button button--primary" type="submit"><%= workstationOnly || mixedWorkstation || locals.hostedDoc ? "Sign in" : "Continue to authenticator" %></button>
   </form>
   <% if (locals.professionalEnrollment) { %><p><a href="/professional/access">Enrollment and account recovery</a></p><% } %>
 </section>

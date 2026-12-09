@@ -1,4 +1,3 @@
-import { demoDocAccount } from "../auth/professional-enrollment.js";
 import { examplesForFacility } from "./queue-examples.js";
 import { StaffProblem, changed, denied, holds, idPattern, reasonText, stateOf } from "./common.js";
 import { createRunner } from "./transaction.js";
@@ -27,8 +26,8 @@ const assignmentFields = {
 // Facility-scoped COIII and supervisor workspaces. Every call re-reads the signed-in account inside a
 // transaction (verifiedActor) and checks the actor's own current assignments; nothing from the browser
 // grants a scope. No applicant, draft, message or attachment content is read here.
-export function createStaffWorkspaces({ db, passwordOnlyAccount = demoDocAccount, clock = () => new Date() }) {
-  const { read, atomic } = createRunner({ db, passwordOnlyAccount, clock });
+export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstationGrant = false, clock = () => new Date() }) {
+  const { read, atomic } = createRunner({ db, passwordOnlyAccount, requireWorkstationGrant, clock });
 
   // Capability-management delegation applies to COIII rows only. A delegation stays on record while its
   // assignment is suspended but cannot be used then; the supervisor can still revoke it.

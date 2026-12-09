@@ -1,16 +1,22 @@
-// The hosted fictional demonstration's composition root (deployment plan H2). Both surfaces build the same services
-// from the one Prisma database through the shared builder; src/app.js decides what each surface mounts. This module
-// imports no PGlite engine, fixture, seed, in-memory demo store or local mailbox code.
+// The hosted fictional demonstration's composition root (deployment plan H2, H3). Both surfaces build their services from
+// the one Prisma database through the shared builder; src/app.js decides what each surface mounts. This module imports
+// no PGlite engine, fixture, seed, in-memory demo store or local mailbox code.
 //
-// Wired here, mounted later:
-// - Professional sign-in always requires the authenticator: no password-only exception exists in this composition,
-//   so the staff, provider and enrollment services refuse a password-only session even if one were presented. The web
-//   address keeps /professional closed until DOC-only staff are refused before any authenticator challenge, and the
-//   DOC address keeps staff actions closed until the workstation grant exists (H3).
-// - Enrollment has no delivery lane until the presenter mailbox exists (H5). Its delivery function refuses, so an
-//   issued invitation or reset is revoked and reported as unsent; nothing pretends a message was delivered.
+// Sign-in rules per surface (PRD section 5 hosted amendment, AC09):
+// - doc: the hosted DOC exception. Only a fictional account whose every current assignment is a facility COIII or
+//   supervisor role signs in, with its own password and no authenticator, and only in the browser holding the
+//   presenter-authorized workstation grant (src/hosted/workstation.js). Every staff service requires a password-only
+//   session started under a current grant; authenticator sessions do not count here.
+// - web: authenticator sign-in for providers, reviewers and administrators. A DOC-only account is refused after the
+//   password check and before any authenticator challenge or session exists, and every workspace refuses a
+//   password-only session.
+// Enrollment has no delivery lane until the presenter mailbox exists (H5). Its delivery function refuses, so an issued
+// invitation or reset is revoked and reported as unsent; nothing pretends a message was delivered. Its routes stay
+// closed on both surfaces until then.
 import { participantCookies } from "../auth/participant-cookies.js";
+import { demoDocAccount } from "../auth/professional-enrollment.js";
 import { createDatabaseServices, enrollmentChoices } from "../services.js";
+import { createWorkstationGrants } from "./workstation.js";
 
 export const HOSTED_DELIVERY_UNAVAILABLE = "Hosted message delivery is not available until the presenter mailbox exists (deployment plan H5).";
 export async function hostedDeliveryUnavailable() {
@@ -34,14 +40,22 @@ export async function createHostedServices({ config, getClient, db, logger, cloc
   if (!config?.isHostedDemo) throw new Error("The hosted composition runs only in the hosted fictional demonstration profile.");
   if (!config.professionalMfaKey) throw new Error("The hosted composition needs PROFESSIONAL_MFA_KEY.");
   if (!db) throw new Error("The hosted composition needs the resolved database client.");
+  if (!logger) throw new Error("The hosted composition needs a logger.");
+  const doc = config.hostedSurface === "doc";
+  if (!doc && config.hostedSurface !== "web") throw new Error("The hosted composition needs a known surface.");
+  if (doc && !config.surfaceSecret) throw new Error("The hosted DOC address needs HOSTED_DEMO_WORKSTATION_SECRET.");
   const services = createDatabaseServices({
-    getClient, db, logger, clock, cookies: participantCookies(config),
+    getClient, db, logger, clock, config, cookies: participantCookies(config),
     mfaKey: Buffer.from(config.professionalMfaKey, "base64url"),
+    ...(doc ? { passwordOnlyAccount: demoDocAccount, exception: "hosted-doc" } : { refuseAccount: demoDocAccount }),
     enrollment: { deliver: hostedDeliveryUnavailable, choices: await readEnrollmentChoices(db), operatorId: null },
   });
-  // Fail closed if a later edit ever routes the local exception into this composition.
-  if (services.professionalAuth.isDemo || services.professionalAuth.workstationOnly || services.professionalAuth.mixedWorkstation) {
-    throw new Error("The hosted composition must not carry the local workstation exception.");
-  }
-  return services;
+  // Fail closed if a later edit ever routes the local exception into this composition, or swaps the surfaces' rules.
+  const auth = services.professionalAuth;
+  if (auth.isDemo || auth.workstationOnly || auth.mixedWorkstation) throw new Error("The hosted composition must not carry the local workstation exception.");
+  if (doc ? !auth.hostedDoc || auth.refusesAccounts : auth.hostedDoc || !auth.refusesAccounts) throw new Error("The hosted sign-in rules do not match the configured surface.");
+  const workstationGrants = doc
+    ? createWorkstationGrants({ db, secret: config.surfaceSecret, consumeAttempt: services.participantStore.consumeAttempt, logger, clock })
+    : null;
+  return { ...services, workstationGrants };
 }

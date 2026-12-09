@@ -328,7 +328,8 @@ export function loadConfig(env = process.env) {
   Object.defineProperty(config, "demoPasswords", { value: Object.freeze(demoPasswords), enumerable: false });
   Object.defineProperty(config, "demoEnrollmentStaffPassword", { value: demoEnrollmentStaffPassword, enumerable: false });
   Object.defineProperty(config, "professionalMfaKey", { value: professionalMfaKey, enumerable: false });
-  // The hosted surface's own secret (presenter key on web, workstation secret on doc). Validated now; used by H3/H5.
+  // The hosted surface's own secret: the DOC workstation setup secret on doc (src/hosted/workstation.js, H3), and the
+  // presenter console key on web (H5, not built yet).
   Object.defineProperty(config, "surfaceSecret", { value: surfaceSecret, enumerable: false });
   return Object.freeze(config);
 }

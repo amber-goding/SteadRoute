@@ -9,7 +9,7 @@ import {
   NOTE_LIMIT, WAIT_CHOICES, WAIT_CHOICE_LABELS, WAIT_DEFS, WAIT_ERROR_ORDER, choiceName, daysName, describeWaitStrings, echoWaits, noteName, supportName as waitSupportName, waitDiffers,
 } from "../provider/listing-waits.js";
 import { LIFECYCLE_LIMITS } from "../provider/listing-lifecycle.js";
-import { professionalCookies, professionalSessionView } from "./professional.js";
+import { professionalCookiesFor, professionalSessionView } from "./professional.js";
 
 // Six fields at most (token, reason, confirmation, version) plus room for a spoofed field, which is ignored.
 const form = express.urlencoded({ extended: false, limit: "2kb", parameterLimit: 6 });
@@ -30,13 +30,13 @@ const day = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "A
 const formatTime = (value) => (value ? `${when.format(value)} MST` : "");
 const formatDay = (value) => (value ? day.format(value) : "");
 
-// Provider workspaces for the fictional enrollment demo. app.js mounts this behind the same approved
-// workstation gate as the staff workspaces. Scope comes only from the signed-in account's current,
+// Provider workspaces: the local fictional enrollment demo, behind the same approved workstation gate as the staff
+// workspaces, and the hosted web address, with authenticator sessions only. Scope comes only from the signed-in account's current,
 // verified provider assignments: the URL names a candidate and the service re-checks it, and form fields
 // never name a program, organization or role.
 export function providerRouter(auth, workspaces, config) {
   const router = Router();
-  const { session: cookie } = professionalCookies(config, false, true);
+  const { session: cookie } = professionalCookiesFor(config, auth);
   const sessionToken = (req) => readCookie(req, cookie);
   const notAvailable = () => new StaffProblem("denied", "This workspace isn't available.");
 

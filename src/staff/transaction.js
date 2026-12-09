@@ -6,7 +6,10 @@ import { StaffProblem, changed } from "./common.js";
 // Every call re-reads the signed-in account inside the transaction (verifiedActor), so account status, current
 // assignments, credential revision, session limits and the sign-in method are judged where the work happens.
 // A session that no longer verifies is ended, so it cannot silently resume if authority later returns.
-export function createRunner({ db, passwordOnlyAccount, clock = () => new Date() }) {
+// `passwordOnlyAccount` is required (the composition states its exception, or NO_PASSWORD_ONLY); with
+// `requireWorkstationGrant` (hosted DOC address) only sessions started under a current workstation grant count.
+export function createRunner({ db, passwordOnlyAccount, requireWorkstationGrant = false, clock = () => new Date() }) {
+  if (typeof passwordOnlyAccount !== "function") throw new Error("The scoped services need the composition's password-only rule.");
   async function endSession(token) {
     if (isToken(token)) await db.professionalSession.deleteMany({ where: { tokenHash: tokenDigest(token) } });
   }
@@ -16,7 +19,7 @@ export function createRunner({ db, passwordOnlyAccount, clock = () => new Date()
       try {
         return await db.$transaction(async (tx) => {
           const now = clock();
-          const actor = await verifiedActor(tx, token, now, passwordOnlyAccount);
+          const actor = await verifiedActor(tx, token, now, passwordOnlyAccount, { requireWorkstationGrant });
           if (!actor) throw new StaffProblem("session", "Your session ended.");
           return work(tx, actor, now);
         }, options);

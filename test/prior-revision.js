@@ -216,7 +216,7 @@ export async function rehearsePriorRevision(t, database) {
   assert.deepEqual(prior.migrations.map((m) => m.name), current.migrations.slice(0, prior.migrations.length).map((m) => m.name));
   for (const [index, migration] of prior.migrations.entries()) assert.equal(lf(migration.sql), lf(current.migrations[index].sql), `${migration.name} changed since the pinned revision`);
   assert.deepEqual(later.map((m) => m.name), ["20261212120000_listing_lifecycle_statuses", "20261212120100_listing_draft_lifecycle",
-    "20261213120000_listing_reentry_proposals", "20261214120000_listing_wait_proposals"]);
+    "20261213120000_listing_reentry_proposals", "20261214120000_listing_wait_proposals", "20261215120000_hosted_workstation_grants"]);
 
   // The two module sets really are different revisions: the lifecycle workflow and its table exist only in the current one.
   assert.equal(prior.review.withdraw, undefined, "the pinned revision's helpers have no withdrawal");

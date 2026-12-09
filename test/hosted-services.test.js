@@ -6,7 +6,6 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import * as fixtures from "../prisma/seed-data.js";
 import { createLogger } from "../src/logger.js";
-import { checkedInMigrationNames, createHostedHealthChecks, hostedStartupProblems } from "../src/hosted/checks.js";
 import { HOSTED_DELIVERY_UNAVAILABLE, createHostedServices, readEnrollmentChoices } from "../src/hosted/services.js";
 import { NO_PASSWORD_ONLY, createDatabaseServices, enrollmentChoices, facilityChoiceKey } from "../src/services.js";
 import { AccessProblem, passwordOnlyDemoAccounts } from "../src/auth/professional-enrollment.js";
@@ -15,6 +14,7 @@ import { CHOICE, CONDITIONS, supportName } from "../src/provider/listing-reentry
 import { allChecks, grantEditor, LOCATION, openRow, phoenixDay, plain, reviewTeam, saveDraft, startDraft, submit } from "./provider-review-fixture.js";
 import { address, facilityKey, phrase, setup, web } from "./enrollment-fixture.js";
 import { hostedTestEnv, startTestServer, testConfig } from "./helpers.js";
+import { hostedSurface } from "./hosted-fixture.js";
 
 // Deployment plan H2: one shared builder (src/services.js) composes every database-backed service, for the hosted
 // entry (src/hosted/services.js) and the local professional demo (scripts/lib/professional-demo.js). Each case uses
@@ -30,37 +30,9 @@ const WORDING = "Accepts people returning from incarceration";
 const TOKEN_CONDITION = "ZZ-H2-PROPOSED-CONDITION";
 const TOKEN_SUPPORT = "ZZ-H2-PROPOSED-SUPPORT";
 const silent = createLogger({ silent: true });
-const PASSING = async () => ({ status: "pass" });
 
-// The migration history Prisma would have written. The local demo applies the checked-in migrations itself, so the
-// test records that history (a labeled test fixture) before running the real hosted startup guard.
-async function recordMigrationHistory(db) {
-  await db.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "_prisma_migrations" ("id" VARCHAR(36) PRIMARY KEY NOT NULL, "checksum" VARCHAR(64) NOT NULL,
-    "finished_at" TIMESTAMPTZ, "migration_name" VARCHAR(255) NOT NULL, "logs" TEXT, "rolled_back_at" TIMESTAMPTZ,
-    "started_at" TIMESTAMPTZ NOT NULL DEFAULT now(), "applied_steps_count" INTEGER NOT NULL DEFAULT 0)`);
-  const [{ count }] = await db.$queryRawUnsafe('SELECT count(*)::int AS count FROM "_prisma_migrations"');
-  if (count > 0) return;
-  for (const name of checkedInMigrationNames()) {
-    await db.$executeRawUnsafe(`INSERT INTO "_prisma_migrations" (id, checksum, finished_at, migration_name, applied_steps_count)
-      VALUES (gen_random_uuid()::text, $1, now(), $2, 1)`, "0".repeat(64), name);
-  }
-}
-
-// The hosted composition exactly as src/server.js builds it after its startup guards, on the local demo's database and
-// on the demo's explicit fixture clock (so sessions are judged at the same instant on both).
-async function hosted(t, w, surface) {
-  const config = testConfig(hostedTestEnv(surface));
-  const getClient = async () => w.db;
-  await recordMigrationHistory(w.db);
-  assert.deepEqual(await hostedStartupProblems(getClient, { logger: silent }), [], "the shared fictional database passes the real hosted startup guard");
-  const services = await createHostedServices({ config, getClient, db: w.db, logger: silent, clock: () => w.now() });
-  const server = await startTestServer({ config, checkDatabase: PASSING, checkHosted: createHostedHealthChecks(getClient, { logger: silent }), ...services });
-  t.after(server.close);
-  const send = (pathname, { method = "GET", cookie, body } = {}) => fetch(server.baseUrl + pathname, {
-    method, redirect: "manual", ...(body && { body: new URLSearchParams(body) }), headers: cookie ? { Cookie: cookie } : {},
-  });
-  return { config, services, base: server.baseUrl, send };
-}
+// The hosted composition exactly as src/server.js builds it (test/hosted-fixture.js), on the local demo's database.
+const hosted = (t, w, surface) => hostedSurface(t, w, surface);
 // A professional session presented the way a browser would carry it on either address: the hosted production cookie
 // name and the local demo's cookie name.
 const sessionCookies = (token) => `__Host-steadroute-professional=${token}; demo-enroll-steadroute-professional=${token}`;
@@ -126,7 +98,7 @@ describe("the shared builder on one database", () => {
     assert.ok(JSON.stringify(await w.demo.catalog.getProfile(LOCATION)).includes(TOKEN_CONDITION));
   });
 
-  it("keeps facility scope through the existing authorized workflow, while the hosted DOC and web addresses stay closed to staff", async (t) => {
+  it("keeps facility scope through the existing authorized workflow, while the hosted DOC address refuses staff without a workstation grant and the web address keeps staff routes closed", async (t) => {
     const w = await web(t);
     // Administrator invites a Saguaro supervisor; the supervisor invites a Saguaro COIII (local approved workstation).
     const supervisor = await w.onboard(w.admin.session, address("sup.h2"), facilityKey("SUPERVISOR", "saguaro"), "Fictional H2 Supervisor");
@@ -141,25 +113,30 @@ describe("the shared builder on one database", () => {
     const web_ = await hosted(t, w, "web");
     const counts = async () => JSON.stringify({ challenges: await w.db.professionalChallenge.count(), sessions: await w.db.professionalSession.count() });
     const before = await counts();
-    const staffPaths = ["/staff", `/staff/queue/${SAGUARO}`, `/staff/coverage/${SAGUARO}`, "/professional", "/professional/sign-in", "/professional/access", "/professional/access/manage", "/demo-staff", "/provider"];
-    for (const origin of [doc, web_]) {
-      for (const p of staffPaths) {
+    // H3: the DOC address refuses every staff route without this browser's workstation grant; the web address never
+    // serves facility staff routes or (until H5) enrollment. Sign-in on the web address, which H3 opens, is covered with
+    // its refusal of DOC-only accounts in test/hosted-workstation.test.js.
+    const staffPaths = ["/staff", `/staff/queue/${SAGUARO}`, `/staff/coverage/${SAGUARO}`, "/professional/access", "/professional/access/manage", "/demo-staff"];
+    const docOnly = ["/professional", "/professional/sign-in", "/provider"];
+    for (const [origin, paths] of [[doc, [...staffPaths, ...docOnly]], [web_, staffPaths]]) {
+      for (const p of paths) {
         const response = await origin.send(p, { cookie: sessionCookies(officer.session) });
         assert.equal(response.status, 403, `${origin.config.hostedSurface} ${p}`);
         assert.equal(response.headers.get("set-cookie"), null, `${origin.config.hostedSurface} ${p}`);
       }
-      // The COIII's correct password on either address: no challenge, no session, no authenticator setup.
-      const signIn = await origin.send("/professional/sign-in", { method: "POST", body: { email: officer.email, password: officer.password } });
-      assert.equal(signIn.status, 403);
-      assert.equal(signIn.headers.get("set-cookie"), null);
     }
+    // The COIII's correct password on the DOC address without a grant: no challenge, no session.
+    const signIn = await doc.send("/professional/sign-in", { method: "POST", body: { email: officer.email, password: officer.password } });
+    assert.equal(signIn.status, 403);
+    assert.equal(signIn.headers.get("set-cookie"), null);
     assert.equal(await counts(), before, "no challenge or session was created on either hosted address");
     const entry = await doc.send("/");
     assert.equal(entry.status, 200);
     assert.match(plain(await entry.text()), /Simulated approved DOC workstation/);
 
-    // Service level: the hosted composition carries no password-only exception, so the COIII's local workstation
-    // session is refused (and ended, failing closed) even when presented straight to the service.
+    // Service level: the hosted DOC composition counts only password-only sessions started under a current workstation
+    // grant, so the COIII's local workstation session is refused (and ended, failing closed) even when presented
+    // straight to the service.
     await assert.rejects(doc.services.staffWorkspaces.destinations(officer.session), (error) => error instanceof StaffProblem && error.kind === "session");
     const officerId = (await w.db.account.findUnique({ where: { organizationalEmail: officer.email } })).id;
     assert.equal(await w.db.professionalSession.count({ where: { accountId: officerId } }), 0);
@@ -184,7 +161,8 @@ describe("the shared builder on one database", () => {
     await assert.rejects(services.professionalEnrollment.enrollment({ session: w.admin.session, email: address("sup2.h2"), name: "Fictional", choice: facilityKey("SUPERVISOR", "saguaro"), ip: "fictional" }),
       (error) => error instanceof AccessProblem);
     assert.equal(await w.db.professionalAccessCase.count(), before);
-    for (const flag of ["isDemo", "workstationOnly", "mixedWorkstation"]) assert.equal(services.professionalAuth[flag], false, flag);
+    for (const flag of ["isDemo", "workstationOnly", "mixedWorkstation", "hostedDoc"]) assert.equal(services.professionalAuth[flag], false, flag);
+    assert.equal(services.professionalAuth.refusesAccounts, true, "the web address refuses DOC-only accounts");
   });
 });
 

@@ -580,13 +580,32 @@ model ProfessionalSession {
   revision       Int
   createdAt      DateTime @map("created_at") @db.Timestamptz(3)
   lastActivityAt DateTime @map("last_activity_at") @db.Timestamptz(3)
+  /// The hosted DOC workstation grant this password-only session was started under (hosted fictional demonstration
+  /// only). The session counts only while that grant is current, and ends with it.
+  workstationGrantHash String? @map("workstation_grant_hash") @db.Char(64)
 
-  credential ProfessionalCredential @relation(fields: [accountId], references: [accountId], onDelete: Cascade)
+  credential       ProfessionalCredential @relation(fields: [accountId], references: [accountId], onDelete: Cascade)
+  workstationGrant WorkstationGrant?      @relation(fields: [workstationGrantHash], references: [tokenHash], onDelete: Cascade)
 
   @@index([accountId])
   @@index([createdAt])
   @@index([lastActivityAt])
+  @@index([workstationGrantHash])
   @@map("professional_sessions")
+}
+
+/// A presenter-authorized browser on the hosted fictional demonstration's DOC address (PRD section 5, AC09). Only the
+/// digest of the browser's opaque cookie value is stored. Short-lived; revoking deletes it, which ends every staff
+/// session started under it. It grants no role: staff still sign in individually under their own facility authority.
+model WorkstationGrant {
+  tokenHash String   @id @map("token_hash") @db.Char(64)
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+
+  sessions ProfessionalSession[]
+
+  @@index([expiresAt])
+  @@map("hosted_workstation_grants")
 }
 
 /// The role and scope are proposed at issue time. Only a separate review can grant access.

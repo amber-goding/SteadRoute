@@ -1,7 +1,16 @@
 <%- include("../partials/top") %>
 <section class="measure">
   <h1>Simulated DOC workstation entry</h1>
-  <p>This address stands in for an approved DOC workstation in the fictional demonstration. Facility staff sign-in is not available here yet.</p>
+  <p>This address stands in for an approved DOC workstation in the fictional demonstration.</p>
+<% if (!locals.grants) { %>
+  <p>Facility staff sign-in is not available here yet.</p>
+<% } else if (authorizedUntil) { %>
+  <p role="status">This browser is the authorized demonstration workstation until <%= authorizedUntil %>.</p>
+  <p><a class="action-link" href="/professional/sign-in">Facility staff sign-in</a></p>
+<% } else { %>
+  <p>This browser is not authorized as the demonstration workstation, so facility staff cannot sign in here.</p>
+  <p><a href="/workstation">Presenter: authorize this browser</a></p>
+<% } %>
   <p>Housing search and participant access are on the main demonstration address.</p>
 </section>
 <%- include("../partials/bottom") %>

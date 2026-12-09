@@ -14,6 +14,8 @@ import { providerRouter } from "./routes/provider.js";
 import { NO_SAVED_PROGRAMS } from "./participant/saved-programs.js";
 import { isLocalBrowser } from "./auth/browser-tokens.js";
 import { closedAreasRouter } from "./routes/closed-areas.js";
+import { professionalCookiesFor } from "./routes/professional.js";
+import { requireWorkstation, workstationRouter, workstationStatus } from "./hosted/workstation.js";
 import { notFoundHandler, errorHandler } from "./middleware/errors.js";
 import { createPlaceIndex } from "./catalog/reference-points.js";
 import * as fmt from "./catalog/format.js";
@@ -23,8 +25,9 @@ import * as fmt from "./catalog/format.js";
 // database). `extraRoutes` exists for tests that need a controlled failure
 // route mounted before the 404 and error handlers; production never passes it.
 // `checkHosted` supplies the hosted profile's schema and fictional-data health
-// checks and is required in that profile.
-export function createApp({ config, logger, checkDatabase, checkHosted, catalog, placeIndex = createPlaceIndex(), participantAuth, participantEnrollment, savedPrograms, professionalAuth, professionalEnrollment, staffWorkspaces, providerWorkspaces, approvedDemoWorkstation = false, extraRoutes } = {}) {
+// checks and is required in that profile. `workstationGrants` is the hosted DOC
+// address's presenter-authorized workstation grant service (src/hosted/workstation.js).
+export function createApp({ config, logger, checkDatabase, checkHosted, catalog, placeIndex = createPlaceIndex(), participantAuth, participantEnrollment, savedPrograms, professionalAuth, professionalEnrollment, staffWorkspaces, providerWorkspaces, workstationGrants, approvedDemoWorkstation = false, extraRoutes } = {}) {
   if (!config || !logger || !checkDatabase || !catalog || typeof catalog.now !== "function" || typeof catalog.getProfile !== "function") {
     throw new Error("createApp requires config, logger, checkDatabase and a catalog with a clock (catalog.now) and profile lookup (catalog.getProfile).");
   }
@@ -70,12 +73,22 @@ export function createApp({ config, logger, checkDatabase, checkHosted, catalog,
   );
 
   if (hostedSurface === "doc") {
-    // The simulated DOC workstation address serves health, assets and an entry page only. Public research,
-    // participant and professional routes belong to the web address. DOC sign-in and facility workspaces stay closed
-    // until the presenter-controlled workstation authorization exists (deployment plan H3); services passed in are
-    // deliberately not mounted.
+    // The simulated DOC workstation address. Public research, participant, provider, reviewer and administrator routes
+    // belong to the web address. Facility staff sign-in and the staff workspaces open only with the hosted composition's
+    // DOC rules (professionalAuth.hostedDoc, the staff workspaces and the workstation grants), and then only in the
+    // browser holding the presenter-authorized workstation grant (deployment plan H3). Anything else passed in is
+    // deliberately not mounted. Enrollment (H5) and participant activation (H6) stay closed.
     app.use(healthRouter({ checkDatabase, checkHosted }));
-    app.get("/", (req, res) => res.render("hosted/doc-entry", { pageTitle: "Simulated DOC workstation entry" }));
+    const docStaff = !!professionalAuth?.hostedDoc && !!staffWorkspaces && !!workstationGrants;
+    if (docStaff) {
+      app.get("/", workstationStatus(workstationGrants));
+      app.use("/workstation", workstationRouter(workstationGrants, config));
+      app.use(["/professional", "/staff"], requireWorkstation(workstationGrants, { sessionCookie: professionalCookiesFor(config, professionalAuth).session }));
+      app.use("/staff", staffRouter(professionalAuth, staffWorkspaces, config));
+      app.use("/professional", professionalRouter(professionalAuth, config, { workspaces: staffWorkspaces }));
+    } else {
+      app.get("/", (req, res) => res.render("hosted/doc-entry", { pageTitle: "Simulated DOC workstation entry" }));
+    }
     app.use(closedAreasRouter());
     if (extraRoutes) extraRoutes(app);
     app.use(notFoundHandler);
@@ -90,11 +103,21 @@ export function createApp({ config, logger, checkDatabase, checkHosted, catalog,
   app.use(compareRouter({ catalog, placeIndex, saved }));
   app.use(healthRouter({ checkDatabase, checkHosted: hostedSurface ? checkHosted : undefined }));
   if (participantAuth) app.use("/participant", participantRouter(participantAuth, config, participantEnrollment, saved));
-  // The hosted web address does not mount professional sign-in until role-aware hosted access exists (deployment plan
-  // H2/H3): the MFA flow would otherwise accept a DOC-only account and start authenticator setup. /professional stays
-  // closed by the closed-areas router, so no challenge or session can be created. Standard production and the local
-  // demonstrations are unchanged; their enrollment, facility and provider workspaces still require a local,
-  // non-production demo.
+  // The hosted web address mounts authenticator sign-in and the provider and reviewer workspaces only with the hosted
+  // composition's web rules (professionalAuth.refusesAccounts): DOC-only accounts are refused before any authenticator
+  // challenge, and the workspaces refuse password-only sessions. Otherwise /professional stays closed, because a plain
+  // authenticator flow would accept a DOC-only account and start authenticator setup. Facility staff routes (/staff,
+  // /demo-staff) belong to the DOC address; enrollment (/professional/access) waits for the presenter mailbox (H5).
+  if (hostedSurface === "web" && professionalAuth?.refusesAccounts && !professionalAuth.hostedDoc && !professionalAuth.isDemo) {
+    app.use(["/professional", "/provider"], (req, res, next) => {
+      res.set("Cache-Control", "no-store");
+      next();
+    });
+    if (providerWorkspaces) app.use("/provider", providerRouter(professionalAuth, providerWorkspaces, config));
+    app.use("/professional", professionalRouter(professionalAuth, config, { providerWorkspaces: providerWorkspaces ?? null }));
+  }
+  // Standard production and the local demonstrations are unchanged; their enrollment, facility and provider workspaces
+  // still require a local, non-production demo.
   if (professionalAuth && !hostedSurface && (!professionalAuth.isDemo || (!config.isProduction && config.catalogSource === "demo"))) {
     // Fictional enrollment demo: enrollment, recovery and the facility workspaces share one workstation
     // gate and one session. Production and database mode never reach this branch.
