@@ -39,7 +39,13 @@ export function professionalSessionView(session, token) {
   };
 }
 
-export function professionalRouter(auth, config, { workspaces = null, providerWorkspaces = null } = {}) {
+// Roles whose holders invite, review or recover other professionals on the hosted web address. A facility supervisor's
+// enrollment work belongs to the DOC address (src/auth/professional-enrollment.js webEnrollmentAuthority), so it is
+// not offered here; src/staff/workspaces.js offers it at the DOC address and in the local demo.
+const webEnrollmentRoles = ["ADMINISTRATOR", "DESIGNATED_REVIEWER", "PROVIDER_MANAGER"];
+
+// `enrollment` (hosted web address): enrollment and recovery are served beside the provider and reviewer workspaces.
+export function professionalRouter(auth, config, { workspaces = null, providerWorkspaces = null, enrollment = false } = {}) {
   const router = Router();
   const cookies = professionalCookiesFor(config, auth);
   const sessionToken = (req) => readCookie(req, cookies.session);
@@ -150,8 +156,10 @@ export function professionalRouter(auth, config, { workspaces = null, providerWo
     if (auth.workstationOnly) return res.redirect(303, "/staff/queue");
     // Offer only the workspaces the current assignments authorize. A COIII with a single facility and
     // nothing else goes straight to that facility's queue.
-    // On the hosted web address only the provider and reviewer workspaces exist, so facility destinations start empty.
-    const noFacilities = { queues: [], coverage: [], capabilities: [], supervisorAccess: false, enrollment: false };
+    // On the hosted web address only the provider and reviewer workspaces (and, with the presenter mailbox, enrollment)
+    // exist, so facility destinations start empty.
+    const noFacilities = { queues: [], coverage: [], capabilities: [], supervisorAccess: false,
+      enrollment: enrollment && session.assignments.some(({ permissionGroup }) => webEnrollmentRoles.includes(permissionGroup)) };
     const destinations = workspaces ? await workspaces.destinations(token).catch(() => null) : providerWorkspaces ? noFacilities : null;
     // Provider programs come from verified provider assignments only; a manager role alone adds no intake.
     const provider = providerWorkspaces ? await providerWorkspaces.destinations(token).catch(() => null) : null;

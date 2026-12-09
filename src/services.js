@@ -10,7 +10,7 @@ import { createParticipantEnrollment } from "./auth/participant-enrollment.js";
 import { createSavedPrograms } from "./participant/saved-programs.js";
 import { createProfessionalAuth } from "./auth/professional-auth.js";
 import { createProfessionalDatabaseStore } from "./auth/professional-database.js";
-import { createProfessionalEnrollment } from "./auth/professional-enrollment.js";
+import { createProfessionalEnrollment, webEnrollmentAuthority } from "./auth/professional-enrollment.js";
 import { createStaffWorkspaces } from "./staff/workspaces.js";
 import { createProviderWorkspaces } from "./provider/workspaces.js";
 
@@ -60,7 +60,7 @@ export function enrollmentChoices({ agencies = [], facilities, programs }) {
 // requires a current workstation grant for each session. Without a rule, professional sign-in always requires the
 // authenticator and every workspace refuses a password-only session. `refuseAccount` (hosted web address) refuses an
 // account before any authenticator challenge. `enrollment` ({ deliver, choices, operatorId }) adds professional
-// enrollment and recovery; `deliver` must deliver or throw, never pretend.
+// enrollment and recovery; `deliver` must store the fictional message or throw, never pretend.
 export function createDatabaseServices({ getClient, db = null, clock = () => new Date(), cookies = null, logger = null, mfaKey = null, passwordOnlyAccount = null, exception = passwordOnlyAccount ? "local-demo" : null, refuseAccount = null, config = null, enrollment = null }) {
   if (typeof getClient !== "function") throw new Error("The database services need a Prisma client source (getClient).");
   if (passwordOnlyAccount !== null && typeof passwordOnlyAccount !== "function") throw new Error("passwordOnlyAccount must be a predicate.");
@@ -87,8 +87,13 @@ export function createDatabaseServices({ getClient, db = null, clock = () => new
     ? createProfessionalAuth(createProfessionalDatabaseStore(getClient, participantStore.consumeAttempt), { key: mfaKey, clock, ...authOptions })
     : null;
   const professionalEnrollment = enrollment
+    // Authenticator recovery never applies to an account that signs in without one: the exception's accounts, or on the
+    // hosted web address the DOC-only accounts it refuses (they sign in only at the DOC address, password-only).
     ? createProfessionalEnrollment({ db, deliver: enrollment.deliver, choices: enrollment.choices, operatorId: enrollment.operatorId ?? null,
-      consumeAttempt: participantStore.consumeAttempt, passwordOnlyAccount: workstationRule, requireWorkstationGrant, clock })
+      consumeAttempt: participantStore.consumeAttempt, passwordOnlyAccount: workstationRule, withoutAuthenticator: refuseAccount ?? workstationRule,
+      // Hosted web address: a refused (DOC-only) account cannot act, and facility supervisor authority is not used here.
+      ...(refuseAccount && { actorAuthority: webEnrollmentAuthority(refuseAccount) }),
+      requireWorkstationGrant, clock })
     : null;
   const staffWorkspaces = db ? createStaffWorkspaces({ db, passwordOnlyAccount: workstationRule, requireWorkstationGrant, clock }) : null;
   const providerWorkspaces = db ? createProviderWorkspaces({ db, passwordOnlyAccount: workstationRule, requireWorkstationGrant, clock }) : null;

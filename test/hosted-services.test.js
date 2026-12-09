@@ -6,7 +6,8 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import * as fixtures from "../prisma/seed-data.js";
 import { createLogger } from "../src/logger.js";
-import { HOSTED_DELIVERY_UNAVAILABLE, createHostedServices, readEnrollmentChoices } from "../src/hosted/services.js";
+import { createHostedServices, readEnrollmentChoices } from "../src/hosted/services.js";
+import { tokenDigest } from "../src/auth/secrets.js";
 import { NO_PASSWORD_ONLY, createDatabaseServices, enrollmentChoices, facilityChoiceKey } from "../src/services.js";
 import { AccessProblem, passwordOnlyDemoAccounts } from "../src/auth/professional-enrollment.js";
 import { StaffProblem } from "../src/staff/workspaces.js";
@@ -114,10 +115,10 @@ describe("the shared builder on one database", () => {
     const counts = async () => JSON.stringify({ challenges: await w.db.professionalChallenge.count(), sessions: await w.db.professionalSession.count() });
     const before = await counts();
     // H3: the DOC address refuses every staff route without this browser's workstation grant; the web address never
-    // serves facility staff routes or (until H5) enrollment. Sign-in on the web address, which H3 opens, is covered with
-    // its refusal of DOC-only accounts in test/hosted-workstation.test.js.
-    const staffPaths = ["/staff", `/staff/queue/${SAGUARO}`, `/staff/coverage/${SAGUARO}`, "/professional/access", "/professional/access/manage", "/demo-staff"];
-    const docOnly = ["/professional", "/professional/sign-in", "/provider"];
+    // serves facility staff routes. Sign-in on the web address, which H3 opens, is covered with its refusal of DOC-only
+    // accounts in test/hosted-workstation.test.js; H5's enrollment on the web address in test/hosted-mailbox.test.js.
+    const staffPaths = ["/staff", `/staff/queue/${SAGUARO}`, `/staff/coverage/${SAGUARO}`, "/demo-staff"];
+    const docOnly = ["/professional", "/professional/sign-in", "/provider", "/professional/access", "/professional/access/manage"];
     for (const [origin, paths] of [[doc, [...staffPaths, ...docOnly]], [web_, staffPaths]]) {
       for (const p of paths) {
         const response = await origin.send(p, { cookie: sessionCookies(officer.session) });
@@ -142,19 +143,26 @@ describe("the shared builder on one database", () => {
     assert.equal(await w.db.professionalSession.count({ where: { accountId: officerId } }), 0);
   });
 
-  it("composes enrollment honestly: no fake delivery, no carried-over local exception, choices read from the database", async (t) => {
+  it("composes enrollment honestly: delivery is the simulated outbox, no carried-over local exception, choices read from the database", async (t) => {
     const w = await web(t);
     const { services } = await hosted(t, w, "web");
     const sorted = (choices) => [...choices].sort((a, b) => a.key.localeCompare(b.key));
     assert.deepEqual(sorted(await readEnrollmentChoices(w.db)), sorted(enrollmentChoices(fixtures)), "database choices match the fixture choices the local demo uses");
 
-    // A public provider request is issued, then revoked when delivery refuses; no usable token remains.
+    // H5: a public provider request is issued and its message stored in the simulated outbox (no email), holding the
+    // case's own single-use code. The local demo's delivery lane received nothing.
     const email = address("manager.h2");
-    await assert.rejects(services.professionalEnrollment.enrollment({ session: null, email, name: "Fictional H2 Manager", choice: `PROVIDER_MANAGER-${CANYON}`, ip: "fictional" }),
-      (error) => error instanceof AccessProblem);
+    const localMessages = w.messages.length;
+    await services.professionalEnrollment.enrollment({ session: null, email, name: "Fictional H2 Manager", choice: `PROVIDER_MANAGER-${CANYON}`, ip: "fictional" });
     const cases = await w.db.professionalAccessCase.findMany({ where: { recipient: email } });
-    assert.deepEqual(cases.map((c) => [c.status, c.tokenHash]), [["REVOKED", null]]);
-    assert.match(HOSTED_DELIVERY_UNAVAILABLE, /presenter mailbox/);
+    assert.deepEqual(cases.map((c) => [c.purpose, c.status]), [["REGISTER", "ISSUED"]]);
+    const stored = await w.db.demoOutboxMessage.findMany({ where: { recipient: email } });
+    assert.equal(stored.length, 1);
+    assert.equal(stored[0].accessCaseId, cases[0].id);
+    assert.equal(tokenDigest(stored[0].manualCode), cases[0].tokenHash);
+    assert.equal(+stored[0].expiresAt, +cases[0].expiresAt);
+    assert.equal(w.messages.length, localMessages);
+    assert.ok(services.presenterMailbox, "the web address reads the outbox through its presenter mailbox");
 
     // The designated local administrator's password-only session does not authorize anything in the hosted composition.
     const before = await w.db.professionalAccessCase.count();

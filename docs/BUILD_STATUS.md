@@ -4,13 +4,221 @@ Updated December 9, 2026.
 
 ## Current handoff
 
-Active writer: Claude (Opus 5.5), H4 only (hosted fictional-demo initialization and its three review repairs). It stopped before the presenter mailbox (H5) and the activation console (H6). Reviewer: Codex. Amber runs Git. Branch `codex/hosted-demo-initialization`. **H3 is committed as `c0be1a3`** ("Add phone-free DOC sign-in for the hosted demo workstation"), which supersedes the H3 section's "ready for checkpoint" state. **H4 and its review repairs are reviewed and ready for checkpoint, still unstaged.** `outputs/` is unrelated and untouched, and the owner's `.env` was not opened or changed. Real PostgreSQL verification of H0 through H4 is still pending. The H2 section's "ready for checkpoint" state is superseded by `a8eb016`, and the H1 section's by `b866261`. The waiting-period slice is committed as `4ea8d5c`; the "unstaged" and "awaiting review" wording in its section below is superseded. Earlier checkpoints are committed: reentry acceptance editing `e848619`, draft withdrawal and discard `23751dc`, publication review `abc148d`, provider listing drafts `7daced8`, provider workspaces and scoped colleague access `4b72233`, participant saved programs `a908c31`, participant inquiry and application permission management `1969dc4`, scoped staff workspaces `b0fa8fd`, professional enrollment and recovery `8c9d764`, and professional MFA with fictional DOC workstation sign-in merged in `c900664`. Amber selected Wayfinder and deferred styling.
+Active writer: Claude (Opus 5.5), H5 only (hosted fictional presenter mailbox). It stopped before the activation console (H6). Reviewer: Codex. Amber runs Git. Branch `codex/hosted-presenter-mailbox`. **H4 is committed as `abafb4b`** ("Add guarded initialization for the hosted fictional demo"), which supersedes the H4 section's "ready for checkpoint, still unstaged" state. **H3 is committed as `c0be1a3`**. **H5 and its three review repairs are unstaged and ready for checkpoint.** `outputs/` is unrelated and untouched, and the owner's `.env` was not opened or changed. Real PostgreSQL verification of H0 through H5 is still pending. The H2 section's "ready for checkpoint" state is superseded by `a8eb016`, and the H1 section's by `b866261`. The waiting-period slice is committed as `4ea8d5c`; the "unstaged" and "awaiting review" wording in its section below is superseded. Earlier checkpoints are committed: reentry acceptance editing `e848619`, draft withdrawal and discard `23751dc`, publication review `abc148d`, provider listing drafts `7daced8`, provider workspaces and scoped colleague access `4b72233`, participant saved programs `a908c31`, participant inquiry and application permission management `1969dc4`, scoped staff workspaces `b0fa8fd`, professional enrollment and recovery `8c9d764`, and professional MFA with fictional DOC workstation sign-in merged in `c900664`. Amber selected Wayfinder and deferred styling.
 
 Amber approved a password-only exception for fictional DOC staff at the simulated facility workstation. Real DOC access policy, managed devices and network controls require agency approval. See [the access decision](DECISIONS.md#doc-facing-capstone-access---december-4-2026).
 
 Amber extended that exception to the one server-designated fictional administrator in the local enrollment demo, so invitations, approval and resets can be tested without an authenticator. See [the decision](DECISIONS.md#designated-demo-administrator-password-only-exception---december-4-2026).
 
-## H4 Hosted fictional-demo initialization (December 9, ready for checkpoint)
+## H5 Hosted presenter mailbox (December 9, ready for checkpoint)
+
+**Final Codex review.** Both listing and revoking an outgoing invitation check ownership and current authority for its role and scope on the active surface. Independently reran the hosted mailbox, hosted services, hosted workstation, professional enrollment and hosted mailbox browser suites. All 47 passed with zero skips on local PGlite and Chrome. Real PostgreSQL and hosted verification remain pending.
+
+**Codex re-review — hold checkpoint.** Independently reran the hosted mailbox, hosted services, hosted workstation, professional enrollment and hosted mailbox browser suites on local PGlite/Chrome: 46 passed, zero skipped. Direct message reads purge expired codes. One facility-authority gap remains: the issued-invitation list and original-inviter revocation paths check account ownership without checking current authority for the invitation's role/scope on this surface. Cover an outstanding DOC-issued COIII invitation while its inviter also has a valid web role, and preserve authorized same-surface revocation.
+
+**Codex review — hold checkpoint.** Independently reran the hosted-mailbox, hosted-services, hosted-workstation, professional-enrollment and hosted-presenter-mailbox browser suites: 44 passed, zero skipped, local PGlite/Chrome. Enforce surface-specific staff authority inside enrollment transactions: hosted web currently counts a mixed-role actor's facility supervisor assignment and can still count it after the web-eligible role ends. Preserve legitimate web administrator and provider/reviewer actions. Also purge expired outbox rows on direct message reads as documented. Real PostgreSQL and hosted checks remain pending.
+
+**Review repairs (Claude, December 9): unstaged, awaiting Codex re-review.**
+
+*1. Surface-specific enrollment authority.*
+- **Finding confirmed.** The enrollment service re-verified the session (`verifiedActor`) but never applied the web address's DOC-only refusal, and it counted every current assignment. On web, a mixed-role account could therefore use its facility SUPERVISOR assignment to invite a COIII, decide a COIII's enrollment, or record a COIII's recovery. The management page's `auth.readSession` refuses a DOC-only account, but the posts go straight to the service. So once the last web-eligible role ended, an open form could still post those supervisor actions, or revoke the account's own invitation.
+- **Repair.** `createProfessionalEnrollment` takes an `actorAuthority` rule, applied to the signed-in actor inside the transaction of every management read and mutation (`list`, `enrollment` when signed in, `review`, `recover`), after the session is re-verified.
+  - On hosted web, `src/services.js` passes `webEnrollmentAuthority(refuseAccount)` (`src/auth/professional-enrollment.js`). An account the address refuses (every current assignment a facility COIII or supervisor role) cannot act at all. A mixed-role account acts only with its non-facility roles: administrator, reviewers and provider roles.
+  - The default counts every assignment. That covers the local demo, and the DOC address, where only DOC-only accounts hold sessions. Both are unchanged.
+  - The rule never narrows an inviter or recorded reviewer re-checked later (`principal`), so the web redemption of an invitation or recovery issued at the DOC address still works.
+  - `facilityStaffAssignment` is now the shared predicate that `demoDocAccount` also uses, with the same behavior.
+  - The hosted web workspace link to enrollment management now counts administrators, designated reviewers and provider managers only (`src/routes/professional.js`), not facility supervisors.
+- **Test** (`test/hosted-mailbox.test.js`, new case, on the H4 baseline):
+  1. The administrator enrolls a Saguaro supervisor on web. The supervisor enrolls a COIII at the DOC workstation and invites a second COIII, who redeems on web and waits for review.
+  2. A labeled fixture adds a platform reviewer role to the supervisor's account, since enrollment grants roles only to new accounts. The DOC session ends, and DOC sign-in is refused (H3).
+  3. On web the account sets up its authenticator. Management offers provider-manager choices but no facility role, and not the waiting COIII. The service's `list` agrees.
+  4. With this browser's valid form tokens, inviting a COIII, approving or rejecting the waiting COIII, and recording the active COIII's email recovery each give 403. Cases, messages, grants and the COIII's account are unchanged.
+  5. Inviting a provider manager works, with the account as inviter.
+  6. A labeled change then ends the reviewer role (`effectiveUntil`) while the form is open. Every action from the open form gives 403, with nothing changed: a provider-manager invite, a COIII invite, approving the waiting COIII, revoking its own invitation, and an email recovery. The service's `list` throws `AccessProblem`, and the page gives 403.
+  7. Back at the authorized DOC workstation, the account (DOC-only again) approves the waiting COIII. The grant records it as granter.
+  - Web administrator enrollment of supervisors, provider and reviewer work, and DOC supervisor enrollment of COIIIs stay covered by the rehearsal and recovery cases and by `test/hosted-services.test.js`.
+
+*2. Expired messages purged on direct reads.*
+- **Repair.** `outbox.read` (the message page) now deletes every expired message before it looks up the requested one. The expiry filter stays.
+- **Test** (new case):
+  1. An invitation is stored. Twelve hours later, a second invitation is stored.
+  2. At the first one's expiry instant, the presenter signs in again. That does not touch the outbox, and nothing has listed the mailbox or delivered a message since.
+  3. The expired code is still stored. Opening the first message directly gives 404, does not show the code, and deletes it; no expired row remains.
+  4. The unexpired message's row is unchanged, its page shows its code, and its link redeems.
+
+*Mutation checks* (temporary; each file restored and compared byte for byte):
+
+| Mutation | Failed tests |
+| --- | --- |
+| Web authority not wired (the reviewed H5 code) | 1 (mixed-role case) |
+| Web authority keeps facility roles (refusal only) | 1 (mixed-role case) |
+| Web authority filters roles but never refuses a DOC-only account | 1 (mixed-role case: the open form's own revocation, and `list`) |
+| Authority applied to mutations but not to the management read | 1 (mixed-role case) |
+| Direct message read does not purge | 1 (direct-read case) |
+
+*Commands actually run (December 9, final code)*
+
+| Command | Shell | Engine | Result |
+| --- | --- | --- | --- |
+| `node --test test/hosted-mailbox.test.js` | Git Bash | PGlite | **11 pass, 0 fail** |
+| `node --test` on `professional-enrollment`, `hosted-mailbox`, `hosted-services`, `hosted-workstation`, `hosted-init`, `provider-workspaces`, `staff-workspaces` | Git Bash | PGlite | **91 pass, 2 skipped, 0 fail** of 93. The skips are the two PostgreSQL-only H4 races |
+| `node --test` on the browser files `professional-enrollment`, `hosted-doc-workstation`, `hosted-presenter-mailbox`, `provider-workspaces`, `staff-workspaces` | Git Bash | PGlite, Chrome | **5 pass, 0 fail** |
+| `npm run check` | PowerShell | PGlite | syntax 187/187; schema valid; **1411 pass, 2 skipped (the same two), 0 fail** of 1413 |
+| Mutation script (scratch, outside the repository) | Git Bash | PGlite | table above |
+| `git diff --check`, and the new files against an empty file | Git Bash | n/a | clean |
+
+*Not run.* The full browser suite, rerun only for the five files above. No view changed in these repairs, only the hosted web workspace link condition. Real PostgreSQL. Hosted checks.
+
+*3. The original inviter's authority (Codex follow-up).*
+- **Finding.** Two paths still relied on inviter ownership alone: listing the actor's own issued (`ISSUED`) invitations in `list`, and revoking an invitation in `review` (`decision: "revoke"`, for `ISSUED`, `REVIEW`, `VERIFIED` or `SECOND` cases). A supervisor whose account later gained a web reviewer role could therefore see, and revoke from web, a COIII invitation they had issued at the DOC workstation.
+- **Repair.** Both paths now also require `grantsInvitation(actor, row)` (`src/auth/professional-enrollment.js`). That is the actor's current authority, with the assignments that count on this address (`actorAuthority`), to grant this invitation's role and scope (`canGrant`). Ownership alone is no longer enough. The local demo and the DOC address are unchanged for an inviter who still holds that authority.
+- **Test** (`test/hosted-mailbox.test.js`, new case, on the H4 baseline):
+  1. The supervisor issues a Saguaro COIII invitation at the DOC workstation. It stays outstanding and is listed there.
+  2. The account gains a web reviewer role (the same labeled fixture, now a shared helper) and signs in on web with the authenticator.
+  3. Web management omits the COIII invitation, on the page and in the service's `list`.
+  4. A web revocation with a valid form token gives 403 "This action is unavailable." The case row is unchanged, `ISSUED` with its token hash, and the presenter's message still offers the working link.
+  5. Eligible on web: the account invites a provider manager with its reviewer role, sees the invitation listed and revokes it on web (`REVOKED`, no token). The COIII invitation is still untouched.
+  6. After the reviewer role ends (labeled change), the DOC-only account at the authorized DOC workstation sees the COIII invitation listed, but not the revoked one, and revokes it (`REVOKED`, no token). The old link is then refused.
+- **Mutation checks** (temporary; the file restored and compared byte for byte). Each fails the new case (1 failed): listing by ownership only; revoking by ownership only; both, which is the code Codex reviewed.
+- **Commands actually run (December 9, final code).**
+
+| Command | Shell | Engine | Result |
+| --- | --- | --- | --- |
+| `node scripts/check-syntax.js` | Git Bash | none | 187/187 |
+| `node --test test/hosted-mailbox.test.js` | Git Bash | PGlite | **12 pass, 0 fail** |
+| `node --test` on `professional-enrollment` (the local demo's revoke cases included), `hosted-mailbox`, `hosted-services`, `hosted-workstation`, `hosted-init`, `provider-workspaces`, `staff-workspaces` | Git Bash | PGlite | **92 pass, 2 skipped, 0 fail** of 94. The skips are the two PostgreSQL-only H4 races |
+| `node --test` on the browser files `professional-enrollment`, `hosted-presenter-mailbox`, `hosted-doc-workstation`, `provider-workspaces` | Git Bash | PGlite, Chrome | **4 pass, 0 fail** |
+| Mutation script (scratch, outside the repository) | Git Bash | PGlite | as above |
+| `git diff --check`, and the changed new files against an empty file | Git Bash | n/a | clean |
+
+- **Not run for this repair.** `npm run check` (last run after repair 2: 1411 pass, 2 skipped, 0 fail), the full browser suite, real PostgreSQL and hosted checks.
+
+**Outcome.** Plan §§4–5, §7 H5, §8 check 6; D4. Professional enrollment and recovery messages are stored in a simulated outbox in the shared database. They are read only through a key-protected presenter console on hosted web. The rehearsal now runs through ordinary screens:
+1. The MFA-authenticated administrator invites a supervisor on web.
+2. The presenter opens the message on web.
+3. The supervisor redeems the link on web. The account stays pending.
+4. The administrator approves on web.
+5. The supervisor signs in at the authorized DOC browser and invites a COIII there.
+6. The presenter opens that message on web, and the COIII redeems on web.
+7. The supervisor approves on doc, and the COIII signs in on doc.
+
+Redemption sets a passphrase and verifies the address only. It never signs anyone in, approves a role or authorizes a workstation. No email is sent. Nothing was provisioned, contacted, deployed, staged or committed. The existing professional enrollment, recovery and authorization services are reused.
+
+**Changes**
+- **Migration `20261216120000_hosted_presenter_mailbox`** (additive: two tables, now 43).
+  - `demo_outbox_messages`: one row per issued case. The unique `access_case_id` is deleted with its case. Columns: recipient, purpose, link, manual code, created and expiry times. CHECKs: the `fictional-demo.example` recipient pattern, the five purposes, a 43-character code, `link = '/professional/access/redeem#' || manual_code`, and expiry after creation.
+  - `demo_presenter_sessions`: token digest, created and expiry times. CHECKs on the 64-hex digest and the lifetime.
+  - The DDL names were copied from `prisma migrate diff --from-empty`.
+- **`src/hosted/outbox.js` (new).** `deliver` refuses a non-fictional, uppercase, subdomain or suffixed recipient, an unknown purpose, a malformed code, and a past or inverted expiry (`OutboxRefusal`). It stores the message, deleting expired messages in the same transaction, and logs only the purpose. `list` deletes expired messages and returns unexpired ones without codes. `read` also deletes expired messages (review repair 2), then returns the link and code only while the case is still `ISSUED`, unexpired and holds its token.
+- **`src/hosted/presenter.js` (new).**
+  - Key exchange: 10 attempts per network address per 15 minutes, counted before the comparison. The comparison is constant-time, over SHA-256 digests of equal length.
+  - Session: 30 minutes, server-side. The cookie is `__Host-steadroute-presenter` (Secure, HttpOnly, SameSite=Strict, Path=/, no Domain). Only HMAC-SHA-256(key, value) is stored, so rotating the key ends every session. Sign-out deletes the row.
+  - Router: `/demo-presenter`, with `/mailbox`, `/mailbox/:id`, `/session` and `/sign-out`, every response `no-store`.
+  - Views: `views/hosted/presenter-sign-in.ejs`, `mailbox.ejs`, `mailbox-message.ejs`, each labeled "Simulated delivery. No email was sent."
+- **`src/hosted/services.js`.** Both surfaces deliver to the outbox. Web builds the presenter mailbox and refuses to compose without its key. The refusing delivery stub (`HOSTED_DELIVERY_UNAVAILABLE`) is removed.
+- **`src/app.js`.**
+  - Web mounts `/professional/access` (all pages) only with the hosted web rules and the presenter mailbox, and mounts `/demo-presenter` only there.
+  - Doc mounts management only (invite, review, recover; `publicForms: false`, no authenticator recovery), behind the workstation grant. Doc never mounts the console, even if one is supplied.
+- **`src/routes/professional-enrollment.js`.** It uses the cookies of the sign-in it is built with (`professionalCookiesFor`; the local demo's names are unchanged). Form cookies are `__Host-steadroute-enrollment-form` on web and `__Host-steadroute-doc-enrollment-form` on doc, set only when a form page is opened. `publicForms` and `factorRecovery` are options.
+- **`src/auth/professional-enrollment.js`.**
+  - The delivered message now carries `createdAt` and `expiresAt`.
+  - The delivery failure text is now "The fictional message could not be stored, so its link was cancelled. Request a new one."
+  - A new `withoutAuthenticator` rule (default: the password-only rule) decides where authenticator recovery is refused. `src/services.js` passes the web address's DOC-only refusal, so on web the administrator cannot record authenticator recovery for a supervisor, who has none. The local demo is unchanged.
+- **`src/routes/professional.js`.** The hosted web workspace links to enrollment management for administrators, designated reviewers and provider managers (facility supervisors removed by review repair 1).
+- **Views.**
+  - `access.ejs`: hosted wording.
+  - `sign-in.ejs`: doc points to the web address for resets.
+  - `access-result.ejs`: no link to pages doc does not serve.
+  - `access-manage.ejs`: "Lost authenticator" hidden on doc.
+- **Comments.** `src/config.js` and `src/server.js` comments updated. `test/helpers.js` passes `presenterMailbox` through.
+- **README.** Surface descriptions, the outbox and presenter mailbox, and the offscreen presenter walkthrough (H5).
+
+**Tests**
+
+`test/hosted-mailbox.test.js` (new, 9 cases). Each case starts from the real H4 baseline on one disposable PGlite database. The administrator completes real TOTP setup on web, and the DOC browser is authorized with its own secret.
+
+| Case | What it shows |
+| --- | --- |
+| Rehearsal | Enrollment management offers only the roles each actor may grant. The stored code's digest is the case's token hash, with a 24-hour expiry. After redemption the session count is unchanged, no session cookie is set, the account is pending and DOC sign-in is refused. A used message shows no link or code, and the service returns none. The grants record the right granter. The DOC address refuses `/professional/access/redeem` (GET and POST) and the case stays `ISSUED`. The COIII reaches Saguaro's queue and is refused Mesquite's. Neither new account can sign in on web |
+| Recovery | A public reset on web gives the same answer for ineligible addresses and stores nothing for them. The supervisor's reset message lasts 15 minutes; redeeming it ends their DOC session, and only the new passphrase works. The supervisor's verified email change for the COIII goes to the replacement address and is redeemed on web; only the new address signs in. The administrator's authenticator recovery for the supervisor is refused, with no message and no credential change |
+| Links | A replaced invitation's link is refused and marked so. A used link cannot be reused, and the credential is unchanged. A day-old invitation is listed 1 ms before expiry, refused at expiry, returns 404 and is deleted at the next read. A reset expires at 15 minutes, and its message is deleted by the next delivery without a read |
+| Failed delivery and recipients | A labeled test trigger makes outbox inserts fail. The invitation page then reports the cancelled link, the case is `REVOKED` with no token, and nothing is stored; after the trigger is dropped, a new invitation works. A non-fictional address is refused before any case exists. Eleven direct `deliver` refusals store nothing. All six database CHECKs reject bad rows. A message is deleted with its case |
+| Key required | No cookie, forged cookies and five wrong keys (near miss, DOC secret, MFA key, empty, overlong) each give 401, the key form, no recipient, no cookie and no session row. The accepted cookie's attributes are as specified, and the stored digest is neither the value nor its SHA-256. The presenter cookie opens no workspace, enrollment management or provider page on web, and nothing on doc (including as a workstation cookie). The presenter key does not authorize a DOC browser |
+| Absent elsewhere | The console returns 404 on doc, on a doc app handed a presenter mailbox, and in the standard profile. The doc address refuses the public request, reset and redeem pages. With a valid form token, a DOC session is refused by web enrollment, and the administrator's web session is refused at doc and ended. Nothing is issued |
+| Rate limit | Ten wrong keys, then the right key gives 429 with no cookie; the next window works |
+| Session expiry | Valid 1 ms before 30 minutes and refused at 30 minutes. Expired rows are deleted at the next sign-in. Sign-out clears the cookie and deletes the row, so a copied cookie is refused. A rotated key (a second web service on the same database) refuses the old cookie and the old key |
+| Log privacy | Across enrollment, reset and console use on both surfaces, no log line contains the presenter key, a wrong key, the DOC secret, the MFA key, either cookie value, any passphrase, any link code (also URL-encoded) or a recipient address. The expected log events are present, and the outbox's log line has only `level`, `message`, `purpose` and `time` |
+
+`test/browser/hosted-presenter-mailbox.test.js` (new, Chrome).
+- The supervisor (enrolled through the local demo workflow, as in H3) invites a COIII on the doc enrollment page.
+- At 390 px, the presenter tabs from the skip link to the key field, which shows a focus outline, types the key and presses Enter.
+- The presenter tabs to the message link (focus outline shown) and presses Enter.
+- At 390 px, the COIII opens the copied link: the code is filled in and removed from the address bar. They tab through the form, type the passphrase twice and press Enter: "Email verified."
+- The mailbox then shows the link as used. The presenter signs out by keyboard, and the mailbox refuses again (401).
+- Every page fits 390 px. The presenter cookie is HttpOnly, Secure, Strict, Path=/ and host-only, and `document.cookie` cannot read it. No requested URL contains the key or the code.
+
+**Existing tests changed** (each was a deliberate pre-H5 "closed until H5" assertion):
+- `test/hosted-services.test.js`: the enrollment composition test now checks that delivery stores the case's own code in the outbox. The web closed-path list no longer includes enrollment.
+- `test/hosted-workstation.test.js`: a COIII's doc enrollment management shows no invite or recovery form. The supervisor's doc workspace links to management, but not to the public enrollment page.
+- `test/migration-constraints.test.js`: 41 → 43 tables.
+- `test/prior-revision.js`: the new migration is added to the expected later migrations.
+- `test/hosted-init.test.js`: a comment only.
+
+**Mutation checks** (temporary; each file restored and compared byte for byte). Failures are in `test/hosted-mailbox.test.js`:
+
+| Mutation | Failed |
+| --- | --- |
+| Outbox accepts any recipient | 1 |
+| No expiry filter or delete on read | 1 |
+| Message service returns the link and code after use | 1 (0 before the service-level assertion was added) |
+| Delivery does not delete expired messages | 1 |
+| Any key accepted | 4 |
+| Session never expires | 1 |
+| Sign-out keeps the session | 1 |
+| Session stored as plain SHA-256 | 2 |
+| Rate limit counted only after a wrong key | 1 |
+| Cookie not Secure | 1 |
+| Refused key logged | 1 (0 before the wrong key joined the forbidden list) |
+| Console mounted on doc when supplied | 1 (0 before the injected-doc check was added) |
+| Doc serves the public forms | 2 |
+| Web authenticator recovery uses the password-only rule | 1 |
+| Enrollment router keeps the local cookie name | 7 |
+| Delivery failure swallowed | 1 |
+
+**Commands actually run (December 9, final code)**
+
+| Command | Shell | Engine | Result |
+| --- | --- | --- | --- |
+| `npx prisma validate`; `npx prisma generate`; `npx prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script` (to copy Prisma's DDL names) | Git Bash | none | valid; generated |
+| `node --test test/hosted-mailbox.test.js` | Git Bash | PGlite | **9 pass, 0 fail** |
+| `node --test test/hosted-services.test.js test/hosted-workstation.test.js test/migration-constraints.test.js` | Git Bash | PGlite | **645 pass, 0 fail** |
+| `node --test` on `prior-revision-upgrade`, `professional-enrollment`, `hosted-init`, `hosted-profile`, `hosted-checks`, `config`, `app`, `log-privacy` | Git Bash | PGlite | **110 pass, 2 skipped, 0 fail** of 112. The skips are the two PostgreSQL-only H4 races |
+| `npm run check` | PowerShell | PGlite | syntax 187/187; schema valid; **1409 pass, 2 skipped (the same two), 0 fail** of 1411 |
+| `npm run test:browser` | PowerShell | PGlite, Chrome | **131 pass, 0 fail** |
+| `node scripts/test-postgresql.js --list` with `TEST_DATABASE_URL` unset; `node --test test/postgresql-runner.test.js` | Git Bash | none | 21 files, `test\hosted-mailbox.test.js` among them; 3/3 |
+| Mutation script and 390 px screenshots (scratch scripts outside the repository) | Git Bash | PGlite, Chrome | table above. The screenshots (mailbox, message, redeem, doc enrollment management) were looked at: no overflow, labels visible |
+| `git diff --check`, and each new file against an empty file | Git Bash | n/a | clean |
+
+**Not run.** `npm run test:postgresql`: no authorized PostgreSQL. A real hosted boot on HTTPS domains. Railway's proxy and rate-limit behavior.
+
+**Implementation choices for review**
+1. **Presenter sessions are server-side.** A separate table with an HMAC digest, so sign-out really ends a session and rotating the key ends all of them. 30 minutes, with no renewal.
+2. **The outbox stores the plaintext code.** The presenter must read it. The list never shows codes, and the service stops returning a code once the link is used, replaced or expired. Expired rows are deleted at delivery and at each read, with no background job; reads also filter by expiry.
+3. **Links are relative paths on the web address.** Doc serves management only. The doc sign-in page sends forgotten-passphrase resets to the web address.
+4. **The `withoutAuthenticator` rule (hosted web).** Authenticator recovery for a DOC-only account would only have worked as a disguised password reset, so it is refused, matching the local demo.
+5. **Hosted web workspace link.** It now offers enrollment management to provider managers too, as the local demo does. A provider manager with one program therefore sees the workspace page instead of being redirected to the program.
+6. **Changed failure text.** The delivery failure message changed for the local demo too; no test referenced the old text.
+
+**Known limitations and observations** (none changed here)
+- A failed delivery of a public password reset shows the failure message. That differs from the generic answer, so an address's eligibility shows only when storage fails. This was already true in the local demo.
+- Anyone can submit the public provider request and reset forms on web. They fill the outbox only within the existing limits (48 requests per network address and 8 per address per 15 minutes). Behind Railway's proxy, the network allowance is shared by every visitor.
+- The request log records each path relative to its router's mount point (for example `/redeem` and `/mailbox/<id>`). Paths only, never a query string or fragment. Existing logger behavior.
+- A used or replaced link is refused as "This action is unavailable."; an expired one as "This link is unavailable or expired." Existing service behavior.
+- Neither the key form nor sign-out carries a CSRF token. The key form needs the key, and sign-out relies on the SameSite=Strict cookie (a cross-site request cannot carry it).
+
+**Next.** Codex re-review of the three H5 review repairs, then Amber's Git checkpoint. Then H6, the database-backed participant activation console on doc.
+
+## H4 Hosted fictional-demo initialization (December 9, committed as `abafb4b`)
 
 **Final Codex review.** Confirmed the race waits for the specific initializer connection to be blocked by the specific writer. Independently reran the hosted-init and postgresql-runner suites: 22 passed, zero failed, two PostgreSQL-only races skipped on PGlite. Runner discovery includes H4. Live concurrency verification remains pending on disposable PostgreSQL.
 

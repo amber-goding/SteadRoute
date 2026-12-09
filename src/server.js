@@ -71,8 +71,8 @@ if (config.catalogSource === "demo") {
   built = { catalog, participantAuth, participantEnrollment, savedPrograms, professionalAuth };
 } else if (config.isHostedDemo) {
   // Every database-backed service from the one Prisma client (plan H2), with the surface's own sign-in rules and, on the
-  // DOC address, the presenter-authorized workstation grant (H3). src/app.js decides what each surface mounts:
-  // enrollment stays closed until its delivery (H5) exists, and participant activation on doc until H6.
+  // DOC address, the presenter-authorized workstation grant (H3), and on the web address the presenter mailbox over the
+  // simulated outbox (H5). src/app.js decides what each surface mounts; participant activation on doc waits for H6.
   const { createHostedServices } = await import("./hosted/services.js");
   try {
     built = await createHostedServices({ config, getClient: database.getClient, db: await database.getClient(), logger });

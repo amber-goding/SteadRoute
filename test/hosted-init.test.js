@@ -209,7 +209,8 @@ describe("hosted fictional demo initialization", () => {
     // Rehearsal changes.
     // 1. Ordinary enrollment and approval: the administrator invites a Saguaro supervisor, who redeems the invitation;
     //    the administrator approves. The hosted web rules apply; only the delivery function is a labeled test lane
-    //    standing in for the presenter mailbox (H5), which is not built.
+    //    for this initialization check; the same journey through the presenter mailbox and ordinary screens is in
+    //    test/hosted-mailbox.test.js.
     const messages = [];
     const lane = createDatabaseServices({ getClient: async () => w.db, db: w.db, clock: w.now, mfaKey: Buffer.from(web.config.professionalMfaKey, "base64url"),
       refuseAccount: demoDocAccount, enrollment: { deliver: async (m) => { messages.push(m); }, choices: await readEnrollmentChoices(w.db), operatorId: null } });

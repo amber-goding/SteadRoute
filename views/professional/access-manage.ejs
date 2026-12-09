@@ -38,7 +38,7 @@
   <form method="post" action="/professional/access/recover">
     <input type="hidden" name="csrf" value="<%= formToken('recover') %>">
     <div class="field"><label>Current account email <input class="input" name="email" type="email" required></label></div>
-    <div class="field"><label>Recovery needed <select class="select" name="purpose"><option value="EMAIL">Lost email</option><option value="FACTOR">Lost authenticator</option></select></label></div>
+    <div class="field"><label>Recovery needed <select class="select" name="purpose"><option value="EMAIL">Lost email</option><% if (locals.factorRecovery !== false) { %><option value="FACTOR">Lost authenticator</option><% } %></select></label></div>
     <div class="field"><label>Replacement email for lost email <input class="input" type="email" name="replacement"></label></div>
     <div class="field"><label>Independent verification evidence <input class="input" name="evidence" maxlength="500" required></label></div>
     <div class="field"><label>Independent contact for re-verification <input class="input" name="contact" maxlength="254" required></label></div>

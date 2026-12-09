@@ -1,0 +1,36 @@
+<%- include("../partials/top") %>
+<section class="measure">
+<% if (!message) { %>
+  <h1>Message not found</h1>
+  <p>This message has expired and been deleted, or it does not exist.</p>
+<% } else { %>
+  <h1>Simulated message</h1>
+  <div class="notice">
+    <p><strong>Simulated delivery.</strong> No email was sent. Keep this page off the projector.</p>
+  </div>
+  <dl class="staff-facts">
+    <dt>To</dt><dd><%= message.recipient %></dd>
+    <dt>Kind</dt><dd><%= message.kind %></dd>
+    <dt>Stored</dt><dd><%= message.created %></dd>
+    <dt>Link expires</dt><dd><%= message.expires %></dd>
+  </dl>
+  <h2>Message</h2>
+  <% if (message.purpose === "INVITE" || message.purpose === "REGISTER") { %>
+  <p>Use this single-use link to verify this fictional address and choose your own passphrase. An authorized reviewer must still approve your role before you can sign in.</p>
+  <% } else if (message.purpose === "RESET") { %>
+  <p>Use this single-use link to choose a new passphrase. Your current sessions end when you do.</p>
+  <% } else { %>
+  <p>An authorized verifier recorded independent verification for this account. Use this single-use link to confirm and choose a new passphrase. Your current sessions end when you do.</p>
+  <% } %>
+  <% if (message.usable) { %>
+  <p><a class="action-link" href="<%= message.link %>">Open the account link</a></p>
+  <p>The link opens on this demonstration address and does not sign anyone in. To keep this mailbox private, copy the link into the recipient's own browser, or enter the manual code on the account link page there.</p>
+  <p>Manual code: <code><%= message.manualCode %></code></p>
+  <% } else { %>
+  <p class="status status--expired">This link has been used, replaced or cancelled, and no longer works.</p>
+  <% } %>
+<% } %>
+  <p><a href="/demo-presenter/mailbox">Back to the mailbox</a></p>
+  <p>Open until <%= sessionUntil %>.</p>
+</section>
+<%- include("../partials/bottom") %>

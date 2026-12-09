@@ -13,8 +13,19 @@ export const demoEmail = (input) => {
   const address = textField(input, 254).toLowerCase();
   return /^[a-z0-9]+(?:[._-][a-z0-9]+)*@fictional-demo\.example$/.test(address) ? address : "";
 };
-export const demoDocAccount = (a) => a?.isFictional && a.assignments.length > 0 &&
-  a.assignments.every((g) => ["SUPERVISOR", "COIII"].includes(g.permissionGroup) && g.scopeType === "FACILITY");
+// A facility staff assignment: a facility COIII or supervisor role, which the hosted demonstration serves only at the
+// DOC address (PRD section 5 hosted amendment).
+export const facilityStaffAssignment = (g) => ["SUPERVISOR", "COIII"].includes(g.permissionGroup) && g.scopeType === "FACILITY";
+export const demoDocAccount = (a) => a?.isFictional && a.assignments.length > 0 && a.assignments.every(facilityStaffAssignment);
+// The hosted web address's enrollment authority for the signed-in actor. An account the address refuses (every current
+// assignment a facility staff role) cannot act here at all, and a mixed-role account acts only with its other roles.
+// Facility supervisor authority (inviting COIIIs, deciding their enrollment, recovering them) is used only at the
+// authorized DOC workstation, where only DOC-only accounts sign in. Returns the actor with the assignments that count
+// here, or null.
+export function webEnrollmentAuthority(refuseAccount) {
+  if (typeof refuseAccount !== "function") throw new Error("The web enrollment authority needs the address's account refusal.");
+  return (actor) => (refuseAccount(actor) ? null : { ...actor, assignments: actor.assignments.filter((g) => !facilityStaffAssignment(g)) });
+}
 // Local-demo exception (PRD section 5): one exact fictional administrator, designated by the server
 // when the demo starts, while every current assignment is platform administrator. The role alone,
 // a second administrator or anything the browser sends never qualifies.
@@ -41,9 +52,21 @@ function canGrant(actor, role, scopeId, organizationId) {
   return false;
 }
 
-// Only this controlled, fictional delivery lane is wired. Scope choices are server-owned.
-export function createProfessionalEnrollment({ db, choices, deliver, consumeAttempt, operatorId, passwordOnlyAccount, requireWorkstationGrant = false, clock = () => new Date() }) {
+// Only a controlled, fictional delivery lane is wired: the local demo's private files, or the hosted demonstration's
+// presenter mailbox (src/hosted/outbox.js). `deliver` receives { id, recipient, purpose, token, createdAt, expiresAt }
+// and must store the message or throw; a throw revokes the case. Scope choices are server-owned.
+// `withoutAuthenticator` names the accounts that sign in with no authenticator, so authenticator recovery never applies
+// to them. It defaults to the password-only rule; the hosted web address passes its DOC-only refusal.
+// `actorAuthority` gives the signed-in actor's assignments that count on this address, or null when the account may not
+// act here (the hosted web address passes webEnrollmentAuthority). It is applied inside every management read and
+// mutation's transaction, after the session is re-verified, so a role that ends mid-session stops counting at once.
+// The default counts every current assignment: the local demo, and the hosted DOC address, where only DOC-only accounts
+// hold sessions. It never narrows an inviter or recorded reviewer re-checked later (principal): their own current
+// authority decides, wherever the link is redeemed.
+export function createProfessionalEnrollment({ db, choices, deliver, consumeAttempt, operatorId, passwordOnlyAccount, withoutAuthenticator = passwordOnlyAccount, actorAuthority = (actor) => actor, requireWorkstationGrant = false, clock = () => new Date() }) {
   if (typeof passwordOnlyAccount !== "function") throw new Error("Professional enrollment needs the composition's password-only rule.");
+  if (typeof withoutAuthenticator !== "function") throw new Error("Professional enrollment needs the rule for accounts without an authenticator.");
+  if (typeof actorAuthority !== "function") throw new Error("Professional enrollment needs the address's actor authority rule.");
   async function atomic(work) {
     for (let attempt = 0; ; attempt++) {
       try { return await db.$transaction(work, { isolationLevel: "Serializable" }); }
@@ -55,6 +78,12 @@ export function createProfessionalEnrollment({ db, choices, deliver, consumeAtte
     }
   }
   const choose = (row) => choices.find((c) => c.role === row.permissionGroup && c.scopeId === row.scopeId);
+  // The actor's current authority, with the assignments that count on this address (actorAuthority), to grant this
+  // invitation's role and scope. Owning an invitation (being its inviter) is never enough on its own.
+  const grantsInvitation = (actor, row) => {
+    const c = choose(row);
+    return !!c && canGrant(actor, c.role, c.scopeId, c.organizationId);
+  };
   const identity = (tx, email, now) => createProfessionalDatabaseStore(async () => tx).findAccount(email, now);
   async function availableForEnrollment(tx, recipient) {
     const existing = await tx.account.findUnique({ where: { organizationalEmail: recipient },
@@ -64,7 +93,8 @@ export function createProfessionalEnrollment({ db, choices, deliver, consumeAtte
       !existing._count.accessAssignments && !existing._count.enrollmentSubject;
   }
   async function actorFor(tx, token, now) {
-    const actor = await verifiedActor(tx, token, now, passwordOnlyAccount, { requireWorkstationGrant });
+    const verified = await verifiedActor(tx, token, now, passwordOnlyAccount, { requireWorkstationGrant });
+    const actor = verified ? actorAuthority(verified) : null;
     requireAccess(actor);
     return actor;
   }
@@ -100,13 +130,13 @@ export function createProfessionalEnrollment({ db, choices, deliver, consumeAtte
     const row = await tx.professionalAccessCase.create({ data: {
       ...data, status: "ISSUED", tokenHash: tokenDigest(token), expiresAt: new Date(+now + lifetime), createdAt: now,
     } });
-    return { id: row.id, recipient: row.recipient, purpose: row.purpose, token };
+    return { id: row.id, recipient: row.recipient, purpose: row.purpose, token, createdAt: row.createdAt, expiresAt: row.expiresAt };
   }
   async function send(message) {
     if (!message) return;
     try { await deliver(message); } catch {
       await db.professionalAccessCase.updateMany({ where: { id: message.id, status: "ISSUED" }, data: { status: "REVOKED", tokenHash: null } });
-      throw new AccessProblem("The local message could not be saved. Request a new one.");
+      throw new AccessProblem("The fictional message could not be stored, so its link was cancelled. Request a new one.");
     }
   }
   async function enrollment({ session, email, name, choice, ip }) {
@@ -152,7 +182,7 @@ export function createProfessionalEnrollment({ db, choices, deliver, consumeAtte
       const authorityContact = textField(contact, 254);
       requireAccess(proof && authorityContact, "Record the verification evidence and the independent verification contact.");
       const recipient = purpose === "EMAIL" ? demoEmail(replacement) : demoEmail(email);
-      requireAccess(recipient && (purpose !== "FACTOR" || !passwordOnlyAccount(a)) &&
+      requireAccess(recipient && (purpose !== "FACTOR" || !withoutAuthenticator(a)) &&
         (purpose !== "EMAIL" || !await tx.account.findUnique({ where: { organizationalEmail: recipient } })));
       await tx.professionalAccessCase.updateMany({ where: { subjectId: a.id, purpose: { in: [...recoveryTypes, "RESET"] }, status: "ISSUED" },
         data: { tokenHash: null, status: "REVOKED" } });
@@ -230,7 +260,7 @@ export function createProfessionalEnrollment({ db, choices, deliver, consumeAtte
       const cases = [];
       for (const row of rows) {
         if (row.status === "ISSUED") {
-          if (row.inviterId === actor.id && row.expiresAt > now) cases.push(row);
+          if (row.inviterId === actor.id && row.expiresAt > now && grantsInvitation(actor, row)) cases.push(row);
         } else if (await allowed(actor, row, tx, now) && !(row.status === "SECOND" && row.reviewerId === actor.id)) cases.push(row);
       }
       return { cases: cases.map((row) => ({ ...row, choiceLabel: choose(row)?.label, provider: providerRoles.includes(row.permissionGroup) })),
@@ -246,7 +276,7 @@ export function createProfessionalEnrollment({ db, choices, deliver, consumeAtte
       const row = await tx.professionalAccessCase.findUnique({ where: { id } });
       requireAccess(row);
       if (decision === "revoke") {
-        requireAccess(row.inviterId === actor.id && ["ISSUED", "REVIEW", "VERIFIED", "SECOND"].includes(row.status));
+        requireAccess(row.inviterId === actor.id && ["ISSUED", "REVIEW", "VERIFIED", "SECOND"].includes(row.status) && grantsInvitation(actor, row));
         await tx.professionalAccessCase.update({ where: { id }, data: { status: "REVOKED", tokenHash: null } });
         return;
       }

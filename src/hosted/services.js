@@ -10,18 +10,16 @@
 // - web: authenticator sign-in for providers, reviewers and administrators. A DOC-only account is refused after the
 //   password check and before any authenticator challenge or session exists, and every workspace refuses a
 //   password-only session.
-// Enrollment has no delivery lane until the presenter mailbox exists (H5). Its delivery function refuses, so an issued
-// invitation or reset is revoked and reported as unsent; nothing pretends a message was delivered. Its routes stay
-// closed on both surfaces until then.
+// Enrollment and recovery messages (H5) go to the simulated outbox in the shared database (src/hosted/outbox.js),
+// whichever address issued them; no email is sent. Only the web address's presenter console reads them
+// (src/hosted/presenter.js), with the web service's own HOSTED_DEMO_PRESENTER_KEY. The recipient redeems the link on
+// the web address; redemption sets a passphrase and never signs anyone in, approves a role or authorizes a workstation.
 import { participantCookies } from "../auth/participant-cookies.js";
 import { demoDocAccount } from "../auth/professional-enrollment.js";
 import { createDatabaseServices, enrollmentChoices } from "../services.js";
+import { createDemoOutbox } from "./outbox.js";
+import { createPresenterMailbox } from "./presenter.js";
 import { createWorkstationGrants } from "./workstation.js";
-
-export const HOSTED_DELIVERY_UNAVAILABLE = "Hosted message delivery is not available until the presenter mailbox exists (deployment plan H5).";
-export async function hostedDeliveryUnavailable() {
-  throw new Error(HOSTED_DELIVERY_UNAVAILABLE);
-}
 
 // Enrollment scope choices from the database's fictional agencies, facilities and programs (no fixture file is read).
 // The startup guard has already refused any non-fictional record; the filter repeats that rule for the choices.
@@ -44,18 +42,20 @@ export async function createHostedServices({ config, getClient, db, logger, cloc
   const doc = config.hostedSurface === "doc";
   if (!doc && config.hostedSurface !== "web") throw new Error("The hosted composition needs a known surface.");
   if (doc && !config.surfaceSecret) throw new Error("The hosted DOC address needs HOSTED_DEMO_WORKSTATION_SECRET.");
+  if (!doc && !config.surfaceSecret) throw new Error("The hosted web address needs HOSTED_DEMO_PRESENTER_KEY.");
+  const outbox = createDemoOutbox({ db, logger, clock });
   const services = createDatabaseServices({
     getClient, db, logger, clock, config, cookies: participantCookies(config),
     mfaKey: Buffer.from(config.professionalMfaKey, "base64url"),
     ...(doc ? { passwordOnlyAccount: demoDocAccount, exception: "hosted-doc" } : { refuseAccount: demoDocAccount }),
-    enrollment: { deliver: hostedDeliveryUnavailable, choices: await readEnrollmentChoices(db), operatorId: null },
+    enrollment: { deliver: outbox.deliver, choices: await readEnrollmentChoices(db), operatorId: null },
   });
   // Fail closed if a later edit ever routes the local exception into this composition, or swaps the surfaces' rules.
   const auth = services.professionalAuth;
   if (auth.isDemo || auth.workstationOnly || auth.mixedWorkstation) throw new Error("The hosted composition must not carry the local workstation exception.");
   if (doc ? !auth.hostedDoc || auth.refusesAccounts : auth.hostedDoc || !auth.refusesAccounts) throw new Error("The hosted sign-in rules do not match the configured surface.");
-  const workstationGrants = doc
-    ? createWorkstationGrants({ db, secret: config.surfaceSecret, consumeAttempt: services.participantStore.consumeAttempt, logger, clock })
-    : null;
-  return { ...services, workstationGrants };
+  const consumeAttempt = services.participantStore.consumeAttempt;
+  const workstationGrants = doc ? createWorkstationGrants({ db, secret: config.surfaceSecret, consumeAttempt, logger, clock }) : null;
+  const presenterMailbox = doc ? null : createPresenterMailbox({ db, key: config.surfaceSecret, consumeAttempt, outbox, logger, clock });
+  return { ...services, workstationGrants, presenterMailbox };
 }

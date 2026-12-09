@@ -203,10 +203,15 @@ describe("hosted DOC workstation grant", () => {
       assert.match(plain(response.html), /This workspace isn't available/);
     }
     assert.deepEqual((await s.doc.services.staffWorkspaces.destinations(session)).queues.map((f) => f.id), [SAGUARO]);
-    // DOC enrollment, participant activation and provider areas stay closed even in the authorized browser.
-    for (const path of ["/professional/access", "/professional/access/manage", "/demo-staff", "/provider", "/participant", "/search"]) {
+    // The public enrollment pages (redeemed on the web address), participant activation and provider areas stay closed
+    // even in the authorized browser. H5 serves enrollment management here, but a COIII has nothing to invite or decide.
+    for (const path of ["/professional/access", "/professional/access/redeem", "/demo-staff", "/provider", "/participant", "/search"]) {
       assert.ok([403, 404].includes((await a.get(path)).status), path);
     }
+    const manage = await a.get("/professional/access/manage");
+    assert.equal(manage.status, 200);
+    assert.doesNotMatch(manage.html, /action="\/professional\/access\/invite"|action="\/professional\/access\/recover"/);
+    assert.match(plain(manage.html), /No cases currently require your action/);
 
     // The web address: the officer's correct password is refused before any authenticator challenge or session.
     const main = browser(s.main.base);
@@ -220,7 +225,8 @@ describe("hosted DOC workstation grant", () => {
       assert.doesNotMatch(refused.html, /Set up your authenticator|setup key/i);
     }
     assert.deepEqual(await s.counts(), before, "no challenge or session on the web address");
-    for (const path of [`/staff/queue/${SAGUARO}`, "/staff", "/demo-staff", "/professional/access"]) {
+    // (Enrollment management on the web address with a DOC session is covered in test/hosted-mailbox.test.js.)
+    for (const path of [`/staff/queue/${SAGUARO}`, "/staff", "/demo-staff"]) {
       assert.equal((await main.get(path, { cookie: `${WORKSTATION_COOKIE}=${a.cookie(WORKSTATION_COOKIE)}; ${DOC_SESSION}=${session}; ${WEB_SESSION}=${session}` })).status, 403, path);
     }
     // Replayed to the web address as a main-site session, the DOC session is refused and ended (fails closed).
@@ -319,7 +325,9 @@ describe("hosted DOC workstation grant", () => {
     const home = await a.get("/professional");
     assert.equal(home.status, 200);
     assert.match(home.html, new RegExp(`href="/staff/coverage/${SAGUARO}"`));
-    assert.doesNotMatch(home.html, /\/professional\/access|\/provider|\/staff\/supervisors/, "no links to areas closed on the DOC address");
+    assert.doesNotMatch(home.html, /\/provider|\/staff\/supervisors|href="\/professional\/access"/, "no links to areas closed on the DOC address");
+    // H5: the supervisor's enrollment management (inviting COIIIs) is served here; the public enrollment page is not.
+    assert.match(home.html, /href="\/professional\/access\/manage"/);
     assert.equal((await a.get(`/staff/coverage/${SAGUARO}`)).status, 200);
     const assignment = await s.w.db.accessAssignment.findFirst({ where: { accountId: await s.accountId(s.officer.email) } });
     const path = (action) => `/staff/coverage/${SAGUARO}/assignments/${assignment.id}/${action}`;

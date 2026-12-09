@@ -1,7 +1,11 @@
 <%- include("../partials/top") %>
 <section class="measure">
   <h1>Enrollment and account recovery</h1>
+  <% if (locals.hostedDemoSurface) { %>
+  <p>Use a fictional address at fictional-demo.example. Messages are simulated: they go to the presenter's protected mailbox for this demonstration, and no email is sent.</p>
+  <% } else { %>
   <p>Use a fictional address at fictional-demo.example. Messages go to private local demo mailboxes.</p>
+  <% } %>
   <h2>Request provider access</h2>
   <form method="post" action="/professional/access/register">
     <input type="hidden" name="csrf" value="<%= formToken('register') %>">

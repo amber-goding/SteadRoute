@@ -16,6 +16,7 @@ import { isLocalBrowser } from "./auth/browser-tokens.js";
 import { closedAreasRouter } from "./routes/closed-areas.js";
 import { professionalCookiesFor } from "./routes/professional.js";
 import { requireWorkstation, workstationRouter, workstationStatus } from "./hosted/workstation.js";
+import { presenterRouter } from "./hosted/presenter.js";
 import { notFoundHandler, errorHandler } from "./middleware/errors.js";
 import { createPlaceIndex } from "./catalog/reference-points.js";
 import * as fmt from "./catalog/format.js";
@@ -27,7 +28,9 @@ import * as fmt from "./catalog/format.js";
 // `checkHosted` supplies the hosted profile's schema and fictional-data health
 // checks and is required in that profile. `workstationGrants` is the hosted DOC
 // address's presenter-authorized workstation grant service (src/hosted/workstation.js).
-export function createApp({ config, logger, checkDatabase, checkHosted, catalog, placeIndex = createPlaceIndex(), participantAuth, participantEnrollment, savedPrograms, professionalAuth, professionalEnrollment, staffWorkspaces, providerWorkspaces, workstationGrants, approvedDemoWorkstation = false, extraRoutes } = {}) {
+// `presenterMailbox` is the hosted web address's presenter console over the
+// simulated outbox (src/hosted/presenter.js).
+export function createApp({ config, logger, checkDatabase, checkHosted, catalog, placeIndex = createPlaceIndex(), participantAuth, participantEnrollment, savedPrograms, professionalAuth, professionalEnrollment, staffWorkspaces, providerWorkspaces, workstationGrants, presenterMailbox, approvedDemoWorkstation = false, extraRoutes } = {}) {
   if (!config || !logger || !checkDatabase || !catalog || typeof catalog.now !== "function" || typeof catalog.getProfile !== "function") {
     throw new Error("createApp requires config, logger, checkDatabase and a catalog with a clock (catalog.now) and profile lookup (catalog.getProfile).");
   }
@@ -76,8 +79,10 @@ export function createApp({ config, logger, checkDatabase, checkHosted, catalog,
     // The simulated DOC workstation address. Public research, participant, provider, reviewer and administrator routes
     // belong to the web address. Facility staff sign-in and the staff workspaces open only with the hosted composition's
     // DOC rules (professionalAuth.hostedDoc, the staff workspaces and the workstation grants), and then only in the
-    // browser holding the presenter-authorized workstation grant (deployment plan H3). Anything else passed in is
-    // deliberately not mounted. Enrollment (H5) and participant activation (H6) stay closed.
+    // browser holding the presenter-authorized workstation grant (deployment plan H3). Signed-in supervisors invite
+    // COIIIs, review their enrollment and authorize verified recovery there (H5); the messages go to the shared
+    // simulated outbox and are redeemed on the web address, so the public request, reset and redemption pages are not
+    // served here. Anything else passed in is deliberately not mounted. Participant activation (H6) stays closed.
     app.use(healthRouter({ checkDatabase, checkHosted }));
     const docStaff = !!professionalAuth?.hostedDoc && !!staffWorkspaces && !!workstationGrants;
     if (docStaff) {
@@ -85,6 +90,11 @@ export function createApp({ config, logger, checkDatabase, checkHosted, catalog,
       app.use("/workstation", workstationRouter(workstationGrants, config));
       app.use(["/professional", "/staff"], requireWorkstation(workstationGrants, { sessionCookie: professionalCookiesFor(config, professionalAuth).session }));
       app.use("/staff", staffRouter(professionalAuth, staffWorkspaces, config));
+      if (professionalEnrollment) {
+        app.locals.professionalEnrollment = true;
+        app.locals.publicEnrollment = false;
+        app.use("/professional/access", professionalEnrollmentRouter(professionalEnrollment, professionalAuth, config, { publicForms: false, factorRecovery: false }));
+      }
       app.use("/professional", professionalRouter(professionalAuth, config, { workspaces: staffWorkspaces }));
     } else {
       app.get("/", (req, res) => res.render("hosted/doc-entry", { pageTitle: "Simulated DOC workstation entry" }));
@@ -107,15 +117,23 @@ export function createApp({ config, logger, checkDatabase, checkHosted, catalog,
   // composition's web rules (professionalAuth.refusesAccounts): DOC-only accounts are refused before any authenticator
   // challenge, and the workspaces refuse password-only sessions. Otherwise /professional stays closed, because a plain
   // authenticator flow would accept a DOC-only account and start authenticator setup. Facility staff routes (/staff,
-  // /demo-staff) belong to the DOC address; enrollment (/professional/access) waits for the presenter mailbox (H5).
+  // /demo-staff) belong to the DOC address. Enrollment and recovery (/professional/access, H5) open only with the
+  // presenter mailbox, which is how their simulated messages are read; every link is redeemed here.
+  const hostedEnrollment = hostedSurface === "web" && !!professionalEnrollment && !!presenterMailbox;
   if (hostedSurface === "web" && professionalAuth?.refusesAccounts && !professionalAuth.hostedDoc && !professionalAuth.isDemo) {
     app.use(["/professional", "/provider"], (req, res, next) => {
       res.set("Cache-Control", "no-store");
       next();
     });
     if (providerWorkspaces) app.use("/provider", providerRouter(professionalAuth, providerWorkspaces, config));
-    app.use("/professional", professionalRouter(professionalAuth, config, { providerWorkspaces: providerWorkspaces ?? null }));
+    if (hostedEnrollment) {
+      app.locals.professionalEnrollment = true;
+      app.use("/professional/access", professionalEnrollmentRouter(professionalEnrollment, professionalAuth, config));
+    }
+    app.use("/professional", professionalRouter(professionalAuth, config, { providerWorkspaces: providerWorkspaces ?? null, enrollment: hostedEnrollment }));
   }
+  // The presenter console: hosted web address only, and only with the hosted composition's presenter mailbox.
+  if (hostedSurface === "web" && presenterMailbox) app.use("/demo-presenter", presenterRouter(presenterMailbox));
   // Standard production and the local demonstrations are unchanged; their enrollment, facility and provider workspaces
   // still require a local, non-production demo.
   if (professionalAuth && !hostedSurface && (!professionalAuth.isDemo || (!config.isProduction && config.catalogSource === "demo"))) {

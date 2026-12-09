@@ -1,0 +1,27 @@
+<%- include("../partials/top") %>
+<section class="measure">
+  <h1>Presenter mailbox</h1>
+  <div class="notice">
+    <p><strong>Simulated delivery.</strong> No email was sent. These messages are for invented recipients at <%= domain %> and can be read only here. Keep this page off the projector.</p>
+  </div>
+  <p>Open until <%= sessionUntil %>.</p>
+  <h2>Messages</h2>
+  <% if (!messages.length) { %>
+  <p>No unexpired messages. Expired messages are deleted.</p>
+  <% } else { %>
+  <ul class="staff-list">
+    <% for (const message of messages) { %>
+    <li class="staff-row">
+      <p class="staff-row__name"><a class="action-link" href="/demo-presenter/mailbox/<%= message.id %>"><%= message.kind %> for <%= message.recipient %></a></p>
+      <p class="staff-row__meta">Simulated · stored <%= message.created %> · link expires <%= message.expires %></p>
+      <p class="staff-row__meta"><span class="status<%= message.usable ? "" : " status--expired" %>"><%= message.usable ? "Link not used yet" : "Link used, replaced or cancelled" %></span></p>
+    </li>
+    <% } %>
+  </ul>
+  <% } %>
+  <p><a href="/demo-presenter/mailbox">Refresh the mailbox</a></p>
+  <form method="post" action="/demo-presenter/sign-out">
+    <button class="button button--secondary" type="submit">Sign out of the mailbox</button>
+  </form>
+</section>
+<%- include("../partials/bottom") %>
