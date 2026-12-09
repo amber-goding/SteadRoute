@@ -4,11 +4,219 @@ Updated December 9, 2026.
 
 ## Current handoff
 
-Active writer: Claude (Opus 5.5), H6 only (hosted participant activation and reset console). It stopped before the smoke script and runbook (H7). Reviewer: Codex. Amber runs Git. Branch `codex/hosted-participant-activation`. **H5 is committed as `384388e`** ("Add hosted presenter mailbox for fictional enrollment and recovery"), which supersedes the H5 section's "ready for checkpoint" state and its branch name. **H6 and its issuance-timing repair are reviewed and ready for checkpoint.** **H4 is committed as `abafb4b`** ("Add guarded initialization for the hosted fictional demo"), which supersedes the H4 section's "ready for checkpoint, still unstaged" state. **H3 is committed as `c0be1a3`**. `outputs/` is unrelated and untouched, and the owner's `.env` was not opened or changed. Real PostgreSQL verification of H0 through H6 is still pending. The H2 section's "ready for checkpoint" state is superseded by `a8eb016`, and the H1 section's by `b866261`. The waiting-period slice is committed as `4ea8d5c`; the "unstaged" and "awaiting review" wording in its section below is superseded. Earlier checkpoints are committed: reentry acceptance editing `e848619`, draft withdrawal and discard `23751dc`, publication review `abc148d`, provider listing drafts `7daced8`, provider workspaces and scoped colleague access `4b72233`, participant saved programs `a908c31`, participant inquiry and application permission management `1969dc4`, scoped staff workspaces `b0fa8fd`, professional enrollment and recovery `8c9d764`, and professional MFA with fictional DOC workstation sign-in merged in `c900664`. Amber selected Wayfinder and deferred styling.
+Active writer: Claude (Opus 5.5), H7 only (local three-workspace rehearsal). It stopped before H8 (provisioning and the hosted rehearsal). Reviewer: Codex. Amber runs Git. Branch `codex/local-three-workspace-rehearsal`, from `c266c3a`. **H7 and its review repair (overview consistency, physical destinations, lock) are reviewed and ready for personal rehearsal** (next section). It adds no real PostgreSQL evidence. Amber's personal rehearsal with [the presenter guide](LOCAL_REHEARSAL.md) is still pending. The H6 handoff that follows is kept as written; its branch was `codex/hosted-participant-activation`. H6 was active writer Claude (Opus 5.5), H6 only (hosted participant activation and reset console), which stopped before the smoke script and runbook (H7). **H5 is committed as `384388e`** ("Add hosted presenter mailbox for fictional enrollment and recovery"), which supersedes the H5 section's "ready for checkpoint" state and its branch name. **H6 and its issuance-timing repair are reviewed and ready for checkpoint.** They were then committed as `c266c3a` ("Add hosted participant activation and password reset console"). The committed copy of this file still had a placeholder in the repair's `npm run check` row (1421 pass, 2 skipped, 0 fail of 1423); this unstaged edit fills it. **H4 is committed as `abafb4b`** ("Add guarded initialization for the hosted fictional demo"), which supersedes the H4 section's "ready for checkpoint, still unstaged" state. **H3 is committed as `c0be1a3`**. `outputs/` is unrelated and untouched, and the owner's `.env` was not opened or changed. Real PostgreSQL verification of H0 through H6 is still pending. The H2 section's "ready for checkpoint" state is superseded by `a8eb016`, and the H1 section's by `b866261`. The waiting-period slice is committed as `4ea8d5c`; the "unstaged" and "awaiting review" wording in its section below is superseded. Earlier checkpoints are committed: reentry acceptance editing `e848619`, draft withdrawal and discard `23751dc`, publication review `abc148d`, provider listing drafts `7daced8`, provider workspaces and scoped colleague access `4b72233`, participant saved programs `a908c31`, participant inquiry and application permission management `1969dc4`, scoped staff workspaces `b0fa8fd`, professional enrollment and recovery `8c9d764`, and professional MFA with fictional DOC workstation sign-in merged in `c900664`. Amber selected Wayfinder and deferred styling.
 
 Amber approved a password-only exception for fictional DOC staff at the simulated facility workstation. Real DOC access policy, managed devices and network controls require agency approval. See [the access decision](DECISIONS.md#doc-facing-capstone-access---december-4-2026).
 
 Amber extended that exception to the one server-designated fictional administrator in the local enrollment demo, so invitations, approval and resets can be tested without an authenticator. See [the decision](DECISIONS.md#designated-demo-administrator-password-only-exception---december-4-2026).
+
+## H7 Local three-workspace rehearsal (December 9, ready for personal rehearsal)
+
+**Final Codex review.** Launcher and local Chrome walkthrough suites passed 13/13, zero skipped, on disposable PGlite data. Reviewed physical destination checks, exclusive folder locking and consistent visitor and outings wording through publication and repeat. Personal rehearsal and hosted verification remain pending.
+
+**Codex review — hold checkpoint.** Independently reran the launcher and Chrome rehearsal suites: 9 passed, zero skipped (local PGlite). Repair the presenter guide and repeat walkthrough so published overview and visitor wait agree, verify physical rehearsal storage paths before writing credentials, and prevent competing launches from taking an uncertain or concurrently replaced database lock. Amber's personal rehearsal and hosted verification remain pending.
+
+**Review repair (Claude, December 9): the three findings above. Unstaged, awaiting Codex re-review.** The H7 text below this repair is kept as first written; where it differs, this repair supersedes it (test counts, the lock description and the "Overview text" note).
+
+1. **Overview and visitor wait agree.**
+   - **One draft, two changes.** In the guide and the browser walkthrough, the editor changes **Program overview** and the visitor wait in the same draft. For 12 days the overview reads "…Personal outings begin after the first week, and family visits after 12 days." The 12-to-7 repeat restores the seed's original overview.
+   - **Support.** The overview change gets its own dated provider-confirmation support under **Support for: Program overview**. The visitor wait keeps the support recorded with its proposal. Outings stay at 7 days.
+   - **What the walkthrough asserts.**
+     - The draft starts from the published overview.
+     - The save and submit notices list both changes.
+     - The reviewer sees the previous and proposed overview, and "Covers Program overview, Waiting period for visitors".
+   - **Participant profile.** After the 12-day publication and again after the 7-day repeat, the profile shows:
+     - the matching overview, with no wording from the other value;
+     - Visits allowed after the matching number of days;
+     - Personal outings "Off-site personal outings after 7 days", unchanged.
+
+   No application code changed for this.
+2. **Physical destinations are checked before anything is written** (`scripts/lib/rehearsal-paths.js`). This reuses `physicalPath` and `privateStorageProblem` from `src/config.js`. The latter now takes an optional label; its default messages are unchanged.
+   - **The folder itself, typed and physical location (links and junctions followed).** It must not be the repository or one of its parents, and must be outside `public/` and `views/`. Inside the repository it must be under `.rehearsal/`, so credentials can never land in a tracked folder. A folder may be a link to an allowed place.
+   - **Every managed entry of a reused folder.**
+     - The entries: marker, runtime file, lock and takeover folders, `private/`, `secrets.json`, `credentials.txt`, `logs/`, the log file, `database/` and `private-storage/`.
+     - Each must resolve to exactly its own place in the folder. Links and junctions are refused, and so are hard-linked files and entries of the wrong kind.
+     - The managed folders, the database's included, are walked the same way.
+   - **Order.** The checks run before the folder is created and again just after. Under the lock there is a full deep scan, again after the subfolders are created, and each file is checked just before it is written. Writes go to a new temporary file (`wx`) and a rename, so no write follows an existing entry.
+   - **The `--code` helper** reads the private settings only through the same checks.
+3. **The lock is safe for simultaneous launches and uncertain or stale locks** (`scripts/lib/rehearsal-lock.js`).
+   - **Taking it.** The lock is the folder `rehearsal.lock`, created with `mkdir`, which only one caller can win. The owner record (`{ pid, token, startedAt }`) is published by renaming a complete file into place, then read back.
+   - **Uncertain locks.** If the owner record cannot be read (missing, unreadable, malformed, or a file in the lock's place), the lock is never removed. The launcher refuses and says how to remove it by hand.
+   - **Stale locks.** A lock whose owner process has exited is replaced only inside a second `mkdir`-exclusive step (`rehearsal.lock-takeover`), and only if it still holds the same token. A takeover folder that doesn't go away is also refused.
+   - **Live owners.** A live owner (or a reused process ID) is refused, with manual-removal advice.
+   - **Releasing.** A launcher removes the lock only while it still holds its own token.
+   - **The folder is re-read under the lock.** Without this, a launcher that looked earlier could overwrite a rehearsal that a competitor created (and even stopped) in the meantime. Before the lock is held, a competitor's lock and half-created files make the folder "pending" (the lock decides). Under the caller's own lock, leftovers are refused.
+   - **A defect found and fixed during the repair.** The new cross-process test caught the first version of the path check reporting a competitor's short-lived lock and takeover entries as "resolves to another location". It was a refusal with a wrong reason, not a second owner. Before the lock, the check now only requires lock entries not to be links and to be folders, walks managed folders only while no lock exists, and re-checks a transient problem up to five times. The full scan runs under the caller's own lock.
+- **Tests** (`test/rehearsal.test.js`, now 12 cases).
+  - **Folder rules.** Refused: `docs/` inside the repository. Allowed: `.rehearsal/` (classification writes nothing). The "pending" folder versus under-lock refusal.
+  - **Links for the folder itself.** A junction into the repository's ignored `test-results/` is refused, and the launcher writes nothing behind it. A junction into `public/` is refused and `public/` is unchanged. A junction elsewhere is allowed.
+  - **Seven reused-folder cases**, each refused by classification and by the launcher, with snapshots of the folder and the link target unchanged:
+    - `private`, `logs` and `private-storage` junctions;
+    - a junction inside `database/`;
+    - hard-linked `secrets.json` and `credentials.txt`;
+    - a file where the lock folder belongs.
+
+    The `--code` helper refuses a reused folder with a junction.
+  - **Lock, in one process.** A second owner is refused and the owner record is unchanged. Release leaves another token's lock. A stale lock is replaced, with no takeover left behind. An empty or unreadable owner record is refused and left exactly as it was. A stale lock beside an interrupted takeover is refused, both left. A live parent process ID is refused.
+  - **Lock, across processes** (six launchers per round, released at the same instant): three free rounds and two stale rounds. Exactly one owner each time. Every loser names the owner's PID and has exited while the owner's record is still its own. The owner then releases. In an uncertain round, all six refuse and the lock stays empty.
+  - **Three real launchers started together on a new folder.** One prepares and reaches Ready; two exit 1 naming the owner's PID. The owner's lock is intact after they exit. After the owner's clean stop, the lock is gone and the state was never overwritten.
+- **Mutation checks** (temporary; each file restored and its SHA-256 compared; `test/rehearsal.test.js`)
+
+| Mutation | Result |
+| --- | --- |
+| Lock folder created non-exclusively (recursive `mkdir`) | run hung until the 420 s timeout; the lock cases failed first |
+| Uncertain lock removed as if stale | 2 of 12 failed |
+| Release ignores the owner token | 1 failed |
+| Stale lock removed without the exclusive takeover step | 2 failed |
+| Owner record not confirmed after publishing | 5 failed |
+| Managed entries never checked | 1 failed |
+| Folder location checked by typed path only | 1 failed |
+| Hard links allowed | 1 failed |
+
+- **Commands actually run (December 9, final code).**
+
+| Command | Shell | Engine | Result |
+| --- | --- | --- | --- |
+| `node --test --test-name-pattern="folder lock" test/rehearsal.test.js`, three times after the transient fix (twice in three runs it had failed before the fix) | Git Bash | PGlite | 3 pass each time |
+| `node --test test/rehearsal.test.js` | Git Bash | PGlite (temporary folders) | **12 pass, 0 fail** |
+| `node --test` on the browser files `local-rehearsal`, `hosted-doc-workstation`, `hosted-participant-access`, `hosted-presenter-mailbox` | Git Bash | PGlite, Chrome | **4 pass, 0 fail** (syntax 200/200 first) |
+| `npm run check` | PowerShell | PGlite | syntax 200/200; schema valid; **1433 pass, 2 skipped (the two PostgreSQL-only H4 races), 0 fail** of 1435 |
+| The documented command on the default ports 3100 and 3101 with a scratch folder: first start and restart, each followed by `npm run demo:smoke`, `--code reviewer` and `stop` | Git Bash | PGlite | Ready in 7.0 s and 1.4 s. Health ok on both entries, smoke 12/12, the helper exited 0. Each `stop` exited 0 and left no runtime file or lock. |
+| A scratch Chrome walk of the combined overview and visitor-wait draft, to capture labels | Git Bash | PGlite, Chrome | Manual exploration; the automated journey covers it |
+
+- **Not run.** Real PostgreSQL. Amber's personal rehearsal. Ctrl+C in an interactive window. Edge and Firefox.
+- **Not tested on their own.**
+  - **The just-before-write file check (`assertOwnFile`).** It only guards against an entry changing between the folder check and the write. No test makes that race happen.
+  - **File symbolic links.** Creating them on Windows needs extra privileges, so junctions and hard links stand in for them.
+- **Left alone.** `.rehearsal/main`, `.env` and `outputs/`. No temporary folders, leftover processes or link targets remain.
+
+**Outcome.** Plan §7 H7 and §8 checks 2, 4, 9, 10 and 12, run locally. Amber starts the rehearsal with `npm run demo:rehearse` and follows the one-page [presenter guide](LOCAL_REHEARSAL.md), which README links.
+- **Entries.** The hosted web entry (`http://127.0.0.1:3100`) and DOC entry (`:3101`) are composed as `src/server.js` composes the hosted profile:
+  - H1 configuration and startup guards;
+  - H2 `createHostedServices`, including the H3 workstation grant, H5 presenter mailbox and H6 participant-access console;
+  - `createApp`.
+- **Database.** Both entries share one isolated, persistent fictional PGlite database in `.rehearsal/main` (untracked).
+- **Why one process.** No real PostgreSQL server is available here. PGlite has a single connection and cannot be shared by two processes. Real PostgreSQL, two separate processes, Railway's proxy and HTTPS are therefore not exercised.
+- Nothing was provisioned, deployed, sent, contacted, staged or committed. No owner decision was needed. One design choice is flagged for review below.
+
+**What the command does**
+- **First start.**
+  - Applies the checked-in migrations and records Prisma's history (SHA-256 of each `migration.sql`; Prisma's own CLI cannot reach an in-process engine).
+  - Runs the real H4 `initializeHostedDemo` with a generated administrator passphrase.
+  - Prepares the walkthrough's people offscreen **through the ordinary hosted pages over HTTP**:
+    1. The presenter opens the mailbox with the web key.
+    2. The administrator completes real authenticator setup.
+    3. The administrator invites the Saguaro supervisor; the supervisor redeems the simulated link and is approved.
+    4. A DOC browser is authorized with the DOC secret. The supervisor invites and approves the Saguaro COIII there, and the grant is then revoked.
+    5. The designated reviewer is invited and approved, and completes authenticator setup.
+    6. The reviewer invites and approves the Canyon Path manager, who completes authenticator setup.
+    7. The manager invites the listing editor. The reviewer verifies the editor and the manager grants the role. The editor completes authenticator setup.
+    8. Every prepared session signs out.
+
+    Approvals record the evidence "Fictional local rehearsal preparation (automated offscreen setup). No real identity, employment or authority verification was performed." Participant C stays pending.
+  - Generated passphrases, the three random hosted secrets, authenticator setup keys and recovery codes are written **only** to `.rehearsal/main/private/` (`secrets.json`, plus a readable `credentials.txt` rewritten at each start). They are never printed or logged.
+- **Later starts.** Nothing is reset and the preparation never repeats. Only newly checked-in migrations are applied, and H4 only verifies. The day-60 expiry date is printed, with a warning once listings have expired.
+- **Stopping.** Ctrl+C (SIGINT), SIGTERM, SIGHUP, or typing `stop` and pressing Enter. The listeners close first, then the database and the log. The runtime file and lock are removed.
+- **Refusals.** Each is made before changing data where possible:
+  - a second process on the same folder (lock; a lock left by an exited process is replaced);
+  - a folder that is not a rehearsal folder, inside `public/` or `views/`, or the repository or one of its parents;
+  - a taken port (both ports are bound before anything is written, so the new folder stays empty);
+  - a folder whose first-time preparation did not finish;
+  - an empty database in a folder set up before;
+  - a failed or unfinished migration;
+  - H4 or startup-guard problems.
+
+  The configuration is built only from the rehearsal's own values: `.env` and process-environment settings play no part.
+- **Authenticator helper.** `npm run demo:rehearse -- --code editor|reviewer|administrator|manager` prints the current six-digit code from the private state, off the projector, never the setup key.
+- **Smoke check.** `npm run demo:smoke [-- --data <folder> | --web <url> --doc <url>]` makes 12 read-only checks: GET requests, plus one search post that changes nothing. It covers:
+  - health (database, schema, fictional data) on both entries;
+  - banners, `noindex`, CSP, HSTS, frame, referrer and permissions headers;
+  - `robots.txt`;
+  - the shared catalog;
+  - `__Host-` cookie flags;
+  - closed areas on each entry;
+  - the presenter mailbox without a session;
+  - DOC refusal without a grant;
+  - spoofed `Host`, `Forwarded` and `X-*` headers.
+
+  It is reusable against the hosted addresses at H8.
+
+**Changes**
+- New: `scripts/rehearsal.js` (the command), `scripts/lib/rehearsal.js` (folder, lock, state, PGlite, migrations, H4, both entries, start and stop), `scripts/lib/rehearsal-prepare.js` (offscreen preparation), `scripts/lib/rehearsal-paths.js`, `scripts/lib/form-client.js`, `scripts/hosted-smoke.js`, `scripts/lib/hosted-smoke.js`, `docs/LOCAL_REHEARSAL.md`, `test/rehearsal.test.js` and `test/browser/local-rehearsal.test.js`.
+- Changed: `package.json` (`demo:rehearse`, `demo:smoke`; no dependency change), `.gitignore` (`/.rehearsal/`), `README.md` (commands, the H7 subsection and the guide link, Files) and this file.
+- No `src/`, view, schema, migration or dependency change.
+
+**Tests**
+- `test/rehearsal.test.js` (8 cases, about 10 s, part of `npm test`):
+  - argument rules (an unknown argument is never echoed);
+  - folder safety;
+  - the lock, including stale-lock replacement;
+  - configuration isolated from a labeled `DATABASE_URL`/`DEMO_*` environment;
+  - migrations: order, checksums, upgrading an older rehearsal, refusing an unfinished one;
+  - a taken port leaves the folder empty;
+  - `npm run demo:rehearse -- --help` and an unknown argument through npm;
+  - one full in-process run, which checks:
+    - the private state, and no secret in the terminal lines or, after each clean stop, the flushed log;
+    - each person's exact active roles, authenticators only for web roles, five DONE invitations carrying the labeled evidence;
+    - C pending; no code, workstation grant, professional session or presenter session left behind;
+    - the smoke check passing and writing nothing (11 table counts unchanged), and the entries swapped failing at least 8 checks;
+    - a concurrent second launcher refused;
+    - a clean stop and a restart with identical state and no second preparation;
+    - an incomplete-preparation folder refused (labeled fixture);
+    - the `--code` helper.
+- `test/browser/local-rehearsal.test.js` (1 journey, Chrome, 46 to 67 s across runs). It spawns the documented command through npm and a shell, with a temporary folder and two free loopback ports. Separate contexts stand in for the profiles: DOC workstation, fresh browser, an 800 × 1280 touch participant, editor and reviewer.
+  - **Scene 1.**
+    - Unauthorized entry, then authorization (the stylesheet loads over loopback).
+    - The COIII opens Saguaro's queue with its labeled example. A fresh browser gets "not authorized" and 403 on sign-in and the queue.
+    - Activation code issued; C activates and signs in, and the workspace fits the tablet view.
+  - **Scene 2.** 86442, 25 miles, 14 days: both programs. The comparison shows 7 and 14 days. Save Canyon Path. 7 days: Canyon Path only.
+  - **Scene 3.** Editor sign-in with a computed authenticator code. Draft from version 2, visitors 12 with dated provider-confirmation support, saved, attested and submitted. C's 7-day search still shows Canyon Path.
+  - **Scene 4.** A different designated reviewer ticks the six checks and approves version 3. At 7 days, "No published programs match"; at 12, Canyon Path returns. The saved profile shows "Visits are allowed after 12 days".
+  - **Restart.** `stop` exits 0 and removes the runtime file and lock. The restart says "nothing is reset" with no setup. `npm run demo:smoke` reports 12/12.
+  - **What survived.**
+    - The DOC grant and the COIII session (within their limits).
+    - C's password and the saved program.
+  - **Repeat without a reset.** The editor proposes 7 days from version 3 and the reviewer approves version 4. C's 7-day search shows Canyon Path again.
+  - **Leaks.** No secret (keys, passphrases, setup keys, recovery codes, activation code, C's password) in either run's output or the log. No requested URL contains a secret or C's DOC number.
+
+**Mutation checks** (temporary; each file restored and its SHA-256 compared; `test/rehearsal.test.js`)
+
+| Mutation | Result |
+| --- | --- |
+| Incomplete preparation re-run instead of refused | 1 of 8 failed |
+| Preparation leaves its DOC grant | 1 failed |
+| Entry configuration spreads `process.env` | 1 failed |
+| Lock ignores a live holder | run hung until the 300 s timeout (failed) |
+| A secret written to the log | **0 failed at first**: the log was read before its stream flushed. Fixed: the log is checked after each clean stop and must contain the final lines. Rerun: 1 failed |
+| An existing folder treated as new | 1 failed |
+| Clean stop keeps the runtime file | 1 failed |
+| No lock taken at all | run hung until the 300 s timeout (failed) |
+
+**Commands actually run (December 9, final code unless noted)**
+
+| Command | Shell | Engine | Result |
+| --- | --- | --- | --- |
+| `node scripts/check-syntax.js` | Git Bash | none | 199/199 |
+| `node --test test/rehearsal.test.js` | Git Bash | PGlite (persistent, temporary folders) | **8 pass, 0 fail** (about 10 s) |
+| `node --test` on the browser files `local-rehearsal`, `hosted-doc-workstation`, `hosted-participant-access`, `hosted-presenter-mailbox` | Git Bash | PGlite, Chrome | **4 pass, 0 fail** |
+| `npm run check` | PowerShell | PGlite | syntax 199/199; schema valid; **1429 pass, 2 skipped (the two PostgreSQL-only H4 races), 0 fail** of 1431. It was also run once before the final two-line launcher edit, with the same result. |
+| The documented command on the default ports 3100 and 3101 with a scratch folder (scratch script outside the repository). Each start was followed by `npm run demo:smoke`, `--code reviewer` and `stop`. Run before the final two-line edit to `scripts/rehearsal.js` (`terminal: false` and the helper's wording). | Git Bash | PGlite | First start: ready in 22.8 s while an `npm run check` ran in parallel. Restart: 4.2 s. Each time: health ok on both entries, smoke 12/12, the helper exited 0, and `stop` exited 0 and removed the runtime file and lock. |
+| Forced stop (`taskkill /F`) of a scratch rehearsal after its walkthrough, then a restart | Git Bash | PGlite | The stale lock was replaced and health was ok. The published 12-day value was still there: the 7-day search found nothing and the 12-day search found Canyon Path. |
+| Scratch Chrome scripts that walked each screen to capture its labels for the guide | Git Bash | PGlite, Chrome | Manual exploration. The automated journey above covers the same screens. |
+| Mutation scripts (scratch, outside the repository) | Git Bash | PGlite | table above |
+| `netsh interface ipv4 show excludedportrange protocol=tcp` | PowerShell | none | 3100 and 3101 are not reserved; nothing was left listening afterwards |
+
+**Not run, unverified or pending**
+- **Amber's personal rehearsal with the guide has not been performed.** Automated runs are not a substitute.
+- Ctrl+C in an interactive PowerShell window was not exercised by automation; the tests stop the command with its `stop` input. Closing the window abruptly recovered once (scratch, forced kill), which is not a guarantee.
+- Not exercised: real PostgreSQL or Neon, two separate processes, Railway's proxy and HTTPS, Edge and Firefox (only Chrome), a physical tablet, screen readers and volunteers. The full browser suite was not run, because no `src/` or view changed.
+- `.rehearsal/main` was **not** created, so Amber's first start is a real first start. Every automated run used temporary or scratch folders.
+
+**For Codex review**
+- **Credentials file.** The automated offscreen preparation stores the fictional accounts' generated passphrases and authenticator setup keys in the untracked private file, and the `--code` helper computes codes from them, like a desktop authenticator (D2 (a)). This keeps MFA setup and the presenter mailbox off the projector, but anyone with access to the rehearsal folder can sign in as those fictional accounts. Local and fictional only; never for H8.
+- **Overview text (resolved by the review repair above).** Originally, the overview paragraph of Canyon Path still said visits begin "after the first week" after 12 days is published (free text, separate from the reviewed waiting period). The guide says so; it is not changed here.
+
+**Next.** Codex reviews H7. Amber rehearses with the guide on her own computer (the first `npm run demo:rehearse` creates `.rehearsal/main`) and records the outcome. Then H8: provisioning and the hosted rehearsal, which needs D5, D6 and D9 and Amber's explicit authorization at the time. Not authorized here: provisioning, deployment, external contact, real email, staging, committing, pushing or merging.
 
 ## H6 Hosted participant activation and reset console (December 9, ready for checkpoint)
 
@@ -51,7 +259,7 @@ Amber extended that exception to the one server-designated fictional administrat
 | `node --test test/hosted-participant-access.test.js` | Git Bash | PGlite | **9 pass, 0 fail** |
 | `node --test` on `hosted-participant-access`, `participant-enrollment`, `participant-access`, `professional-enrollment`, `hosted-workstation`, `doc-workstation`, `hosted-init` (whose H4 case issues through the database store's `staffId` path, now through `lockStaff`), `hosted-services` | Git Bash | PGlite | **81 pass, 2 skipped, 0 fail** of 83. The skips are the two PostgreSQL-only H4 races |
 | `node --test` on the browser files `hosted-participant-access`, `participant-enrollment` (the local `/demo-staff` console), `hosted-doc-workstation`, `participant-access` | Git Bash | PGlite, Chrome | **9 pass, 0 fail** |
-| `npm run check` | PowerShell | PGlite | CHECK2_RESULT |
+| `npm run check` | PowerShell | PGlite | syntax 190/190; schema valid; **1421 pass, 2 skipped (the same two), 0 fail** of 1423 |
 | Mutation scripts (scratch, outside the repository) | Git Bash | PGlite | table above |
 
 - **Not run for this repair.** The full browser suite: the repair changes no view, and the four browser files above cover issuing and redemption. Also not run: real PostgreSQL, so the locks' ordering against a real concurrent suspension, revocation or sign-out remains unexercised, and hosted checks.

@@ -228,6 +228,8 @@ Put real values only in the untracked `.env` file or the host's environment vari
 | `npm run db:seed` | Upsert the fictional development records (safe to run repeatedly). |
 | `npm run db:verify` | Read-only check of the seeded records and key invariants. Prints names, DOC numbers and roles only for the seed's own fictional records; anything else appears only as a count and fails verification. |
 | `npm run hosted-demo:init -- --target <database> [--check]` | Manual initialization of a dedicated, migrated hosted fictional demonstration database (plan H4). See **Hosted demo initialization**. Never run by startup or deployment. |
+| `npm run demo:rehearse` | Local three-workspace rehearsal (plan H7): the hosted web and DOC entries on `127.0.0.1:3100` and `:3101`, from one process, on one isolated, persistent fictional PGlite database in `.rehearsal/main` (untracked). The first start initializes and prepares the fictional accounts offscreen through the ordinary pages; later starts reset nothing. Never reads `.env`. See [the presenter guide](docs/LOCAL_REHEARSAL.md). |
+| `npm run demo:smoke` | Read-only smoke check of the running rehearsal (or `-- --web <url> --doc <url>`): health, banners, security headers, cookie flags, closed areas on each entry and spoofed headers. Changes no data. |
 
 Database workflow against an authorized development database: `npm run db:migrate`, `npm run db:seed` (twice is fine), then `npm run db:verify`. The seed refuses to run when `NODE_ENV=production` or when the database already holds records not marked fictional, and it never deletes data. Every seeded grant is attributed: a fictional administrator (no credentials; in this development seed it stands in for the controlled setup command) grants supervisors and the reviewer, who grant the rest. The hosted demonstration uses its own controlled setup, `npm run hosted-demo:init`, instead of this seed. For `npm run test:db`, first migrate the disposable test database (`DATABASE_URL=<test url> npx prisma migrate deploy`), then set `TEST_DATABASE_URL`. Keep `MIGRATION_DATABASE_URL` out of local shells: when set, it takes precedence over `DATABASE_URL` for every Prisma command. Prisma commands refuse it in `.env`, and the test harness refuses a `TEST_DATABASE_URL` that resolves to either database.
 
@@ -256,6 +258,10 @@ Deployment plan step H1 (`docs/RAILWAY_DEMO_PLAN.md`). This prepares the applica
 - **Labeling and indexing.** Every page, error pages included, shows a fictional-demonstration banner (on `doc`: "Simulated approved DOC workstation"). Every response carries `X-Robots-Tag: noindex`, and `/robots.txt` disallows everything. The pages' `noindex` meta tag remains.
 - **Client address for rate limits.** One helper (`src/client-ip.js`) supplies the address that network rate limits count against: the socket address, in every profile. `X-Real-IP`, `X-Forwarded-For` and `Forwarded` are client-controlled until a trusted ingress that sets them has been explicitly established and verified, so none is read, and Express `trust proxy` stays off. Behind Railway's proxy every visitor therefore shares one network allowance (60 participant sign-in attempts per 15 minutes, for example), so heavy traffic from one client can delay sign-in for others; per-account limits still apply individually. Reading a forwarded address needs a later, verified decision at the hosted rehearsal.
 - **Prisma CLI.** `prisma` is a pinned production dependency, so a platform that prunes devDependencies still has the CLI for the pre-deploy migration.
+
+#### Local three-workspace rehearsal (H7)
+
+To rehearse the hosted walkthrough on this computer before anything is provisioned, run `npm run demo:rehearse` and follow **[the presenter guide](docs/LOCAL_REHEARSAL.md)**: first-time offscreen setup, the before-each-demo steps, the four live scenes (DOC workstation, participant, provider, reviewer), clean shutdown, what survives a restart and how to repeat the 7-to-12 change without a reset. Generated credentials stay in the untracked `.rehearsal/main/private/` folder and never appear in the terminal or the log. Both entries run in one process on PGlite because no real PostgreSQL is available locally, so real PostgreSQL, two separate processes, Railway's proxy and HTTPS remain unverified until H8.
 
 #### Presenter walkthrough: DOC workstation (H3)
 
@@ -370,6 +376,7 @@ Use `docs/BUILD_STATUS.md` to continue development and `docs/STAKEHOLDER_FEEDBAC
 - `docs/STAKEHOLDER_OUTREACH.md`: consolidated contacts, personalized/general email drafts, shareable overview and provider/DOC questions.
 - `docs/outreach/SteadRoute_Stakeholder_Overview.pdf`: the prepared one-page email attachment.
 - `docs/STAKEHOLDER_FEEDBACK.md`: outreach attempts, interview findings and change-review template.
+- `docs/LOCAL_REHEARSAL.md`: presenter guide for the local three-workspace rehearsal (`npm run demo:rehearse`).
 - `docs/BUILD_HANDOFF.md`: continuing Build & Prompts workflow, default tool roles and handoff contract.
 - `docs/design-concepts/`: three interactive visual concept previews for the later owner selection.
 - `prompts/01-foundation.md`: the milestone 1 implementation prompt.

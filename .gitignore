@@ -19,6 +19,8 @@ test-results/
 # Private runtime content and temporary files
 /uploads/
 /private-storage/
+# Local three-workspace rehearsal folders: fictional database, generated credentials and logs
+/.rehearsal/
 /.tmp/
 .DS_Store
 Thumbs.db

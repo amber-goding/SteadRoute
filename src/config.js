@@ -119,8 +119,9 @@ export function physicalPath(target) {
 // Checks both the lexical and the physical location against the public and
 // views directories. Returns a problem message or null; an unverifiable
 // location is a problem, never a pass. Also used after the directory is
-// created at startup.
-export function privateStorageProblem(storageDir) {
+// created at startup, and (with its own label) for the local rehearsal folder
+// (scripts/lib/rehearsal-paths.js).
+export function privateStorageProblem(storageDir, label = "PRIVATE_STORAGE_DIR") {
   const lexical = path.resolve(storageDir);
   let physical;
   let publicDirs;
@@ -131,22 +132,22 @@ export function privateStorageProblem(storageDir) {
     viewDirs = [VIEWS_DIR, physicalPath(VIEWS_DIR)];
   } catch (error) {
     if (error instanceof UnverifiablePathError) {
-      return `PRIVATE_STORAGE_DIR could not be verified: its physical location could not be resolved (${error.reason}). Use an accessible directory without broken links.`;
+      return `${label} could not be verified: its physical location could not be resolved (${error.reason}). Use an accessible directory without broken links.`;
     }
     throw error;
   }
   try {
-    if (!statSync(physical).isDirectory()) return "PRIVATE_STORAGE_DIR must be a directory, not a file.";
+    if (!statSync(physical).isDirectory()) return `${label} must be a directory, not a file.`;
   } catch (error) {
-    if (error?.code !== "ENOENT") return `PRIVATE_STORAGE_DIR could not be verified (${error?.code ?? "stat failed"}).`;
+    if (error?.code !== "ENOENT") return `${label} could not be verified (${error?.code ?? "stat failed"}).`;
     // Not created yet: physicalPath already verified its existing ancestor.
   }
   for (const candidate of [lexical, physical]) {
     if (publicDirs.some((dir) => isInside(candidate, dir) || isInside(dir, candidate))) {
-      return "PRIVATE_STORAGE_DIR must be outside the public assets directory and must not contain it (links and junctions are followed).";
+      return `${label} must be outside the public assets directory and must not contain it (links and junctions are followed).`;
     }
     if (viewDirs.some((dir) => isInside(candidate, dir))) {
-      return "PRIVATE_STORAGE_DIR must be outside the views directory (links and junctions are followed).";
+      return `${label} must be outside the views directory (links and junctions are followed).`;
     }
   }
   return null;
