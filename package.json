@@ -24,6 +24,7 @@
     "db:migrate:status": "prisma migrate status",
     "db:seed": "prisma db seed",
     "db:verify": "node --env-file-if-exists=.env scripts/verify-seed.js",
+    "hosted-demo:init": "node scripts/hosted-demo-init.js",
     "postinstall": "prisma generate"
   },
   "dependencies": {

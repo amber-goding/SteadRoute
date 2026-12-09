@@ -4,13 +4,172 @@ Updated December 9, 2026.
 
 ## Current handoff
 
-Active writer: Claude (Opus 5.5), H3 only (the hosted DOC workstation grant and the surface sign-in rules). It stopped before initialization (H4), the presenter mailbox (H5) and the activation console (H6). Reviewer: Codex. Amber runs Git. Branch `codex/hosted-doc-workstation` at `a8eb016`, which is the committed H2 hosted composition and its facility-choice repair (also the tip of `codex/hosted-workspace-wiring`). **H3 and its web-challenge repair are uncommitted and unstaged and ready for checkpoint.** `outputs/` is unrelated and untouched, and the owner's `.env` was not opened or changed. Real PostgreSQL verification of H0 through H3 is still pending. The H2 section's "ready for checkpoint" state is superseded by `a8eb016`, and the H1 section's by `b866261`. The waiting-period slice is committed as `4ea8d5c`; the "unstaged" and "awaiting review" wording in its section below is superseded. Earlier checkpoints are committed: reentry acceptance editing `e848619`, draft withdrawal and discard `23751dc`, publication review `abc148d`, provider listing drafts `7daced8`, provider workspaces and scoped colleague access `4b72233`, participant saved programs `a908c31`, participant inquiry and application permission management `1969dc4`, scoped staff workspaces `b0fa8fd`, professional enrollment and recovery `8c9d764`, and professional MFA with fictional DOC workstation sign-in merged in `c900664`. Amber selected Wayfinder and deferred styling.
+Active writer: Claude (Opus 5.5), H4 only (hosted fictional-demo initialization and its three review repairs). It stopped before the presenter mailbox (H5) and the activation console (H6). Reviewer: Codex. Amber runs Git. Branch `codex/hosted-demo-initialization`. **H3 is committed as `c0be1a3`** ("Add phone-free DOC sign-in for the hosted demo workstation"), which supersedes the H3 section's "ready for checkpoint" state. **H4 and its review repairs are reviewed and ready for checkpoint, still unstaged.** `outputs/` is unrelated and untouched, and the owner's `.env` was not opened or changed. Real PostgreSQL verification of H0 through H4 is still pending. The H2 section's "ready for checkpoint" state is superseded by `a8eb016`, and the H1 section's by `b866261`. The waiting-period slice is committed as `4ea8d5c`; the "unstaged" and "awaiting review" wording in its section below is superseded. Earlier checkpoints are committed: reentry acceptance editing `e848619`, draft withdrawal and discard `23751dc`, publication review `abc148d`, provider listing drafts `7daced8`, provider workspaces and scoped colleague access `4b72233`, participant saved programs `a908c31`, participant inquiry and application permission management `1969dc4`, scoped staff workspaces `b0fa8fd`, professional enrollment and recovery `8c9d764`, and professional MFA with fictional DOC workstation sign-in merged in `c900664`. Amber selected Wayfinder and deferred styling.
 
 Amber approved a password-only exception for fictional DOC staff at the simulated facility workstation. Real DOC access policy, managed devices and network controls require agency approval. See [the access decision](DECISIONS.md#doc-facing-capstone-access---december-4-2026).
 
 Amber extended that exception to the one server-designated fictional administrator in the local enrollment demo, so invitations, approval and resets can be tested without an authenticator. See [the decision](DECISIONS.md#designated-demo-administrator-password-only-exception---december-4-2026).
 
-## H3 Hosted DOC workstation grant (December 9, reviewed and ready for checkpoint)
+## H4 Hosted fictional-demo initialization (December 9, ready for checkpoint)
+
+**Final Codex review.** Confirmed the race waits for the specific initializer connection to be blocked by the specific writer. Independently reran the hosted-init and postgresql-runner suites: 22 passed, zero failed, two PostgreSQL-only races skipped on PGlite. Runner discovery includes H4. Live concurrency verification remains pending on disposable PostgreSQL.
+
+**Codex re-review, December 9 — one test repair before checkpoint.** Confirmed shared TLS validation, insert-only baseline writes and H4 selection in the PostgreSQL runner (20 files listed). Independently reran the nine focused suites listed below: 132 passed, zero failed, two PostgreSQL-only races skipped. The new fixture-ID race releases its writer on any ungranted lock in the PostgreSQL cluster; an unrelated parallel test can wake it before initialization reaches the insert. Scope the wait to the initializer blocked by this writer. Real PostgreSQL remains unverified.
+
+**Codex review, December 9 — hold checkpoint (repairs below).** Independently ran `node --test test/hosted-init.test.js test/hosted-workstation.test.js test/hosted-services.test.js`: 37 passed, zero failed, one PostgreSQL-only concurrency case skipped on PGlite. Repair the CLI's remote TLS validation (host overrides and duplicate SSL modes), use insert-only writes for fresh initialization so a concurrently created fixture ID cannot be overwritten by an upsert, and include the H4 suite in the default PostgreSQL test runner. No hosted database was used.
+
+**Review repairs (Claude, December 9): unstaged, awaiting Codex re-review.**
+
+*1. Database TLS rule.*
+- **Finding.** The command trusted the URL's loopback host. The installed driver (`pg-connection-string` 2.14.1) instead connects to a `host` query value when one is given, so `127.0.0.1/…?host=<remote>` skipped TLS. The command also read only the first `sslmode`, while the driver uses the last.
+- **Repair.** The hosted profile's rule is now one exported function, `hostedDatabaseTlsAccepted` (`src/config.js`). Both the configuration check (its behavior and messages unchanged) and the command (`scripts/lib/hosted-init-command.js`) call it. A loopback host counts only with no `host` or `hostaddr` override. Any other target needs exactly one `sslmode`, spelled `verify-full`. With that mode the driver verifies the certificate and host name whatever `ssl` value is set.
+- **Test.** One in-process test drives the command with a `connect` that records calls. Twelve refused URLs: no or weaker modes; `VERIFY-FULL`; three repeated-mode orderings; `host`, `hostaddr` and socket-path overrides. Each exits 2 with **no connection attempted**. Five accepted URLs reach the connection step. For all 17, `loadConfig` in the hosted profile gives the same verdict. A child-process case also refuses the loopback-plus-`host` URL without repeating its secret.
+
+*2. Insert-only fresh writes.*
+- **Finding.** Fresh initialization wrote with upserts. Another writer's row with a fixture ID, committed while initialization ran, would have been overwritten. The table lock covers `access_assignments` only.
+- **Repair.** `applyFixtures(tx, data, { insertOnly })` (`prisma/seed-apply.js`) inserts with `create` when asked. The default stays upsert, so the development seed, the local demos and the tests behave as before. Initialization passes `insertOnly: true` inside its transaction. A unique conflict (`P2002`) rolls back the whole transaction and is reported as "Another writer created a record with one of the baseline's IDs … nothing was written and that record was left as it is."
+- **Tests.**
+  - *Unit (PGlite).* With another writer's committed agency row holding the fixture ID, insert-only fails with `P2002` and every row of every table is unchanged. The default mode still upserts and can run twice.
+  - *Initialization (PGlite).* A labeled fixture makes the conflicting row appear inside the transaction, after the fresh check and just before the baseline's first agency insert. PGlite has one connection, so no second writer can run alongside. The run is refused with the conflict message and leaves the database byte-for-byte as before. Under the old upsert code it would have initialized.
+  - *Race (PostgreSQL only; skipped here).* A second connection holds an uncommitted agency row with the fixture ID. Initialization finds the database fresh and waits on that ID at its first insert. The writer commits only after PostgreSQL reports that this initializer's process is blocked by this writer's process (see the race-wait repair below). Initialization is then refused, and the writer's row is the only row left.
+
+*3. PostgreSQL runner selection.*
+- **Finding.** `npm run test:postgresql` selected only files that import the enrollment fixture, so `test/hosted-init.test.js` (which calls `fixtureDatabase()`) never ran on PostgreSQL.
+- **Repair.** The selection moved to `scripts/lib/postgresql-suites.js`. It now takes files that import the enrollment fixture or call `fixtureDatabase()` with no arguments, plus `test/db`. The harness's own unit tests pass an explicit environment and stay out. Explicit file paths still replace the default. `--list` prints the selection and exits before reading `TEST_DATABASE_URL`.
+- **Test.** `test/postgresql-runner.test.js` (new) checks the default includes `test/hosted-init.test.js`, an enrollment-fixture suite and `test/db/races.test.js`. It also checks that the harness, configuration and runner tests are excluded, that an explicit list is kept exactly, that `--list` works in a child process without a test database (default and explicit), and that a run without `TEST_DATABASE_URL` is still refused. The local `--list` output has 20 files: 13 environment-engine suites, `test/hosted-init.test.js` among them, and the 7 `test/db` files. Before the repair it had 19, the same minus `hosted-init`.
+
+*Mutation checks* (temporary; each restored and checked with `diff`):
+
+| Mutation | Failed tests |
+| --- | --- |
+| Command reverts to its own rule, ignoring host overrides | 2 |
+| Initialization upserts again | 1 |
+| `insertOnly` ignored in `seed-apply.js` | 2 |
+| Runner selects enrollment-fixture files only | 2 |
+
+*Commands actually run (December 9, final code)*
+
+| Command | Shell | Engine | Result |
+| --- | --- | --- | --- |
+| `node --test` on `hosted-init`, `postgresql-runner`, `hosted-workstation`, `hosted-services`, `hosted-profile`, `hosted-checks`, `config`, `seed-data`, `seed-report` | Git Bash | PGlite | **132 pass, 2 skipped, 0 fail** of 134. The skips are the two PostgreSQL-only races: concurrent runs, and another writer's concurrent fixture-ID row |
+| `npm run check` | PowerShell | PGlite | syntax 183/183; schema valid; **1400 pass, 2 skipped (the same two), 0 fail** of 1402 |
+| `node scripts/test-postgresql.js --list` with `TEST_DATABASE_URL` unset | PowerShell | none | 20 files, including `test\hosted-init.test.js`; nothing connected |
+| `git diff --check` and the new files against an empty file | Git Bash | n/a | clean |
+
+*Not run.* `npm run test:postgresql` and both races on real PostgreSQL. No PostgreSQL is available locally, and Neon was not used. No browser suite was rerun; no route or view changed.
+
+**Race-wait repair (Claude, December 9): unstaged, awaiting Codex re-review.** Only the fixture-ID concurrency test in `test/hosted-init.test.js` changed; no application code changed.
+- **Finding.** The competing writer committed as soon as `pg_locks` showed any ungranted lock on the server. A lock from another session, test or schema could release it before this initializer was waiting on it, so the test could pass without exercising the conflict.
+- **Repair.**
+  - The writer reads its own backend process ID (`pg_backend_pid()`) inside its transaction before inserting.
+  - A labeled, read-only observer wraps the initializer's one `$transaction`. It records that connection's backend process ID before the initializer's work runs in it, and writes nothing and changes no statement.
+  - The writer commits only after `SELECT <writer pid> = ANY(pg_blocking_pids(<initializer pid>))` is true, polled from a third connection. Locks held or awaited by any other session cannot satisfy it.
+  - **Unchanged:** the wait limit (200 polls 50 ms apart), the writer's 30-second transaction timeout, and the assertions. Those check that initialization is refused with the conflict message, that the writer's row is the only agency row, and that no account, assignment or credential was written.
+  - **Added:** both outcomes are collected with `Promise.allSettled`, so a failure on one side never leaves the other unobserved. The writer must succeed, and the initializer's process ID must have been recorded.
+- **Checks actually run (December 9).**
+
+| Command | Shell | Engine | Result |
+| --- | --- | --- | --- |
+| `node --test test/hosted-init.test.js test/postgresql-runner.test.js` | PowerShell | PGlite | **22 pass, 2 skipped, 0 fail** of 24. The skips are both PostgreSQL-only races, the revised test among them, so **the revised wait has not executed** |
+| `node scripts/check-syntax.js` | PowerShell | none | 183/183 |
+| Scratch script outside the repository: the two new queries on a PGlite database | Git Bash | PGlite | `pg_backend_pid()` through Prisma returns an integer number. The blocking query parses and returns `false` for an unblocked session. This checks syntax and types only, not blocking between two processes |
+
+The runner selection test (in the run above) still confirms that the default `npm run test:postgresql` list includes `test/hosted-init.test.js`. Running the race needs an authorized disposable PostgreSQL database.
+
+**Outcome.** A manual, guarded command prepares a dedicated, already-migrated hosted fictional demonstration database (plan §5 and §7 H4; D2, D7):
+
+```
+npm run hosted-demo:init -- --target <database name> [--check]
+```
+
+It is documented in the README under **Hosted demo initialization**. Startup, deployment and the pre-deploy step never run it. It never deletes, resets or rewrites data. `prisma/seed.js` is unchanged and still refuses `NODE_ENV=production`; a test now covers that refusal. Nothing was provisioned, contacted, deployed, staged or committed. There is no schema change: the existing unique index already allows only one setup-command grant.
+
+**Inputs**
+- `DATABASE_URL`, read from the process environment only. The command never reads `.env`. It must pass the hosted profile's own TLS rule (`hostedDatabaseTlsAccepted`; see the review repairs above).
+- `DEPLOYMENT_PROFILE=hosted-fictional-demo`.
+- `--target`, which must repeat the database name in `DATABASE_URL`.
+- The administrator passphrase. It is read only when a fresh baseline will be created: typed twice at a hidden prompt, or the first line of piped input. It is never an argument or environment variable, and never printed. Any unknown argument is refused without repeating its text.
+
+**Behavior** (`scripts/lib/hosted-init.js`)
+- **Guards, before any write.** Every checked-in migration must be finished (the hosted startup guard's own `migrationStatus`), and every agency, facility, account, organization and location must be fictional (`nonFictionalCounts`). The database is then classified:
+  - *fresh*: no rows in any application table;
+  - *initialized*: exactly one setup-command grant, held by the fixture administrator, with the hosted reference text;
+  - *anything else*: refused. That includes the development seed (its setup-command grant has another reference) and stray rows.
+- **Fresh database.** One transaction. It first takes `LOCK TABLE access_assignments IN SHARE ROW EXCLUSIVE MODE`, so a concurrent run waits and then finds a database that is no longer fresh, and it classifies the database again under that lock. Then:
+  - creates the seed fixtures, insert-only, with every Date field moved by `floor((run − 2026-11-21T16:00Z) / 1 day)` days;
+  - sets Saguaro to inquiries on and applications off, and Mesquite to both on;
+  - attributes the administrator's setup-command grant to this command;
+  - stores the administrator's scrypt password credential, with no authenticator;
+  - verifies the result. Checks: exact row counts; no simulated date after the run; each version reviewed before it was published and before its confirmation; evidence and reentry support dated no later than the review; every published listing before day 60; each grantor holding a grant before the grant they made; the facility settings; Participant C pending with no password or code; the administrator's as the only professional credential, with no authenticator, recovery codes, challenges, sessions, workstation grants or enrollment cases. Any failed check rolls everything back.
+- **Initialized database.** Writes nothing and never asks for the passphrase. It recovers the original offset from the setup-command grant's date and checks:
+  - every baseline row is still present;
+  - the original review, publication, evidence, grant and reentry-support dates are unchanged;
+  - there is exactly one administrator grant and one credential.
+
+  It then reports the listings, the earliest expiry, the facility settings, Participant C's status and whether the administrator's authenticator is confirmed.
+- **Expiry.** Normal day-60 expiry applies on the real clock. At initialization, the baseline's listings were confirmed 1 day 23 hours to 2 days 23 hours earlier, so they leave search 57 to 58 days after the run. The report prints the instant. A later presentation needs a separately authorized reset (D7), which this command never performs.
+- **Administrator MFA (D2).** The administrator completes real authenticator setup at the first hosted web sign-in. Staff enrollment and approval stay the ordinary workflows. Hosted delivery of invitations needs H5.
+
+**Changes**
+- `scripts/hosted-demo-init.js` (new): the entry point.
+- `scripts/lib/hosted-init-command.js` (new): arguments, environment, passphrase input and exit codes. A test can drive it with its own client and input stream.
+- `scripts/lib/hosted-init.js` (new): the guards, baseline, verification and report.
+- `package.json`: the `hosted-demo:init` script.
+- `README.md`: the command, inputs, behavior and the future H8 inputs; the H3 walkthrough note; the seed paragraph; the layout.
+- `test/hosted-init.test.js` (new).
+
+**Validation** (`test/hosted-init.test.js`; one disposable fictional PGlite database per case, with Prisma's migration history recorded as a labeled fixture). The fixture clock is set to 2027-03-10 15:30 UTC, after the seed's own listings would have expired (2027-01-18), so a baseline with unmoved dates cannot pass. The hosted `web` and `doc` compositions are built after the real startup guard, as `src/server.js` builds them.
+
+| Check | Result |
+| --- | --- |
+| Fresh baseline | The offset is 108 days. Canyon Path is reviewed and confirmed 2027-03-07 17:00Z. Desert Crossing is reviewed 2027-02-21 and confirmed 2027-03-07 (still 14 days apart). Canyon v1 is superseded and dated 2027-01-17. Riverbend's rates evidence was retrieved the day before its review. The administrator grant is dated 2026-08-17, the Saguaro COIII grant 2027-02-19, and A's release 2027-07-01 (future). The earliest expiry is 2027-05-06 17:00Z. Exact counts, all fictional, one setup-command grant, one administrator credential with no authenticator, no codes or sessions. Facility settings correct; C pending. The report holds no passphrase or hash. The hosted startup guard passes, and web `/search` lists all four programs |
+| Day-60 expiry | At 2027-05-06 16:59:59.999Z all four are listed and Canyon's profile is 200. At 17:00:00.000Z none is listed, the profile is 404, and `listPublished` is empty. A repeat run then leaves every row byte-for-byte the same and refreshes nothing |
+| Administrator MFA and repeat after rehearsal | The administrator signs in on web with the passphrase, gets a setup key, confirms a real TOTP code, receives recovery codes and a session. The DOC address refuses the administrator. Rehearsal changes: (1) the administrator invites and approves a Saguaro supervisor through the ordinary enrollment service with the hosted web rules (only the delivery function is a labeled test lane standing in for H5); the supervisor then signs in phone-free at the hosted DOC address, opens Saguaro coverage and is refused Mesquite's; (2) Participant C is activated through `participantEnrollment.issue` and `redeem`, issued by the seeded COIII (the console is H6); (3) a labeled direct change turns Mesquite applications off. Twenty days later, a repeat run and a `--check` run never ask for the passphrase and leave every row of every table identical: credentials, recovery codes, sessions, enrollment, activation and dates. The report shows the original 108-day offset, a confirmed authenticator, C active and Mesquite's changed setting. There is one setup-command grant, one administrator assignment and one credential. The old passphrase plus the existing authenticator signs in again with no new setup key; another passphrase is refused |
+| Unsafe targets | Each refused with every row of every table unchanged and, for the database cases, without asking for the passphrase. Cases: no migration history; a failed migration; a non-fictional agency (labeled direct row); the development seed; one unrelated fictional row; a short passphrase; a common passphrase; no passphrase source |
+| Command line (child process, scrubbed environment, empty temporary directory) | Exit 2 before connecting, with "Nothing was written" and the secret never repeated, for: a passphrase-like option; a positional value; no target; no hosted profile; a mismatched target; a remote URL without `verify-full`; the `.env.example` placeholder; no `DATABASE_URL` when run from the project root, which shows `.env` is not read. A closed loopback port gives exit 1 with the error name and code only, and no connection detail or passphrase |
+| Command in process (PGlite client passed in) | `--check` on a fresh database writes nothing. A fresh run takes the passphrase from piped input (CRLF stripped, second line ignored) and the administrator signs in with it. A repeat run never reads input and writes nothing |
+| Seed refusal | `node prisma/seed.js` with `NODE_ENV=production` still exits 1 with "Seed refused: NODE_ENV is production" |
+| Concurrent runs | **Skipped on PGlite** (single connection). With `STEADROUTE_TEST_ENGINE=postgresql`, two runs on separate connections must produce exactly one baseline. Not run |
+
+**Mutation checks** (temporary; each file restored and checked with `diff`). Each failed at least one test:
+
+| Mutation | Failed tests (suites included) |
+| --- | --- |
+| Dates not moved | 3 |
+| Repeat run re-applies the fixtures | 2 |
+| Non-fictional guard removed | 2 |
+| Development seed's setup grant accepted as a hosted baseline | 2 |
+| Facility settings not applied | 3 |
+| Repeat run rewrites the administrator credential | 2 |
+| Unrecognized argument echoed | 1 |
+| Line ending kept on the piped passphrase | 1 |
+
+**Commands actually run (December 9, final code unless noted)**
+
+| Command | Shell | Engine | Result |
+| --- | --- | --- | --- |
+| `node --test test/hosted-init.test.js` | Git Bash | PGlite | **16 pass, 1 skipped** (the PostgreSQL-only race), 0 fail |
+| `npm run check` (final code) | PowerShell | PGlite | syntax 181/181; schema valid; **1394 pass, 1 skipped** (the PostgreSQL-only race), 0 fail of 1395 |
+| `npm run check` (earlier runs) | Git Bash | PGlite | Before the command-module refactor: 1393 pass, 1 skipped. After it: 2 failures in `test/config.test.js` from a drive-letter case mismatch (`C:\` vs `c:\`), because that shell's working directory had been reset to a lowercase `c:`. `test/config.test.js` passed 30/30 from a correctly cased folder, and the final run above passed |
+| `git diff --check`, plus each new file checked against an empty file | Git Bash | n/a | clean |
+| `node scripts/hosted-demo-init.js --target steadroute_demo` against a closed loopback port | Git Bash | none | exit 1, "could not complete (PrismaClientKnownRequestError, P2010)" |
+
+**Not performed / still unverified**
+- **Real PostgreSQL or Neon:** the initialization, its table lock, the concurrent-run test and `prisma migrate deploy` before it. PGlite only.
+- **The hidden terminal prompt.** Raw-mode input was not exercised in a real terminal (tests use piped input). Run `--check` and one fresh initialization interactively at H8.
+- **A real hosted boot and MFA on HTTPS domains.** The administrator's MFA ran in-process on http://127.0.0.1.
+- **The browser suites** were not rerun. No route, view or schema changed.
+
+**Implementation choices for review**
+1. **No marker table.** The single setup-command grant, with a fixed reference text, marks a hosted baseline, and its date gives the original offset. A database with any other setup-command grant is refused.
+2. **Whole-day offset from a fixed "as of" instant.** Times of day and spacing are kept, and the latest simulated event is at least a day old. `created_at` and `updated_at` record the real write time.
+3. **A repeat run never writes**, not even to restore facility settings a rehearsal changed. Missing baseline rows are reported, not recreated.
+4. **The passphrase comes from a hidden prompt or piped input only.** It is never an environment variable, because hosting variables persist.
+5. **The `--target` repeat** guards against a mistyped or inherited `DATABASE_URL`, alongside the emptiness, fictional-data and migration guards.
+
+**Next.** Codex review of H4, then Amber's Git checkpoint. H5 (presenter console and outbox) needs D4, which is approved.
+
+## H3 Hosted DOC workstation grant (December 9, committed as `c0be1a3`)
 
 **Initial Codex review (resolved below).** Independently reran the hosted workstation, hosted services, hosted profile, local DOC workstation, professional auth and hosted DOC browser test files together: 50 passed, zero skipped. `git diff --check` passed. Code review found that a pending web MFA challenge still allows inspection and completion if its account becomes DOC-only after the password step. Recheck web eligibility at both steps and cover the role change before checkpointing. Database evidence remains local to PGlite.
 

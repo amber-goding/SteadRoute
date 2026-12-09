@@ -19,6 +19,19 @@ const DEPLOYMENT_PROFILES = [STANDARD_PROFILE, HOSTED_DEMO_PROFILE];
 // server setting, never by anything in a request.
 export const HOSTED_SURFACES = Object.freeze(["web", "doc"]);
 const LOOPBACK_DATABASE_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+
+// The hosted fictional demonstration's database TLS rule (deployment plan H1), shared by the hosted profile's
+// configuration check and the H4 initialization command (scripts/lib/hosted-init-command.js). `url` is a parsed
+// postgresql:// URL. A database on this computer may omit TLS only when the URL's host is loopback and no `host` or
+// `hostaddr` query value overrides it (the driver connects to a `host` query value instead of the URL's host). Any
+// other target needs exactly one `sslmode`, spelled `verify-full`: the driver verifies the certificate and host name for
+// that mode, and silently uses the last of repeated values, so a repeated or differently spelled mode is refused.
+export function hostedDatabaseTlsAccepted(url) {
+  const params = url.searchParams;
+  const loopback = LOOPBACK_DATABASE_HOSTS.includes(url.hostname.toLowerCase()) && !params.has("host") && !params.has("hostaddr");
+  const sslModes = params.getAll("sslmode");
+  return loopback || (sslModes.length === 1 && sslModes[0] === "verify-full");
+}
 // Each hosted surface holds only its own secret: the presenter console key on web (deployment plan H5) and the DOC
 // workstation setup secret on doc (H3). Neither grants an application role.
 export const SURFACE_SECRETS = Object.freeze({ web: "HOSTED_DEMO_PRESENTER_KEY", doc: "HOSTED_DEMO_WORKSTATION_SECRET" });
@@ -229,10 +242,7 @@ export function loadConfig(env = process.env) {
     }
     // Verified TLS to the database. Only a database on this computer (loopback, no host override) may omit it.
     if (parsedDatabaseUrl) {
-      const params = parsedDatabaseUrl.searchParams;
-      const loopback = LOOPBACK_DATABASE_HOSTS.includes(parsedDatabaseUrl.hostname.toLowerCase()) && !params.has("host") && !params.has("hostaddr");
-      const sslModes = params.getAll("sslmode");
-      if (!loopback && !(sslModes.length === 1 && sslModes[0] === "verify-full")) {
+      if (!hostedDatabaseTlsAccepted(parsedDatabaseUrl)) {
         problems.push(`DEPLOYMENT_PROFILE=${HOSTED_DEMO_PROFILE} requires DATABASE_URL to use sslmode=verify-full (only a loopback database may omit it).`);
       }
     }

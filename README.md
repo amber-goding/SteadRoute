@@ -221,14 +221,15 @@ Put real values only in the untracked `.env` file or the host's environment vari
 | `npm test` | Unit, HTTP, search, log-privacy, seed and migration-rule tests. The migration rules run on the in-process PGlite engine (PostgreSQL compiled to WebAssembly); no database service or browser is needed. The prior-revision upgrade rehearsal also reads pinned commit `abc148d` from local Git history into a temporary directory (read-only Git commands) and reports a skip when that commit is unavailable. |
 | `npm run test:browser` | Keyboard, search-journey and responsive-layout checks in Chrome at 320, 390, 768 and 1280 px. Screenshots go to `test-results/browser/` (untracked). |
 | `npm run test:db` | Prisma-level database tests against a real PostgreSQL database. Runs only when `TEST_DATABASE_URL` points to a disposable database (never the `DATABASE_URL` database, which is refused); otherwise every test is reported as skipped. The older files expect that database to be migrated; the race and upgrade-rehearsal files create, migrate and drop their own `steadroute_test_*` schemas inside it. |
-| `npm run test:postgresql` | The PostgreSQL checks of deployment step H0: every suite that uses the shared enrollment fixture, run with `STEADROUTE_TEST_ENGINE=postgresql` (one new schema per case), plus all of `test/db`. Refuses to start without a usable `TEST_DATABASE_URL`. Pass file paths to run only those. |
+| `npm run test:postgresql` | The PostgreSQL checks of deployment steps H0 and H4: every suite that takes its database from the environment-selected engine (it imports the shared enrollment fixture or calls `fixtureDatabase()`, as `test/hosted-init.test.js` does), run with `STEADROUTE_TEST_ENGINE=postgresql` (one new schema per case), plus all of `test/db`. Refuses to start without a usable `TEST_DATABASE_URL`. Pass file paths to run only those. `-- --list` prints the selected files without reading `TEST_DATABASE_URL` or connecting. |
 | `npm run prisma:validate` / `npm run prisma:generate` | Validate the schema / regenerate the client. |
 | `npm run db:migrate` | Apply committed migrations (`prisma migrate deploy`). Uses `DATABASE_URL`, or `MIGRATION_DATABASE_URL` when that hosting variable is set in the process environment (see **Hosted fictional demonstration profile**). |
 | `npm run db:migrate:status` | Show migration status. |
 | `npm run db:seed` | Upsert the fictional development records (safe to run repeatedly). |
 | `npm run db:verify` | Read-only check of the seeded records and key invariants. Prints names, DOC numbers and roles only for the seed's own fictional records; anything else appears only as a count and fails verification. |
+| `npm run hosted-demo:init -- --target <database> [--check]` | Manual initialization of a dedicated, migrated hosted fictional demonstration database (plan H4). See **Hosted demo initialization**. Never run by startup or deployment. |
 
-Database workflow against an authorized development database: `npm run db:migrate`, `npm run db:seed` (twice is fine), then `npm run db:verify`. The seed refuses to run when `NODE_ENV=production` or when the database already holds records not marked fictional, and it never deletes data. Every seeded grant is attributed: a fictional administrator (no credentials; stands in for the controlled setup command, which is not built yet) grants supervisors and the reviewer, who grant the rest. For `npm run test:db`, first migrate the disposable test database (`DATABASE_URL=<test url> npx prisma migrate deploy`), then set `TEST_DATABASE_URL`. Keep `MIGRATION_DATABASE_URL` out of local shells: when set, it takes precedence over `DATABASE_URL` for every Prisma command. Prisma commands refuse it in `.env`, and the test harness refuses a `TEST_DATABASE_URL` that resolves to either database.
+Database workflow against an authorized development database: `npm run db:migrate`, `npm run db:seed` (twice is fine), then `npm run db:verify`. The seed refuses to run when `NODE_ENV=production` or when the database already holds records not marked fictional, and it never deletes data. Every seeded grant is attributed: a fictional administrator (no credentials; in this development seed it stands in for the controlled setup command) grants supervisors and the reviewer, who grant the rest. The hosted demonstration uses its own controlled setup, `npm run hosted-demo:init`, instead of this seed. For `npm run test:db`, first migrate the disposable test database (`DATABASE_URL=<test url> npx prisma migrate deploy`), then set `TEST_DATABASE_URL`. Keep `MIGRATION_DATABASE_URL` out of local shells: when set, it takes precedence over `DATABASE_URL` for every Prisma command. Prisma commands refuse it in `.env`, and the test harness refuses a `TEST_DATABASE_URL` that resolves to either database.
 
 Search criteria travel only in POST bodies, which are never logged; server logs record request paths without query strings, and search result pages are sent with `Cache-Control: no-store`. Error logs keep the error name, code, call-site frames and a reference shown on the error page, never the error message.
 
@@ -257,7 +258,7 @@ Deployment plan step H1 (`docs/RAILWAY_DEMO_PLAN.md`). This prepares the applica
 
 #### Presenter walkthrough: DOC workstation (H3)
 
-For the hosted rehearsal (plan H8, not provisioned). Until H4 creates the fictional baseline and its staff, this runs only in the automated tests (`test/hosted-workstation.test.js`, `test/browser/hosted-doc-workstation.test.js`).
+For the hosted rehearsal (plan H8, not provisioned). H4 creates the fictional baseline and the first administrator. Seeded DOC staff have no passwords: the walkthrough's staff are enrolled and approved through the ordinary workflow, whose hosted delivery needs the presenter mailbox (H5). Until then this runs only in the automated tests (`test/hosted-workstation.test.js`, `test/browser/hosted-doc-workstation.test.js`, `test/hosted-init.test.js`).
 
 1. **Before the talk, off the projector.** In the dedicated DOC browser profile, open the DOC address. Choose **Presenter: authorize this browser**, enter the DOC workstation setup secret and choose **Authorize this browser**. The entry page shows "authorized … until" (two hours).
 2. **On screen.** Choose **Facility staff sign-in**. The Saguaro COIII signs in with their own fictional email and password, with no authenticator step, and lands on Saguaro's queue.
@@ -265,11 +266,42 @@ For the hosted rehearsal (plan H8, not provisioned). Until H4 creates the fictio
 4. **Sign out** at the end of the scene.
 5. **After the talk, or if the browser is lost.** Open `/workstation` from any browser and choose **Revoke every authorization** with the secret. That browser and its staff sessions stop working at once. Otherwise the grant ends by itself after two hours.
 
+#### Hosted demo initialization (H4)
+
+`npm run hosted-demo:init -- --target <database name> [--check]` (`scripts/hosted-demo-init.js`, `scripts/lib/hosted-init.js`) prepares a **dedicated** fictional demonstration database after `npm run db:migrate` has brought it up to date. It is manual: startup, deployment and the pre-deploy step never run it, and it never deletes, resets or rewrites data.
+
+**Inputs** (all in the command's own environment or terminal; nothing is stored in tracked files):
+
+| Input | Rule |
+| --- | --- |
+| `DATABASE_URL` | The demonstration database, read from the process environment only. The command does **not** read `.env`, so the local development database is never picked up by accident. It applies the hosted profile's own TLS rule (`hostedDatabaseTlsAccepted` in `src/config.js`): exactly one `sslmode=verify-full`, unless the URL's host is loopback and no `host` or `hostaddr` query value overrides it. A repeated or differently spelled `sslmode` is refused. Checked before any connection; the value is never printed. |
+| `DEPLOYMENT_PROFILE=hosted-fictional-demo` | Required, to confirm the hosted fictional target. |
+| `--target <database name>` | Required; must repeat the database name in `DATABASE_URL`. Only this name is printed. |
+| `--check` | Optional. Reports what a run would do and verifies an initialized baseline; writes nothing. |
+| Administrator passphrase | Asked for only when a fresh baseline will be created: typed twice at a hidden prompt, or the first line of piped input when standard input is not a terminal. 12 to 64 characters, not a common password. Never an argument or environment variable, never printed. Any other argument is refused without repeating its text. |
+
+**Refused before any write:** a schema with a checked-in migration missing, failed or unfinished; any agency, facility, account, organization or location not marked fictional; a database that holds rows but no hosted baseline (the development seed included, recognized by its setup-command grant). A bad passphrase or a missing passphrase source also stops it before writing.
+
+**Fresh database** (no rows in any application table). In one transaction, which a failed check or an ID conflict rolls back entirely. If another writer creates a row with a baseline ID meanwhile, the insert fails, nothing is written and that row is left as it is:
+- **Baseline.** The seed fixtures, written insert-only (the development seed upserts), with every simulated date (reviews, evidence, confirmations, enrollment, grants, capability changes, the estimated release date) moved by the same whole number of days. The seed's "as of" instant (November 21, 2026 16:00 UTC, a day after its last event) lands on the latest whole day before the run, so the spacing and times of day stay as written. For example, Desert Crossing is still reviewed 14 days before its confirmation. The rows' own created and updated columns record when they were actually written.
+- **Facility settings.** Saguaro inquiries on and applications off; Mesquite both on.
+- **Participant C** (`A0007733`) is pending, with no password or code, for staff-assisted activation (H6).
+- **First administrator.** The fixture administrator (`administrator@fictional-demo.example`) gets the database's only setup-command grant (the database allows exactly one) and a password credential. No authenticator is stored: the administrator completes real MFA setup at the first hosted web sign-in (D2) and keeps the recovery codes. A desktop authenticator app can supply the codes.
+- **Verification.** Exact contents, coherent dates, every published listing before day 60, the facility settings, Participant C, and the administrator as the only professional credential with no authenticator, recovery code, session or enrollment case yet.
+
+**Already initialized.** Writes nothing and does not ask for the passphrase. It verifies that every baseline row is still present, that the review, evidence and grant dates are the original ones, and that there is exactly one administrator grant and credential. It then reports the listings, settings, Participant C and whether the administrator's authenticator is confirmed. Rehearsal work, credentials, sessions and fixture dates stay as they are.
+
+**Expiry (D7).** Normal day-60 expiry applies on the real clock. The baseline's listings were last confirmed two to three days before the run, so they leave search 57 to 58 days after it. The command prints the earliest expiry. Initialize within that window before a presentation. A later one needs a separately authorized reset: it would also have to end sessions, workstation grants and one-time codes on both services, and this command never does any of that.
+
+**Staff.** Enrollment and role approval stay the ordinary workflows. The administrator invites and approves supervisors, and supervisors invite COIIIs. Seeded staff accounts keep no password. Hosted delivery of invitations needs the presenter mailbox (H5).
+
+**Running it at H8 (not done; needs Amber's authorization at the time).** Provide `DATABASE_URL` for the dedicated Neon database in the command's environment without saving it to shell history or a file, for example through the hosting tool's variable injection, then run `--check` first. Rotating `PROFESSIONAL_MFA_KEY` later invalidates the administrator's authenticator, which is a reset event.
+
 ### Layout
 
 - `src/` server code: `server.js` (entry), `app.js` (Express app factory), `config.js`, `db.js`, `log-safety.js`, `client-ip.js` (the rate-limit address), `services.js` (the shared database service builder), `hosted/` (hosted-profile database guards, composition and the DOC workstation grant), `routes/` (search, program profiles, health, closed areas, staff and provider workspaces), `participant/` (saved programs), `provider/` (provider workspaces and the shared representation check), `staff/` (facility workspaces and the shared transaction runner), `middleware/`, and `catalog/` (search and sort rules in `search.js`, program profiles in `profile.js`, the day-60 freshness rule in `freshness.js`, cost conversion in `costs.js`, distance in `geo.js`, demo reference points, the shared listing shape, the demo and database catalog sources, and display text in `format.js`).
 - `views/` EJS pages and partials. `public/` static assets served at `/assets` (CSS, icon and `js/search-form.js`).
-- `prisma/` schema, migrations, fictional seed (`seed-data.js`, `seed-apply.js`, `seed.js`). `scripts/` syntax check and seed verification (`scripts/lib/seed-report.js`). `test/` automated tests.
+- `prisma/` schema, migrations, fictional seed (`seed-data.js`, `seed-apply.js`, `seed.js`). `scripts/` syntax check, seed verification (`scripts/lib/seed-report.js`) and the hosted demo initialization (`hosted-demo-init.js`, `lib/hosted-init.js`, `lib/hosted-init-command.js`). `test/` automated tests.
 - `private-storage/` (untracked) is the default private file directory. Configuration rejects any location physically inside `public/` or `views/`, following symbolic links and Windows junctions, and checks again after creating the directory.
 
 ### Dependencies
