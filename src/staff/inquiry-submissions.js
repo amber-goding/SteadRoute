@@ -10,7 +10,7 @@
 //
 // What staff see at this step is limited to what submission needs: the participant's name and DOC number (routine
 // facility lookup fields), the recipient program and location, the topic, the approval time and the original deadline.
-// The question text is not shown here; it is read in DOC review, which is not built yet. Private drafts never appear:
+// The question text is not shown here; it is read in DOC review (src/staff/inquiry-reviews.js). Private drafts never appear:
 // only questions the participant explicitly approved are listed. A participant at another facility, an unknown approval
 // and another facility's URL all get the same uniform denial.
 //
@@ -30,13 +30,13 @@ import { topicLabel } from "../participant/inquiry-drafts.js";
 import { changed, denied, holds, idPattern } from "./common.js";
 
 // A participant account currently at this facility (fictional only, as everywhere in the capstone).
-const participantAt = (facilityId) => ({ category: "PARTICIPANT", isFictional: true, participantProfile: { currentFacilityId: facilityId } });
+export const participantAt = (facilityId) => ({ category: "PARTICIPANT", isFictional: true, participantProfile: { currentFacilityId: facilityId } });
 
-const recipientFields = {
+export const recipientFields = {
   program: { select: { name: true, organization: { select: { publicName: true, legalName: true } } } },
   location: { select: { city: true, state: true } },
 };
-const recipientOf = (place) => ({
+export const recipientOf = (place) => ({
   programName: place.program.name, organizationName: place.program.organization.publicName ?? place.program.organization.legalName,
   city: place.location.city, state: place.location.state,
 });
@@ -126,29 +126,18 @@ function describe(consent) {
   };
 }
 
-// The queue sections for one facility, read inside the caller's transaction. Approved questions awaiting submission
-// and questions awaiting DOC review, for participants currently at this facility only. No question text, and nothing
-// from a draft that was never approved.
+// The submission section of one facility's queue, read inside the caller's transaction: approved questions awaiting
+// submission, for participants currently at this facility only. No question text, and nothing from a draft that was
+// never approved. Questions in DOC review are listed by src/staff/inquiry-reviews.js.
 export async function facilityInquiries(tx, facilityId, now) {
-  const [approved, awaiting] = await Promise.all([
-    tx.participantInquiryConsent.findMany({
-      where: { status: "APPROVED", account: participantAt(facilityId) },
-      orderBy: [{ expiresAt: "asc" }, { id: "asc" }],
-      select: { id: true, approvedAt: true, expiresAt: true, account: { select: { displayName: true, docNumber: true } } },
-    }),
-    tx.inquiryReviewItem.findMany({
-      where: { status: "AWAITING_REVIEW", account: participantAt(facilityId) },
-      orderBy: [{ reviewDueAt: "asc" }, { id: "asc" }],
-      select: { id: true, submittedAt: true, reviewDueAt: true, account: { select: { displayName: true, docNumber: true } }, submittedBy: { select: { displayName: true } } },
-    }),
-  ]);
+  const approved = await tx.participantInquiryConsent.findMany({
+    where: { status: "APPROVED", account: participantAt(facilityId) },
+    orderBy: [{ expiresAt: "asc" }, { id: "asc" }],
+    select: { id: true, approvedAt: true, expiresAt: true, account: { select: { displayName: true, docNumber: true } } },
+  });
   return {
     approvedQuestions: approved.map((c) => ({
       id: c.id, name: c.account.displayName, docNumber: c.account.docNumber, approvedAt: c.approvedAt, expiresAt: c.expiresAt, usable: consentUsable(c, now),
-    })),
-    reviewQuestions: awaiting.map((item) => ({
-      id: item.id, name: item.account.displayName, docNumber: item.account.docNumber, submittedAt: item.submittedAt, reviewDueAt: item.reviewDueAt,
-      submittedBy: item.submittedBy.displayName,
     })),
   };
 }

@@ -1,0 +1,12 @@
+<h2>Recent question review authorizations</h2>
+<% if (!reviewAuthorityChanges.length) { %><p>No question review authorizations or revocations have been recorded yet.</p><% } else { %>
+<ul class="staff-list">
+<% for (const change of reviewAuthorityChanges) { %>
+  <li class="staff-row">
+    <strong><%= change.who %></strong> · <%= change.kind === "authorized" ? "Authorized" : "Revoked" %>
+    by <%= change.by %> · <%= formatTime(change.at) %>
+    <p class="reference">Reason: <%= change.reason %></p>
+  </li>
+<% } %>
+</ul>
+<% } %>

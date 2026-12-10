@@ -1,0 +1,35 @@
+<% const typedHere = (item) => locals.typed && typed.assignmentId === item.id; %>
+<ul class="staff-list">
+<% for (const item of rows) { %>
+  <li class="staff-row" id="review-authority-<%= item.id %>">
+    <h3 class="staff-row__name"><%= item.name %><% if (item.self) { %> <span class="badge">You</span><% } %></h3>
+    <p class="staff-row__meta">
+      <%= item.role %> · <span class="status status--<%= item.state.key %>"><%= item.state.label %></span> ·
+      <% if (item.review) { %><span class="status">Authorized to review participant questions</span><% } else { %>Not authorized to review participant questions<% } %>
+    </p>
+    <% if (item.review) { %>
+      <p class="reference">Authorized <%= formatTime(item.review.at) %> by <%= item.review.by %>. Reason: <%= item.review.reason %></p>
+      <% if (!item.review.usable) { %><p class="reference">Not usable now: the assignment or account is not active. Restoring access makes it usable again unless you revoke it.</p><% } %>
+    <% } %>
+    <% if (item.canAuthorizeReview || item.canRevokeReview) { %>
+      <% const act = item.canAuthorizeReview ? "authorize-review" : "revoke-review"; const mine = typedHere(item) && typed.action === act; const fields = mine && locals.problem ? problem.fields : {}; %>
+      <details class="disclosure"<%= mine ? " open" : "" %>>
+        <summary><%= item.canAuthorizeReview ? "Authorize question review" : "Revoke question review" %><span class="visually-hidden"> for <%= item.name %></span></summary>
+        <form class="staff-form" method="post" action="<%= basePath %>/<%= item.id %>/<%= act %>">
+          <input type="hidden" name="csrf" value="<%= formToken(act, item.id) %>">
+          <div class="field<%= fields.reason ? " field--error" : "" %>">
+            <label class="field__label" for="<%= act %>-reason-<%= item.id %>"><%= item.canAuthorizeReview ? "Reason for authorization (required)" : "Reason for revocation (required)" %></label>
+            <p class="field__hint" id="<%= act %>-reason-hint-<%= item.id %>"><%= item.canAuthorizeReview
+              ? "Recorded with your name and the time. This lets the COIII open, read and decide participant questions in DOC review at this facility, with each opening logged. It gives no access to drafts and doesn't let them manage participant permissions."
+              : "Recorded with your name and the time. Decisions already recorded stay as they are." %> One line, up to 500 characters. Do not enter applicant information.</p>
+            <% if (fields.reason) { %><p class="field__error" id="<%= act %>-reason-error-<%= item.id %>"><%= fields.reason %></p><% } %>
+            <input class="input" id="<%= act %>-reason-<%= item.id %>" name="reason" maxlength="500" autocomplete="off" value="<%= mine ? typed.reason : "" %>"
+              aria-describedby="<%= act %>-reason-hint-<%= item.id %><%= fields.reason ? " " + act + "-reason-error-" + item.id : "" %>"<%- fields.reason ? ' aria-invalid="true"' : "" %>>
+          </div>
+          <div class="form-actions"><button class="button button--primary" type="submit"><%= item.canAuthorizeReview ? "Authorize question review" : "Revoke question review" %></button></div>
+        </form>
+      </details>
+    <% } %>
+  </li>
+<% } %>
+</ul>

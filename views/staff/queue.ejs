@@ -35,6 +35,7 @@
   <% } %>
 
   <h2 id="review-questions">Questions awaiting DOC review</h2>
+  <p class="reference"><%= canReview ? "You hold question review authority here." : "Opening a question for review needs question review authority from a facility supervisor." %> Facility policy: <%= independentReview ? "independent reviewer required" : "assisted review permitted" %>. Opening a question is logged.</p>
   <% if (!reviewQuestions.length) { %>
     <p>No questions are awaiting DOC review.</p>
   <% } else { %>
@@ -42,16 +43,38 @@
     <% for (const item of reviewQuestions) { %>
     <li class="staff-row">
       <h3 class="staff-row__name"><%= item.name %> · DOC <%= item.docNumber %></h3>
-      <p><span class="badge">Awaiting DOC review</span> Unassigned</p>
+      <p><span class="badge">Awaiting DOC review</span> Unassigned<% if (item.overdue) { %> · <strong>Past due</strong><% } %></p>
       <dl class="staff-facts">
         <div><dt>Task</dt><dd>Review participant question</dd></div>
         <div><dt>Entered review</dt><dd><%= formatTime(item.submittedAt) %> by <%= item.submittedBy %></dd></div>
         <div><dt>Due</dt><dd><%= formatTime(item.reviewDueAt) %></dd></div>
       </dl>
+      <% if (item.canOpen) { %>
+      <p><a class="action-link" href="/staff/queue/<%= facility.id %>/reviews/<%= item.id %>">Open review<span class="visually-hidden"> for <%= item.name %></span></a></p>
+      <% } else if (item.needsOther) { %>
+      <p class="reference">This facility requires an independent reviewer, and you entered this question into review. Another authorized reviewer reviews it.</p>
+      <% } %>
+      <% if (item.noEligibleReviewer) { %>
+      <p class="reference">No eligible reviewer is available at this facility now, so it stays pending. Supervisor escalation isn't built yet.</p>
+      <% } %>
     </li>
     <% } %>
   </ul>
-  <p class="reference">Claiming, opening and deciding reviews are not built yet. Nothing in review has been sent to a program.</p>
+  <p class="reference">Claiming reviews isn't built yet. Nothing in review has been sent to a program.</p>
+  <% } %>
+
+  <% if (decidedQuestions.length) { %>
+  <h2 id="decided-questions">Recently decided questions</h2>
+  <ul class="staff-list">
+    <% for (const item of decidedQuestions) { %>
+    <li class="staff-row">
+      <h3 class="staff-row__name"><%= item.name %> · DOC <%= item.docNumber %></h3>
+      <p><span class="badge"><%= item.outcome %></span> <%= formatTime(item.decidedAt) %> by <%= item.reviewer %></p>
+      <% if (item.canOpen) { %><p><a class="action-link" href="/staff/queue/<%= facility.id %>/reviews/<%= item.id %>">Open decided review<span class="visually-hidden"> for <%= item.name %></span></a></p><% } %>
+    </li>
+    <% } %>
+  </ul>
+  <p class="reference">Approval for delivery is not delivery. Delivery to programs isn't built yet.</p>
   <% } %>
 
   <h2>Other work items</h2>

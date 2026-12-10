@@ -50,13 +50,25 @@ export const QUESTION_MAX = 1000;
 const CONTROL = /[\u0001-\u0008\u000B-\u001F\u007F]/;
 const isDraftId = isProgramLocationId; // both are UUIDs
 
+// The DOC review decision's stage for a submitted question (src/staff/inquiry-reviews.js).
+const DECIDED_STAGES = Object.freeze({
+  APPROVED_FOR_DELIVERY: "review-approved",
+  RETURNED_FOR_CORRECTION: "returned",
+  REJECTED: "rejected",
+});
+
 // The stage of a participant's question, at `now`: "draft" (editable), "approved" (locked, approval still usable),
-// "expired" (locked, approval window passed before staff submitted it) or "submitted" (awaiting DOC review).
+// "expired" (locked, approval window passed before staff submitted it), "submitted" (awaiting DOC review), or, once a
+// reviewer decided, "review-approved" (approved for delivery, not delivered), "returned" (returned for correction) or
+// "rejected".
 export function questionStage(draft, now) {
-  if (draft.status === "SUBMITTED") return "submitted";
+  if (draft.status === "SUBMITTED") return DECIDED_STAGES[draft.review?.status] ?? "submitted";
   if (draft.status === "APPROVED") return draft.consent && consentUsable(draft.consent, now) ? "approved" : "expired";
   return "draft";
 }
+
+// A question that entered DOC review: it never changes here again, whatever the decision.
+export const inReview = (stage) => stage === "submitted" || Object.values(DECIDED_STAGES).includes(stage);
 
 // Status wording shared by the workspace, the program profile and the question page.
 export const STAGE_LABELS = Object.freeze({
@@ -64,6 +76,9 @@ export const STAGE_LABELS = Object.freeze({
   approved: "Approved — awaiting staff submission",
   expired: "Approval expired · Not sent",
   submitted: "Awaiting DOC review",
+  "review-approved": "Approved in DOC review · Not yet delivered",
+  returned: "Returned for correction · Not sent",
+  rejected: "Not approved in DOC review · Not sent",
 });
 
 const text = (value) => {
@@ -229,16 +244,18 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
     }, ended);
   }
 
-  // An approved (locked), expired or submitted question. Read only; an approved or expired one offers Make changes, and
-  // an expired one also offers a fresh approval. The program's details are shown only while its listing is shown.
+  // An approved (locked), expired, submitted or decided question. Read only; an approved or expired one offers Make
+  // changes, and an expired one also offers a fresh approval. A question in or after DOC review shows its stage and,
+  // once decided, the outcome and the reviewer's reason. The program's details are shown only while its listing is shown.
   function lockedPage(who, draft, profile, status, extra, ended) {
     const stage = questionStage(draft, auth.now());
     const program = profile ? programOf(profile) : null;
+    const title = stage === "submitted" ? "Question awaiting DOC review" : inReview(stage) ? "DOC review of your question" : "Your approved question";
     return render(who, status, {
-      pageTitle: stage === "submitted" ? "Question awaiting DOC review" : "Your approved question", mode: stage, stage, program, draft,
+      pageTitle: title, mode: stage, stage, program, draft,
       values: { topic: draft.topic, question: draft.question }, consent: draft.consent ?? null, review: draft.review ?? null,
       // Make changes names the exact approval this page shows; its token is bound to that approval too.
-      changesCsrf: stage === "submitted" || !draft.consent ? null : actionToken(changesAction(draft.id, draft.consent.id), who.token),
+      changesCsrf: inReview(stage) || !draft.consent ? null : actionToken(changesAction(draft.id, draft.consent.id), who.token),
       reviewUrl: stage === "expired" && program ? `/participant/questions/${draft.id}/review` : null,
       ...extra,
     }, ended);
@@ -444,7 +461,7 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
       const draft = await store.getDraft(who.accountId, draftId);
       if (!draft) return notFound();
       const stage = questionStage(draft, auth.now());
-      if (stage === "approved" || stage === "submitted") return toQuestion(draft.id);
+      if (stage === "approved" || inReview(stage)) return toQuestion(draft.id);
       const profile = await visible(draft.programLocationId);
       if (!profile) return toQuestion(draft.id);
       return reviewPage(who, draft, profile, 200, {}, OPENED_ENDED);

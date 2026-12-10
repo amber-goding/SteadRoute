@@ -413,6 +413,10 @@ model Facility {
   status              RecordStatus @default(ACTIVE)
   inquiriesEnabled    Boolean      @default(false) @map("inquiries_enabled")
   applicationsEnabled Boolean      @default(false) @map("applications_enabled")
+  /// Facility review-independence policy (PRD section 12), controlled configuration. false (the default): an
+  /// authorized reviewer may review a question they entered into review. true: a different authorized reviewer is
+  /// required. Enforced at the participant's CURRENT facility when the review is opened and decided.
+  independentInquiryReview Boolean @default(false) @map("independent_inquiry_review")
   isFictional         Boolean      @default(false) @map("is_fictional")
   createdAt           DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -425,6 +429,9 @@ model Facility {
   participantCodes        ParticipantAccessCode[]
   capabilityDelegations   CapabilityDelegation[]
   inquiriesSubmitted      InquiryReviewItem[]
+  reviewAuthorizations    InquiryReviewAuthorization[]
+  inquiryReviewDecisions  InquiryReviewDecision[]
+  sensitiveAccessEvents   SensitiveAccessEvent[]
 
   @@unique([agencyId, code])
   @@map("facilities")
@@ -478,6 +485,11 @@ model Account {
   inquiryConsents        ParticipantInquiryConsent[]
   inquiryReviewItems     InquiryReviewItem[]           @relation("InquiryReviewParticipant")
   inquiriesSubmitted     InquiryReviewItem[]           @relation("InquiryReviewSubmitter")
+  reviewAuthorizationsHeld    InquiryReviewAuthorization[] @relation("ReviewAuthorizationHolder")
+  reviewAuthorizationsGranted InquiryReviewAuthorization[] @relation("ReviewAuthorizationGrantor")
+  reviewAuthorizationsRevoked InquiryReviewAuthorization[] @relation("ReviewAuthorizationRevoker")
+  inquiryReviewDecisions      InquiryReviewDecision[]
+  sensitiveAccessEvents       SensitiveAccessEvent[]
   listingVersionsCreated ListingVersion[]              @relation("ListingCreatedBy")
   listingVersionsReview  ListingVersion[]              @relation("ListingReviewedBy")
   listingVersionsPublish ListingVersion[]              @relation("ListingPublishedBy")
@@ -773,6 +785,9 @@ model AccessAssignment {
   participantCodes ParticipantAccessCode[]
   changes          AccessAssignmentChange[]
   capabilityDelegations CapabilityDelegation[]
+  reviewAuthorizations  InquiryReviewAuthorization[]
+  reviewDecisions       InquiryReviewDecision[]
+  sensitiveAccessEvents SensitiveAccessEvent[]
 
   @@unique([grantSource], map: "access_assignments_one_setup_command_grant", where: raw("grant_source = 'SETUP_COMMAND'"))
   /// Target of the delegation's composite foreign key, so a delegation's
@@ -1021,9 +1036,14 @@ enum InquiryConsentMethod {
   DIGITAL
 }
 
-/// Reviewer decisions are not built yet.
+/// AWAITING_REVIEW from queue entry until one reviewer decision (inquiry_review_decisions) moves it, once, to that
+/// decision's outcome. APPROVED_FOR_DELIVERY is not delivery: nothing is delivered or provider-visible yet.
+/// RETURNED_FOR_CORRECTION keeps the submitted version unchanged; a corrected question needs fresh consent.
 enum InquiryReviewStatus {
   AWAITING_REVIEW
+  APPROVED_FOR_DELIVERY
+  RETURNED_FOR_CORRECTION
+  REJECTED
 }
 
 /// PRD sections 13 and 23 (editable messages): a participant's private,
@@ -1111,7 +1131,9 @@ model ParticipantInquiryConsent {
 /// is the participant's CURRENT facility's. Nothing here is delivered to or
 /// readable by a provider.
 /// Triggers: inserted only for a consent consumed inside its window, for the
-///         exact submitted text; never updated or deleted here.
+///         exact submitted text; never deleted. The one permitted update moves
+///         status from AWAITING_REVIEW to the outcome of its recorded decision;
+///         the submitted version, attribution and review clock never change.
 model InquiryReviewItem {
   id                  String              @id @default(uuid(7)) @db.Uuid
   consentId           String              @unique @map("consent_id") @db.Uuid
@@ -1132,10 +1154,111 @@ model InquiryReviewItem {
   programLocation   ProgramLocation           @relation(fields: [programLocationId], references: [id], onDelete: Restrict)
   submittedBy       Account                   @relation("InquiryReviewSubmitter", fields: [submittedById], references: [id], onDelete: Restrict)
   submittedFacility Facility                  @relation(fields: [submittedFacilityId], references: [id], onDelete: Restrict)
+  decision          InquiryReviewDecision?
 
   @@index([accountId])
   @@index([status, reviewDueAt])
   @@map("inquiry_review_items")
+}
+
+/// PRD sections 3, 6 and 12: the required review permission for participant questions, recorded by a facility
+/// supervisor on one COIII facility assignment, with reason; revocable with reason. It is separate from the
+/// capability-management delegation, and a COIII assignment, supervisor or administrator role alone never carries it.
+/// It cannot be used while its assignment is suspended or not current, and grants no draft access.
+/// CHECKs: reasons are real; revocation is recorded once (actor, time, reason); nobody authorizes themselves.
+/// Partial unique index: one open authorization per assignment.
+/// Triggers: only a COIII facility assignment carries it, granted and revoked by a supervisor of that facility;
+///         rows are never deleted and only the revocation is ever recorded.
+model InquiryReviewAuthorization {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  assignmentId     String    @map("assignment_id") @db.Uuid
+  facilityId       String    @map("facility_id") @db.Uuid
+  accountId        String    @map("account_id") @db.Uuid
+  grantedById      String    @map("granted_by_id") @db.Uuid
+  grantedAt        DateTime  @map("granted_at") @db.Timestamptz(3)
+  grantReason      String    @map("grant_reason") @db.VarChar(500)
+  revokedById      String?   @map("revoked_by_id") @db.Uuid
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revocationReason String?   @map("revocation_reason") @db.VarChar(500)
+
+  assignment AccessAssignment        @relation(fields: [assignmentId, facilityId, accountId], references: [id, facilityId, accountId], onDelete: Restrict)
+  facility   Facility                @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  account    Account                 @relation("ReviewAuthorizationHolder", fields: [accountId], references: [id], onDelete: Restrict)
+  grantedBy  Account                 @relation("ReviewAuthorizationGrantor", fields: [grantedById], references: [id], onDelete: Restrict)
+  revokedBy  Account?                @relation("ReviewAuthorizationRevoker", fields: [revokedById], references: [id], onDelete: Restrict)
+  decisions  InquiryReviewDecision[]
+
+  @@unique([assignmentId], map: "inquiry_review_authorizations_one_open", where: raw("revoked_at IS NULL"))
+  @@index([facilityId, grantedAt])
+  @@map("inquiry_review_authorizations")
+}
+
+/// PRD sections 6, 12 and 13: the one reviewer decision on a question in DOC review, with a required reason. The
+/// reviewer, their COIII assignment and review authorization, the participant's current facility (whose queue and
+/// policy applied), that policy and whether the reviewer had also entered it into review (overlap, visible in
+/// restricted review history) are recorded beside the time. The submitted version, consumed consent, queue-entry
+/// time and due time stay on the review item, unchanged. A decision delivers nothing and makes nothing
+/// provider-visible.
+/// Unique review_item_id: one decision per review item.
+/// CHECKs: decided outcome only; the reason is 1 to 1000 characters, trimmed, with no control characters other than
+///         line feed and tab; an independent-review policy and a reviewer who submitted it never coincide.
+/// Triggers: inserted only for an item awaiting review, at its participant's current facility, by a reviewer whose open
+///         authorization rests on their own COIII assignment there, with the facility's policy and the overlap as
+///         recorded; never updated or deleted.
+model InquiryReviewDecision {
+  id                        String              @id @default(uuid(7)) @db.Uuid
+  reviewItemId              String              @unique @map("review_item_id") @db.Uuid
+  outcome                   InquiryReviewStatus
+  reason                    String              @db.VarChar(1000)
+  reviewerId                String              @map("reviewer_id") @db.Uuid
+  reviewerAssignmentId      String              @map("reviewer_assignment_id") @db.Uuid
+  reviewAuthorizationId     String              @map("review_authorization_id") @db.Uuid
+  facilityId                String              @map("facility_id") @db.Uuid
+  independentReviewRequired Boolean             @map("independent_review_required")
+  reviewerSubmitted         Boolean             @map("reviewer_submitted")
+  decidedAt                 DateTime            @map("decided_at") @db.Timestamptz(3)
+
+  reviewItem    InquiryReviewItem          @relation(fields: [reviewItemId], references: [id], onDelete: Restrict)
+  reviewer      Account                    @relation(fields: [reviewerId], references: [id], onDelete: Restrict)
+  assignment    AccessAssignment           @relation(fields: [reviewerAssignmentId, facilityId, reviewerId], references: [id, facilityId, accountId], onDelete: Restrict)
+  authorization InquiryReviewAuthorization @relation(fields: [reviewAuthorizationId], references: [id], onDelete: Restrict)
+  facility      Facility                   @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+
+  @@index([facilityId, decidedAt])
+  @@map("inquiry_review_decisions")
+}
+
+/// The sensitive record a logged access opened. Only DOC review of a submitted question is logged so far.
+enum SensitiveRecordType {
+  INQUIRY_REVIEW_ITEM
+}
+
+/// What the access was. OPENED_FOR_REVIEW: an authorized reviewer opened the fixed submitted version.
+enum SensitiveAccessAction {
+  OPENED_FOR_REVIEW
+}
+
+/// PRD section 6: the sensitive-record access log. Actor, the permission and assignment used, the facility, the record,
+/// the action and the time; never any content or secret. Reading it needs a separate oversight permission (not built).
+/// Trigger: append-only.
+model SensitiveAccessEvent {
+  id              String                @id @default(uuid(7)) @db.Uuid
+  actorId         String                @map("actor_id") @db.Uuid
+  permissionGroup PermissionGroup       @map("permission_group")
+  assignmentId    String                @map("assignment_id") @db.Uuid
+  facilityId      String?               @map("facility_id") @db.Uuid
+  recordType      SensitiveRecordType   @map("record_type")
+  recordId        String                @map("record_id") @db.Uuid
+  action          SensitiveAccessAction
+  occurredAt      DateTime              @map("occurred_at") @db.Timestamptz(3)
+
+  actor      Account          @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  assignment AccessAssignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  facility   Facility?        @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+
+  @@index([recordType, recordId, occurredAt])
+  @@index([facilityId, occurredAt])
+  @@map("sensitive_access_events")
 }
 
 model Organization {

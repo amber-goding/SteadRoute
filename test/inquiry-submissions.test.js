@@ -257,7 +257,7 @@ describe("participant consent and COIII submission into DOC review", () => {
     assert.deepEqual([(await draftOf(s, draftId)).status, (await draftOf(s, draftId)).revision], ["SUBMITTED", 3]);
     // The queue moves it to awaiting review, with its due time, still without the text.
     queue = await b.get(`/staff/queue/${SAGUARO}`);
-    assert.match(text(queue.html), /Questions awaiting DOC review Fictional Participant A · DOC 000417A Awaiting DOC review Unassigned Task Review participant question Entered review .* by Fictional Consent Officer Due/);
+    assert.match(text(queue.html), /Questions awaiting DOC review .*Fictional Participant A · DOC 000417A Awaiting DOC review Unassigned Task Review participant question Entered review .* by Fictional Consent Officer Due/);
     assert.match(text(queue.html), /No approved questions are waiting to be submitted\./);
     assert.ok(!queue.html.includes(MARKER));
 
@@ -396,7 +396,7 @@ describe("participant consent and COIII submission into DOC review", () => {
     assert.equal((await s.db.participantInquiryConsent.findUnique({ where: { id: second.id } })).status, "CONSUMED");
     const kept = await s.db.inquiryReviewItem.findUnique({ where: { id: item.id } });
     assert.deepEqual([kept.status, +kept.reviewDueAt, +kept.submittedAt], ["AWAITING_REVIEW", due, +second.expiresAt - 1]);
-    assert.match(text((await b.get(`/staff/queue/${SAGUARO}`)).html), /Questions awaiting DOC review Fictional Participant A/);
+    assert.match(text((await b.get(`/staff/queue/${SAGUARO}`)).html), /Questions awaiting DOC review .*Fictional Participant A/);
     p = await participantAt(s);
     assert.match(text((await p.get("/participant")).html), /Awaiting DOC review/);
   });
@@ -468,7 +468,7 @@ describe("participant consent and COIII submission into DOC review", () => {
     await s.db.participantProfile.update({ where: { id: A_PROFILE }, data: { currentFacilityId: SAGUARO } });
     b = await station(s, s.officer);
     const saguaroQueue = text((await b.get(`/staff/queue/${SAGUARO}`)).html);
-    assert.match(saguaroQueue, /Questions awaiting DOC review Fictional Participant A · DOC 000417A/);
+    assert.match(saguaroQueue, /Questions awaiting DOC review .*Fictional Participant A · DOC 000417A/);
     const moved = await s.db.inquiryReviewItem.findUnique({ where: { id: item.id } });
     assert.deepEqual([+moved.reviewDueAt, +moved.submittedAt, moved.submittedFacilityId], [due, +item.submittedAt, MESQUITE]);
     const m2 = await station(s, mesquite.officer);

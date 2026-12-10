@@ -264,3 +264,36 @@ Amber subsequently approved the corrected plan. Both entries share one fictional
   - Make changes names and is bound to the exact approval its page showed; a stale tab is refused.
   - Approval takes every lock before its decision reading.
 - **Privacy wording.** Drafts still say "Only you can see this draft." Approved questions say facility staff can see the approval and its topic so they can submit it, and the program can't see it. Submitted questions say DOC reviewers at the facility can read it as part of review.
+
+## DOC review decisions on participant questions - December 10, 2026
+
+- Source: Amber's bounded prompt for DOC review decisions on questions already in the facility queue (PRD sections 3, 6, 12 and 13; AC07; wireframes 11 and 12). These implementation choices are recorded for owner review. None changes an approved PRD requirement except where flagged. Correction resubmission, reconsideration, reminders and escalation, claiming, and provider delivery are not built.
+- **The review permission is a supervisor's recorded authorization on one COIII facility assignment (assumption).** PRD section 12 requires "an authorized COIII with the required review permission" but doesn't say how it is granted. PRD section 3 gives supervisors staff authorization, and the capability delegation already follows this pattern. New table `inquiry_review_authorizations`: reason required, revocable with a reason, one open authorization per assignment, history kept.
+  - Triggers allow only a COIII facility assignment to carry it, granted and revoked by an active supervisor of that facility. Nobody authorizes themselves.
+  - It is separate from the capability-management delegation. A COIII assignment alone, a supervisor, an administrator, submitting the question and owning a task never grant it.
+  - It can't be used while the assignment is suspended, outside its dates, or while the account, facility or agency is inactive. After restoration it works again unless revoked.
+  - Managed on the supervisor's coverage page.
+- **Independence policy (assumption on scope).** New facility setting `independent_inquiry_review`, default off ("assisted review permitted").
+  - When it is on, the COIII who entered the question into review can neither open nor decide it.
+  - Staff assistance on questions isn't built, so the submitter is the only recorded preparer. When assistance is built, assisting staff must join this rule.
+  - It is judged at the participant's current facility on every read and decision.
+  - If no other eligible reviewer exists, the item stays pending and the queue says so. Supervisor escalation isn't built.
+  - Changing the policy isn't built; tests set it as a labeled fixture.
+- **Logged access to the fixed version only.** The review page reads the topic and text from the review item, never the participant's question row, so a private draft can't reach staff.
+  - Each opening writes one row in the new append-only `sensitive_access_events`, in the same transaction as the read: actor, permission group, assignment, facility, record, action and time. No content.
+  - A barred reviewer sees why, without content, and nothing is logged.
+  - Reviewers can reopen decided records; each opening is logged.
+  - Reading the log needs the separate oversight permission, which isn't built.
+- **Decisions.** New table `inquiry_review_decisions`, one per review item (unique, and the trigger requires the item to be awaiting review). Outcomes: approve for delivery, return for correction, reject.
+  - **Reason required for all three.** Wireframe 12's hint says a reason is required "for return or rejection"; PRD section 13 and this prompt say each outcome has a clear reason. I followed the PRD. The reason is 1–1,000 characters and is shown to the participant.
+  - The wireframe's checks confirmation is required.
+  - The row records the reviewer, their assignment and authorization, the participant's current facility, the policy, whether the reviewer also submitted it (the overlap shown in restricted review history), and the time.
+  - The review item's status moves once, to the decision's outcome. Its submitted version, attribution, queue-entry time and due time, and the consumed consent, never change; triggers enforce this.
+  - Approval for delivery creates no delivery, notification or provider-readable record.
+- **Races.** A decision locks the participant's account and profile, the review item, the reviewer's COIII assignment and review authorization, then the facility and agency. It then re-reads the clock, session and workstation grant (`recheck`) and decides on authority, current facility, independence and the item still awaiting review. A competing decision gets "already decided … not recorded".
+- **Participant view (assumption).** The workspace, question page and program profile show the outcome, the reviewer's reason and the decision time, but not the reviewer's name.
+  - A returned question keeps the submitted version unchanged and says a corrected question needs fresh approval, and that correcting isn't available yet.
+  - A rejected question says reconsideration isn't available yet.
+- **Flag for the correction slice: a decided question still blocks a new question to the same program.** The one-active-question index from the consent slice covers submitted rows, including returned and rejected ones. Until correction and reconsideration exist, a participant can't ask that program again. The next slice should decide how a returned question reopens as a draft and whether a rejected one frees the slot.
+- **Wireframe 12 layout.** The page has the same sections (approved content, consent and authority, review clock, decision) in one provisional column rather than two. Detailed styling waits for the Wayfinder pass.
+- **Migrations** `20261219120000_inquiry_review_outcomes` (three status values only) and `20261219120100_inquiry_review_decisions` (additive). Tables now 49. Checked on PGlite only.

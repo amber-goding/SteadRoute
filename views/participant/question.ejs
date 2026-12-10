@@ -2,9 +2,12 @@
 <%
   // mode: "new" (empty form), "edit" (a saved draft), "blocked" (a new question can't be started here),
   // "unavailable" (a saved draft whose program isn't shown now: read and discard only), "approved" (locked, approval
-  // usable), "expired" (locked, approval window passed) or "submitted" (awaiting DOC review).
+  // usable), "expired" (locked, approval window passed), "submitted" (awaiting DOC review), or a DOC review decision:
+  // "review-approved" (approved for delivery, not delivered), "returned" (returned for correction) or "rejected".
   const editable = mode === "new" || mode === "edit";
-  const locked = mode === "approved" || mode === "expired" || mode === "submitted";
+  const decided = mode === "review-approved" || mode === "returned" || mode === "rejected";
+  const inReview = mode === "submitted" || decided;
+  const locked = mode === "approved" || mode === "expired" || inReview;
   const action = mode === "edit" ? `/participant/questions/${draft.id}` : program ? `/participant/questions/new/${program.programLocationId}` : null;
   const fieldError = (field) => errors.find((error) => error.field === field);
   const topicError = fieldError("topic");
@@ -132,9 +135,24 @@
     <p>Your approval can no longer be used. Nothing was sent.</p>
 <% } %>
     <p>Your question is kept. To send it, review and approve it again, or make changes first.</p>
-<% } else { %>
+<% } else if (mode === "submitted") { %>
     <p>An authorized COIII entered your question into DOC review on <%= fmt.dateTime(review.submittedAt) %>. It has not been sent to the program.</p>
     <p>DOC staff review it before anything is delivered. This question no longer changes here, and withdrawing it isn't available in SteadRoute yet.</p>
+<% } else { %>
+<% if (mode === "review-approved") { %>
+    <p>DOC review approved your question for delivery on <%= fmt.dateTime(review.decision.decidedAt) %>. It has not been delivered to the program yet. Delivery isn't available in SteadRoute yet.</p>
+<% } else if (mode === "returned") { %>
+    <p>DOC review returned your question for correction on <%= fmt.dateTime(review.decision.decidedAt) %>. Nothing was sent to the program.</p>
+<% } else { %>
+    <p>DOC review didn't approve your question on <%= fmt.dateTime(review.decision.decidedAt) %>. Nothing was sent to the program.</p>
+<% } %>
+    <h3 class="question-status__reason-title">Reviewer's reason</h3>
+    <p class="question-text"><%= review.decision.reason %></p>
+<% if (mode === "returned") { %>
+    <p>Your submitted question below is kept exactly as it was. A corrected question needs your fresh approval before staff can submit it again. Correcting a returned question isn't available in SteadRoute yet.</p>
+<% } else if (mode === "rejected") { %>
+    <p>Your submitted question below is kept exactly as it was. Asking for reconsideration isn't available in SteadRoute yet.</p>
+<% } %>
 <% } %>
   </section>
 <% if (program) { %>
@@ -144,7 +162,7 @@
     <div class="profile-facts__row"><dt>Location</dt><dd><%= program.organizationName %> · <%= program.city %>, <%= program.state %></dd></div>
   </dl>
 <% } %>
-  <h2 class="question-section-title"><%= mode === "submitted" ? "Your submitted question" : "Your approved question" %></h2>
+  <h2 class="question-section-title"><%= inReview ? "Your submitted question" : "Your approved question" %></h2>
   <dl class="profile-facts">
     <div class="profile-facts__row"><dt>Topic</dt><dd><%= topicLabel(values.topic) %></dd></div>
     <div class="profile-facts__row"><dt>Question</dt><dd class="question-text"><%= values.question %></dd></div>
@@ -158,8 +176,8 @@
 <% } %>
 <% if (mode === "approved") { %>
   <p class="question-private">Facility staff can see that you approved a question to this program and its topic, so they can submit it for DOC review. The program can't see it.</p>
-<% } else if (mode === "submitted") { %>
-  <p class="question-private">DOC reviewers at your facility can read this question as part of review. The program can't see it yet.</p>
+<% } else if (inReview) { %>
+  <p class="question-private">DOC reviewers at your facility can read this question as part of review. The program can't see it<%= decided ? "" : " yet" %>.</p>
 <% } %>
 <% if (changesCsrf) { %>
   <div class="form-actions">

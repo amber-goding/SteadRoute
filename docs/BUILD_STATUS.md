@@ -4,6 +4,22 @@ Updated December 10, 2026.
 
 ## Current handoff
 
+**Final Codex review — ready to commit on `codex/inquiry-doc-review-decisions`.** Verified grant-before-session locking, the check that the locked session still names that grant, and the final authorization recheck. Independent PowerShell runs of DOC review decisions, staff workspaces, the DOC review browser walkthrough, and the hosted workstation browser test passed 27 with zero failures and one PostgreSQL-only case skipped. PGlite tested the lock sequence and simulated revocation. The two-connection PostgreSQL race remains unverified. Next feature: first-time provider listing publication.
+
+**Workstation lock-order repair (Claude, December 10): repaired, unstaged, awaiting Codex re-review.** See [the repair](#workstation-lock-order-repair-claude-december-10) at the top of the DOC review section. Its real two-connection race case is written but did not run: no authorized PostgreSQL test database is configured here.
+
+**Codex re-review — hold for workstation lock order.** Both timing repairs passed the focused checks: 24 passed, zero skipped across DOC review, staff workspaces and the Chrome walkthrough on PGlite. Code inspection found an inverted lock order in the new helper: it locks the session before its workstation grant, while revocation and replacement delete the grant before cascading to the session. PostgreSQL can deadlock and abort either transaction. Acquire the grant first and recheck the session under the ordered locks. Live PostgreSQL contention remains unverified.
+
+**Timing repair (Claude, December 10): both Codex findings repaired, unstaged, awaiting Codex re-review.** See [the repair](#timing-repair-claude-december-10-the-two-codex-findings) at the top of the DOC review section.
+
+**Codex review — hold the DOC review checkpoint.** Independently ran `node --test test/inquiry-review-decisions.test.js test/browser/inquiry-review-decisions.test.js test/staff-workspaces.test.js` in PowerShell. All 22 passed on PGlite and Chrome. Code inspection found two timing gaps. The review page checks participant scope and reviewer authority separately from the logged content read under Read Committed. A transfer or revocation can commit between those operations. Supervisor grant and revoke use the transaction-entry actor and timestamp through the write, including any wait for the target or authorization. Add interleaving coverage and current checks for both. Live PostgreSQL contention remains unverified.
+
+**DOC review decisions (Claude, December 10): implemented, unstaged, awaiting Codex review.**
+- Writer: Claude (Opus 5.5). Branch `codex/inquiry-doc-review-decisions`, from `42538ad`.
+- **Participant consent and COIII submission into DOC review are committed as `42538ad`.** That supersedes the "ready to commit on `codex/inquiry-consent-review-queue`" and "unstaged" wording below.
+- Details are in [the next section](#doc-review-decisions-on-participant-questions-december-10-ready-for-review). Owner decisions and assumptions are in [the decisions file](DECISIONS.md#doc-review-decisions-on-participant-questions---december-10-2026).
+- Nothing was provisioned, deployed, sent, staged or committed. `outputs/` and the two untracked landing previews were left alone.
+
 **Final Codex review — ready to commit on `codex/inquiry-consent-review-queue`.** Reviewed the text-free COIII submission page and the exact approved revision and digest checks at queue entry. Independently ran `node --test test/inquiry-submissions.test.js test/browser/inquiry-submissions.test.js` in PowerShell: 14 passed, zero skipped (PGlite and Chrome). The regression simulated a concurrent private edit between staff reads. Live PostgreSQL contention remains unverified.
 
 **Draft-read boundary repair (Claude, December 10): repaired, unstaged, awaiting Codex re-review.** See [the repair](#draft-read-boundary-repair-claude-december-10) at the top of the consent section.
@@ -37,6 +53,191 @@ Active writer: Claude (Opus 5.5), H7 only (local three-workspace rehearsal). It 
 Amber approved a password-only exception for fictional DOC staff at the simulated facility workstation. Real DOC access policy, managed devices and network controls require agency approval. See [the access decision](DECISIONS.md#doc-facing-capstone-access---december-4-2026).
 
 Amber extended that exception to the one server-designated fictional administrator in the local enrollment demo, so invitations, approval and resets can be tested without an authenticator. See [the decision](DECISIONS.md#designated-demo-administrator-password-only-exception---december-4-2026).
+
+## DOC review decisions on participant questions (December 10, ready for review)
+
+### Workstation lock-order repair (Claude, December 10)
+
+**The finding.** `lockSession` (`src/staff/transaction.js`) locked the session row before its workstation grant. Grant revocation and replacement (`src/hosted/workstation.js`) take the grants table lock and delete the grant, and the cascade then deletes, and so locks, its sessions. That is grant first, session second, so the two orders could deadlock.
+
+**Now**
+- **Order.** `lockSession` reads, without a lock, which grant the session names. It share-locks that grant first, then the session row. This is the order revocation and replacement use.
+- **Revocation won first.** If the grant is already gone, it stops there: the revocation committed before the locks, its sessions went with it, and the caller's `recheck()` refuses.
+- **Still tied.** After locking the session, it checks that the session still names the grant it locked. Otherwise the session is treated as ended.
+- **Local sessions.** A local session with no grant locks only its own row, as before.
+- **Unchanged.** Callers (the logged read, decisions, supervisor grant and revoke) are unchanged and still call `recheck()` after all their locks.
+
+**Commands actually run (December 10, repaired code, Git Bash)**
+
+| Command | Engine | Result |
+| --- | --- | --- |
+| `npm run check:syntax` | — | 213/213 |
+| `node --test test/inquiry-review-decisions.test.js test/staff-workspaces.test.js test/inquiry-submissions.test.js test/participant-capabilities.test.js` | PGlite | **52 pass, 1 skipped, 0 fail** of 53. The skip is the new PostgreSQL-only race below. |
+| `node --test test/browser/inquiry-review-decisions.test.js test/browser/staff-workspaces.test.js test/browser/inquiry-submissions.test.js test/browser/hosted-doc-workstation.test.js` | PGlite, Chrome | **4 pass, 0 fail, 0 skipped** |
+| PostgreSQL harness (`STEADROUTE_TEST_ENGINE=postgresql` with `TEST_DATABASE_URL`) | — | **Not run.** `TEST_DATABASE_URL` is not set in this environment or in `.env` (checked by name only; no value printed), so there is no authorized test database. |
+
+**New tests** (`test/inquiry-review-decisions.test.js`)
+- **Lock order** (labeled recording wrapper; runs on PGlite).
+  - On the hosted DOC address, the logged read, a decision and a supervisor's grant each take the grant lock before the session lock, and exactly one session lock.
+  - A local demo session with no grant takes no grant lock and one session lock, and still passes the final recheck and reads the text.
+- **Revocation wins before the locks** (labeled stand-in: the grant is deleted inside the transaction just before the grant lock, as a revocation committed first would appear).
+  - The read is refused as a session problem, with no text and no access event, and the session is ended.
+  - A supervisor's revoke is refused the same way, and the review-authorization history is unchanged.
+  - A session repointed to a different grant before the session lock is refused, with no event, and the session is ended.
+- **Real second-connection race** (PostgreSQL only; skipped on PGlite). The presenter's revocation runs as `src/hosted/workstation.js` does it (table lock, then delete), held open on a second connection.
+  - Revocation first: the read waits at the grant lock, then is refused with no event.
+  - Read first: the read is paused between its grant and session locks. Revocation waits, the read finishes with one event, then revocation completes and removes the session. No deadlock.
+  - **Written but not run here.**
+- **Mutation checks (manual, each restored from a copy).**
+  - Restoring the old session-then-grant order failed the lock-order test ("grant lock (6) before session lock (5)").
+  - Removing the still-names-the-locked-grant check failed the repointed-session case: a session under another current grant would otherwise pass the recheck.
+
+**Limits**
+- **No real contention.** Real PostgreSQL lock ordering, waiting and deadlock behavior are unverified. PGlite has one connection, so the order is shown by the recorded lock sequence, and "revocation first" by an in-transaction stand-in.
+- **Session lock side effect.** A sign-out or session replacement for the same session waits for the read or decision to finish, as before.
+- **Not rerun:** the full `npm run check`, the other browser suites, Edge, Firefox, screen readers and Amber's walkthrough.
+
+### Timing repair (Claude, December 10): the two Codex findings
+
+**1. The logged read of the submitted text** (`src/staff/inquiry-reviews.js`, `src/staff/transaction.js`).
+- **Before:** the review page checked participant scope and reviewer authority, then wrote the access event and read the text in separate statements of a Read Committed transaction. A transfer or revocation could commit in between.
+- **Now:** the first checks only choose the path: the uniform denial, the barred page (no text, no event), or the locked read.
+- **The locked read** takes, in the same order as a decision, share locks on:
+  - the participant's account and profile;
+  - the reviewer's COIII assignment here and its review authorization;
+  - the facility and agency;
+  - the reviewer's session and workstation grant (new `lockSession` in `src/staff/transaction.js`).
+
+  Then `recheck()` reads the clock again and re-verifies the session and workstation. Current facility, authority and independence are judged again at that reading. Only then are the event written and the text read.
+- **Result:** a change that committed before the locks were granted is seen by the recheck, and nothing is read or logged. A later change waits for the read to finish.
+- Decisions now use the same `lockReviewScope` helper, which adds the session and grant locks to the locks a decision already took.
+
+**2. Supervisor grant and revoke** (`src/staff/review-authority.js`).
+- **Before:** they used the transaction-entry actor and timestamp all the way through the write.
+- **Now:** a first look decides between the denial, field errors and the locked path. Then the call locks:
+  - the supervisor's own SUPERVISOR assignment here;
+  - the target assignment and its account;
+  - the facility and agency;
+  - the target's review authorizations (FOR UPDATE);
+  - the session and workstation grant.
+
+  Then `recheck()`, and the supervisor's authority, the target's eligibility and live state, and the open authorization are judged again at that reading. The write carries that actor and time.
+- **Retries:** a retry after a serialization failure re-runs the whole call with a fresh session check and clock. The runner already did this, and a test now shows it.
+
+**Commands actually run (December 10, repaired code, Git Bash)**
+
+| Command | Engine | Result |
+| --- | --- | --- |
+| `npm run check:syntax` | — | 213/213 |
+| `node --test test/inquiry-review-decisions.test.js test/staff-workspaces.test.js test/inquiry-submissions.test.js test/participant-capabilities.test.js` | PGlite | **50 pass, 0 fail, 0 skipped** (the review file now has 11 cases) |
+| `node --test test/browser/inquiry-review-decisions.test.js test/browser/staff-workspaces.test.js test/browser/inquiry-submissions.test.js test/browser/hosted-doc-workstation.test.js` | PGlite, Chrome | **4 pass, 0 fail, 0 skipped** |
+
+**New tests** (`test/inquiry-review-decisions.test.js`; labeled wrapper hooks run inside the transaction after the first checks and before the content read or write)
+- **Read:**
+  - Each of these, written in the gap, refuses with no question text and no access event: a transfer to Mesquite (denied), an authorization revocation (denied), the grant revocation that removes its sessions (session).
+  - The facility newly requiring an independent reviewer gives the barred page, with no text and no event.
+  - The idle limit passing during the lock wait refuses, ends that session, and logs nothing.
+  - Control: a 5-minute wait reads the text and logs one event, stamped with the post-wait reading.
+- **Grant and revoke:**
+  - Each of these leaves `inquiry_review_authorizations` and `access_assignment_changes` byte-identical: the supervisor's idle limit passing during the wait (session ended); the supervisor's own assignment ending during the wait; the target assignment ending during the wait ("isn't active"); a simulated serialization failure retried after the idle limit passed.
+  - Revoke: a concurrent revocation committed during the wait gives "doesn't currently have", and an idle expiry gives a session refusal; history unchanged in both.
+  - Controls: grant and revoke each record the post-wait time and the rechecked supervisor.
+- **Mutation checks (manual, each restored from a copy):**
+  - Making the read reuse its first checks after the locks made the read test fail ("Missing expected rejection").
+  - Making grant and revoke reuse the entry actor and clock made the grant test fail.
+
+**Limits**
+- **No real contention.** PGlite has one connection, so the gap is simulated by writing inside the same transaction before the first lock. The stand-in write is rolled back with each refusal. It committed in the barred-page case, which the test resets. Real PostgreSQL Read Committed interleaving and lock waits have not run.
+- **Session lock side effect.** Opening a review now briefly blocks the same session's concurrent activity update until the read ends.
+- **Not rerun:** the full `npm run check`, the other browser suites, Edge, Firefox, screen readers and Amber's walkthrough.
+- **Same pattern elsewhere (pre-existing, not changed):** capability delegation and assignment suspend/restore (`src/staff/capabilities.js`, `src/staff/workspaces.js`) still judge with the transaction-entry actor and clock under Serializable isolation, without explicit locks or a recheck. They are outside this slice; they could get the same treatment in a later bounded repair.
+
+**Outcome.** A facility supervisor can give specific COIIIs question review authority on the coverage page. A COIII who holds it, at the participant's current facility, opens the exact submitted question; each opening is logged without content. They record one decision with a reason: approve for delivery, return for correction, or reject. The participant sees the outcome and the reason in their workspace, on the question page and on the program profile. The submitted version, the consumed consent, the queue-entry time and the due time never change. Nothing is delivered and nothing becomes provider-visible. Choices and assumptions for owner review, including one flag for the correction slice, are in [the decisions file](DECISIONS.md#doc-review-decisions-on-participant-questions---december-10-2026).
+
+**What was built**
+- **Data.** Migrations `20261219120000_inquiry_review_outcomes` (three review statuses only, because PostgreSQL can't use a new enum value in the transaction that adds it) and `20261219120100_inquiry_review_decisions`.
+  - New tables: `inquiry_review_authorizations`, `inquiry_review_decisions` and `sensitive_access_events`.
+  - New facility setting `independent_inquiry_review`, default off.
+  - The review-item guard is replaced so status can move once, to its recorded decision's outcome.
+  - CHECKs and guard triggers back every rule below. Tables now 49.
+  - Tables, indexes and foreign keys were generated with `prisma migrate diff` from the committed schema to the new one, then CHECKs and triggers were added by hand. The PostgreSQL-only drift test was not run.
+- **Staff.**
+  - `src/staff/review-authority.js`: review authority, granting and revocation, history, and the reviewer list.
+  - `src/staff/inquiry-reviews.js`: the queue's review sections, the logged review page and the decision.
+  - `src/staff/workspaces.js` composes both. The approved-question list stays in `src/staff/inquiry-submissions.js`.
+  - Routes in `src/routes/staff.js`: `GET /staff/queue/:facility/reviews/:item` and `POST …/decide`, plus `POST /staff/coverage/:facility/assignments/:assignment/authorize-review` and `…/revoke-review`.
+  - Views: new `views/staff/inquiry-review.ejs` (wireframe 12), `review-authority-rows.ejs` and `review-authority-changes.ejs`; `queue.ejs`, `coverage.ejs` and `problem.ejs` updated.
+- **Participant.**
+  - `src/participant/inquiry-store.js` reads the review status and the decision's outcome, reason and time (not the reviewer).
+  - `src/participant/inquiry-drafts.js` adds the stages `review-approved`, `returned` and `rejected`, and `inReview`.
+  - Views: `question.ejs`, `workspace.ejs` and `program.ejs`.
+- **Tests and pins.**
+  - New `test/inquiry-review-decisions.test.js` and `test/browser/inquiry-review-decisions.test.js`.
+  - Pinned counts updated in `test/migration-constraints.test.js` (49 tables) and `test/prior-revision.js` (the two new migration names).
+  - Three queue-text assertions in `test/inquiry-submissions.test.js` now allow the new policy line.
+
+**Commands actually run (December 10, final code, Git Bash)**
+
+| Command | Engine | Result |
+| --- | --- | --- |
+| `node --test test/inquiry-review-decisions.test.js` | PGlite | **9 pass, 0 fail** |
+| `node --test test/browser/inquiry-review-decisions.test.js` | PGlite, Chrome | **1 pass, 0 fail**: supervisor and COIII at 1280 px, participant at 800 × 1280 tablet size; keyboard only after offscreen sign-in |
+| `node --test test/inquiry-submissions.test.js` | PGlite | **13 pass, 0 fail** (after the three text assertions were loosened) |
+| `node --test` on the browser files `inquiry-submissions`, `inquiry-drafts`, `staff-workspaces`, `participant-capabilities`, `hosted-doc-workstation` | PGlite, Chrome | **7 pass, 0 fail, 0 skipped** |
+| `npm run check` | PGlite | syntax 213/213; schema valid; **1470 pass, 2 skipped (the two PostgreSQL-only H4 races), 0 fail** of 1472 |
+
+**What the tests cover** (`test/inquiry-review-decisions.test.js`; hosted web and DOC compositions on one fictional database, as `src/server.js` builds them)
+- **Each outcome** (three cases):
+  - The supervisor grants review authority on the coverage page.
+  - Two days after the original consent deadline, the timely queued question is opened. The page shows the exact text, topic, recipient, policy and overlap.
+  - One access-log row is written, with actor, COIII, assignment, facility, record, action and time, and no content.
+  - The decision changes exactly one table count (`inquiry_review_decisions` +1). Nothing is delivered and no outbox or provider record is written.
+  - The decision row holds the outcome, reason, reviewer, assignment, authorization, facility, policy, overlap and time.
+  - The item, apart from its status, the participant's question row and the consumed consent are byte-identical before and after.
+  - The queue moves the item to "Recently decided". The reopened page shows the record with no form and logs again.
+  - A second decision is refused with "already decided", and nothing changes.
+  - The participant sees the stage, the reason, the outcome wording and, for a return, the fresh-approval note. They don't see the reviewer's name, get no Make changes, and the final review page is closed.
+- **Isolation.**
+  - Refused, with nothing logged or changed: the submitter without review authority (even with a malformed form, which gets 403 rather than field errors); a COIII with only the capability delegation; an authorized Mesquite reviewer on both URLs; a supervisor.
+  - Unknown, malformed, draft and consent IDs; the wrong facility in the URL; tokens for another item or action; a session without the workstation grant.
+  - Field errors for an authorized reviewer (no outcome, blank or 1,001-character reason, unknown outcome, no confirmation) record nothing.
+  - A private draft to another program (Desert enabled as a labeled fixture) never appears on the review page or queue.
+  - Participant B gets 404, and review routes aren't served at the participant address.
+- **Authority loss.**
+  - Revocation on the coverage page refuses both the read and the open page's form. History keeps both rows.
+  - Suspension ends the session; the authorization stays on record but unusable, and works again after restoration.
+  - The assignment's end date passing refuses (labeled fixture).
+  - A transfer (labeled fixture) ends Saguaro's access. Mesquite's COIII needs their own review authority, then decides with the original queue-entry and due times.
+- **Lock waits** (labeled wrapper that writes inside the transaction, or moves the clock, just before a chosen lock). Each of these records nothing: revocation, transfer, the facility newly requiring an independent reviewer, and the idle limit passing (which also ends the session). Control: a 5-minute wait records, stamped with the post-wait time.
+- **Independence.**
+  - With the policy on, the submitter sees the queue note and the "no eligible reviewer" note. Their review page has no content and nothing is logged, and their decision is refused.
+  - A colleague without authority is refused. Once authorized, they decide; the row records the policy and no overlap.
+  - With the default policy, the submitter's decision records the overlap (in the outcome cases).
+- **Competing decisions.** Two reviewers and a repeat click, at once: one 200 and two 409, with one decision and a matching item status.
+- **Database rules.** Each of these is refused:
+  - an undecided outcome or a padded reason;
+  - a wrong overlap or policy record, or the policy CHECK;
+  - a decision before queue entry, by a reviewer without open authority, or at a facility that isn't the participant's current one;
+  - a status change without a decision, a second decision, decision update or delete;
+  - an item status change after the decision, or edits or deletes of the item's text or due time;
+  - an authorization granted or revoked by a non-supervisor, on a supervisor assignment, a second open one, or an edited or deleted one;
+  - access-log update or delete.
+- **Mutation check (manual, then restored from a copy).** Making the decision reuse the pre-lock authority check made the lock-wait test fail. The database trigger also refused the write independently.
+
+**Short walkthrough for Amber** (local rehearsal; the automated journeys above cover the same steps with Participant A)
+1. Follow steps 1–4 of [the consent walkthrough](#participant-consent-and-coiii-submission-into-doc-review-december-10-ready-for-review), so Participant C's question to Canyon Path Residence is **Awaiting DOC review**.
+2. In the DOC window, sign out the COIII and sign in as the **Saguaro supervisor** (its credentials are in the private rehearsal file). Open **Facility coverage and authorizations**. Under **Question review authority**, open **Authorize question review** for the Saguaro COIII, enter a reason and confirm. Sign out.
+3. Sign in as the Saguaro COIII. The queue says **You hold question review authority here** and shows **Open review** for Participant C. Open it: the exact question, consent and authority (including "That was you"), facility policy and review clock.
+4. Choose **Return for correction**, leave the reason empty and choose **Record review decision**. The error summary lists the missing reason and confirmation. Enter a reason, tick the confirmation and record it. The queue confirms and lists C under **Recently decided questions**.
+5. As Participant C, **My questions** shows **Returned for correction · Not sent** with the reviewer's reason. Opening the question shows that a corrected question needs fresh approval, and the submitted text unchanged.
+
+**Limitations and not run**
+- **Not built.** Correction resubmission. Reconsideration. Review reminders and supervisor escalation. Claiming and ownership. Delivery, provider receipt and replies. Withdrawal. Reading the access log (oversight permission). Changing the facility independence policy. Staff assistance on questions. The holiday calendar. The transfer workflow. Retention purge.
+- **A decided question still blocks a new question to the same program** (flagged in the decisions file for the correction slice).
+- **No real contention.** PGlite has one connection: concurrent requests are serialized, and lock waits are simulated. Real PostgreSQL or Neon, the PostgreSQL drift test, Edge, Firefox, screen readers and Amber's walkthrough were not run.
+- **Stored text.** The question text is still held in two rows, the question row and the review item, as before. The decision row adds the reviewer's reason. The access log holds no content. Retention purge is not built.
+
+**Next task.** Codex review. Then the owner decisions in the new entry (how review permission is granted, the independence scope, the reason being required for approval too, and the participant not seeing the reviewer's name). Then correction resubmission for returned questions with fresh consent, which resolves the one-question-per-program block.
 
 ## Participant consent and COIII submission into DOC review (December 10, ready for review)
 

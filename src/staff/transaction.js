@@ -11,6 +11,30 @@ import { StaffProblem, changed } from "./common.js";
 // `work(tx, actor, now, recheck)`: a mutation that takes row locks (which may wait) calls `recheck()` after them. It
 // reads the clock again and verifies the same session again at that reading (account, assignments, session limits,
 // sign-in method and workstation grant), returning { actor, now } or ending the session like the first check.
+
+// Share-locks the workstation grant this session was started under (if any) and then the session's row, so a sign-out,
+// a session replacement or the presenter's grant revocation or replacement waits for the caller's transaction or is seen
+// by its `recheck()`. Take it with the caller's other locks, before `recheck()`.
+//
+// Order: grant, then session. Revocation and replacement (src/hosted/workstation.js) lock the grants table and delete
+// the grant, whose cascade then deletes (and so locks) its sessions: grant first, session second. Taking the session
+// first here could deadlock against them. So the session's grant is read without a lock, that grant is locked, and only
+// then the session; the session must still name the grant that was locked, or the session is treated as ended. A grant
+// already gone means revocation won before these locks: its sessions went with it, and `recheck()` refuses. A local
+// session with no grant locks only its own row.
+export async function lockSession(tx, token) {
+  if (!isToken(token)) return;
+  const hash = tokenDigest(token);
+  const [named] = await tx.$queryRaw`SELECT workstation_grant_hash AS "grantHash" FROM professional_sessions WHERE token_hash = ${hash}`;
+  if (!named) return; // No session: recheck() refuses.
+  if (named.grantHash) {
+    const grants = await tx.$queryRaw`SELECT token_hash FROM hosted_workstation_grants WHERE token_hash = ${named.grantHash} FOR SHARE`;
+    if (grants.length === 0) return; // Revoked or replaced before the lock; the session went with it, and recheck() refuses.
+  }
+  const [locked] = await tx.$queryRaw`SELECT workstation_grant_hash AS "grantHash" FROM professional_sessions WHERE token_hash = ${hash} FOR SHARE`;
+  if (locked && (locked.grantHash ?? null) !== (named.grantHash ?? null)) throw new StaffProblem("session", "Your session ended.");
+}
+
 export function createRunner({ db, passwordOnlyAccount, requireWorkstationGrant = false, clock = () => new Date() }) {
   if (typeof passwordOnlyAccount !== "function") throw new Error("The scoped services need the composition's password-only rule.");
   async function endSession(token) {

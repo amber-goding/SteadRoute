@@ -3,6 +3,8 @@ import { StaffProblem, changed, denied, holds, idPattern, reasonText, stateOf } 
 import { createRunner } from "./transaction.js";
 import { createCapabilityManagement, delegatedFacilities, delegationHistory } from "./capabilities.js";
 import { createInquirySubmissions, facilityInquiries } from "./inquiry-submissions.js";
+import { createInquiryReviews, facilityReviews } from "./inquiry-reviews.js";
+import { createReviewAuthority, reviewAuthorityHistory } from "./review-authority.js";
 
 export { StaffProblem };
 
@@ -22,13 +24,18 @@ const assignmentFields = {
     where: { revokedAt: null }, take: 1,
     select: { delegatedAt: true, delegationReason: true, delegatedBy: { select: { displayName: true } } },
   },
+  reviewAuthorizations: {
+    where: { revokedAt: null }, take: 1,
+    select: { grantedAt: true, grantReason: true, grantedBy: { select: { displayName: true } } },
+  },
 };
 
 // Facility-scoped COIII and supervisor workspaces. Every call re-reads the signed-in account inside a
 // transaction (verifiedActor) and checks the actor's own current assignments; nothing from the browser
 // grants a scope. No applicant, draft, message or attachment content is read here: the queue lists
-// participant-approved questions awaiting submission and questions awaiting DOC review by participant, time
-// and deadline only (src/staff/inquiry-submissions.js). `catalogClock` judges listing freshness at
+// participant-approved questions awaiting submission and questions in DOC review by participant, time, deadline
+// and status only (src/staff/inquiry-submissions.js, src/staff/inquiry-reviews.js). Only the review page, for an
+// authorized reviewer, reads a submitted question, and each such read is logged. `catalogClock` judges listing freshness at
 // submission; it is the same clock except in tests that move the catalog separately.
 export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstationGrant = false, clock = () => new Date(), catalogClock = clock }) {
   const { read, atomic } = createRunner({ db, passwordOnlyAccount, requireWorkstationGrant, clock });
@@ -45,6 +52,18 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
     };
   }
 
+  // Question review authority (src/staff/review-authority.js), COIII rows only. Like the delegation, it stays on
+  // record while its assignment is suspended but cannot be used then; the supervisor can still revoke it.
+  function reviewOf(raw, state, { manages, self, accountActive }) {
+    if (raw.permissionGroup !== "COIII") return { review: null, canAuthorizeReview: false, canRevokeReview: false };
+    const open = raw.reviewAuthorizations[0] ?? null;
+    return {
+      review: open && { at: open.grantedAt, by: open.grantedBy.displayName, reason: open.grantReason, usable: state.key === "active" && accountActive },
+      canAuthorizeReview: manages && !self && !open && state.key === "active" && accountActive,
+      canRevokeReview: manages && !self && !!open,
+    };
+  }
+
   function row(raw, now, actor, { manages }) {
     const state = stateOf(raw, now);
     const self = raw.account.id === actor.id;
@@ -57,6 +76,7 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
       canSuspend: manages && !self && raw.status === "ACTIVE",
       canRestore: manages && !self && raw.status === "SUSPENDED" && accountActive,
       ...delegationOf(raw, state, { manages, self, accountActive }),
+      ...reviewOf(raw, state, { manages, self, accountActive }),
     };
   }
 
@@ -71,6 +91,8 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
   return {
     ...createCapabilityManagement({ read, atomic }),
     ...createInquirySubmissions({ read, atomic, catalogClock }),
+    ...createInquiryReviews({ read, atomic }),
+    ...createReviewAuthority({ atomic }),
 
     // The workspaces this account's current assignments authorize. A facility appears only when held.
     async destinations(token) {
@@ -97,6 +119,7 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
         return {
           facility: { id: facility.id, name: facility.name }, items: examplesForFacility(facility.code), name: actor.displayName, canManageCapabilities: manager,
           ...await facilityInquiries(tx, facilityId, now),
+          ...await facilityReviews(tx, actor, facilityId, now),
         };
       });
     },
@@ -119,7 +142,7 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
       if (!idPattern.test(facilityId)) throw denied();
       return read(token, async (tx, actor, now) => {
         if (!holds(actor, "SUPERVISOR", facilityId)) throw denied();
-        const facility = await tx.facility.findUnique({ where: { id: facilityId }, select: { id: true, name: true } });
+        const facility = await tx.facility.findUnique({ where: { id: facilityId }, select: { id: true, name: true, independentInquiryReview: true } });
         if (!facility) throw denied();
         const rows = await tx.accessAssignment.findMany({
           where: { facilityId, permissionGroup: { in: ["COIII", "SUPERVISOR"] }, status: { in: ["ACTIVE", "SUSPENDED"] } },
@@ -131,6 +154,7 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
           coiiis: staff.filter((item) => item.group === "COIII"), supervisors: staff.filter((item) => item.group === "SUPERVISOR"),
           changes: await recentChanges(tx, { facilityId, permissionGroup: "COIII" }),
           delegationChanges: await delegationHistory(tx, facilityId),
+          reviewAuthorityChanges: await reviewAuthorityHistory(tx, facilityId),
         };
       });
     },

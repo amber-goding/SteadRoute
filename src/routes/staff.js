@@ -5,6 +5,8 @@ import { StaffProblem } from "../staff/workspaces.js";
 import { professionalCookiesFor, professionalSessionView } from "./professional.js";
 
 const form = express.urlencoded({ extended: false, limit: "2kb", parameterLimit: 4 });
+// A review decision carries a reason of up to 1,000 characters, which may be percent-encoded multibyte text.
+const decisionForm = express.urlencoded({ extended: false, limit: "16kb", parameterLimit: 6 });
 const when = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Phoenix" });
 const formatTime = (value) => (value ? `${when.format(value)} MST` : "");
 
@@ -70,6 +72,34 @@ export function staffRouter(auth, workspaces, config) {
     }
   });
 
+  // DOC review of a question already in the facility queue. The URL names a candidate facility and review item; the
+  // service re-checks review authority at the participant's current facility, the independence policy and the item.
+  const reviewPage = (req, res, extra) => render(req, res, "staff/inquiry-review", async (token) => ({
+    pageTitle: "Review a participant question", queuePath: `/staff/queue/${req.params.facilityId}`,
+    ...await workspaces.reviewPage(token, req.params.facilityId, req.params.itemId),
+  }), extra);
+  router.get("/queue/:facilityId/reviews/:itemId", (req, res) => reviewPage(req, res));
+  router.post("/queue/:facilityId/reviews/:itemId/decide", decisionForm, async (req, res) => {
+    const token = sessionToken(req);
+    const { facilityId, itemId } = req.params;
+    if (!token) throw new StaffProblem("session", "Your session ended.");
+    if (!sameSecret(req.body?.csrf, actionToken(`staff-decide-review-${itemId}`, token))) throw notAvailable();
+    const typed = {
+      outcome: typeof req.body.outcome === "string" ? req.body.outcome.slice(0, 20) : "",
+      reason: typeof req.body.reason === "string" ? req.body.reason.replace(/\r\n?/g, "\n").slice(0, 1200) : "",
+      confirm: req.body.confirm === "yes",
+    };
+    try {
+      const result = await workspaces.decide({ token, facilityId, itemId, outcome: req.body.outcome, reason: req.body.reason, confirmed: req.body.confirm === "yes" });
+      return await queuePage(req, res, {
+        notice: `Decision recorded for ${result.name}'s question: ${result.label}, at ${formatTime(result.decidedAt)}. The participant can see the outcome and your reason. Nothing has been sent to the program.`,
+      });
+    } catch (error) {
+      if (!(error instanceof StaffProblem) || !["invalid", "changed"].includes(error.kind)) throw error;
+      return reviewPage(req, res, { status: error.kind === "invalid" ? 400 : 409, problem: error, typed });
+    }
+  });
+
   const coverage = (req, res, extra) => render(req, res, "staff/coverage", async (token) => ({
     pageTitle: "Facility coverage and authorizations", basePath: `/staff/coverage/${req.params.facilityId}/assignments`,
     ...await workspaces.coverage(token, req.params.facilityId),
@@ -126,6 +156,29 @@ export function staffRouter(auth, workspaces, config) {
       try {
         const result = await workspaces.changeDelegation({ token, facilityId, assignmentId, action, reason: req.body.reason });
         return await coverage(req, res, { notice: delegationNotice(result) });
+      } catch (error) {
+        if (!(error instanceof StaffProblem) || !["invalid", "changed"].includes(error.kind)) throw error;
+        return coverage(req, res, {
+          status: error.kind === "invalid" ? 400 : 409, problem: error,
+          typed: { assignmentId, action: path, reason: typeof req.body.reason === "string" ? req.body.reason.slice(0, 500) : "" },
+        });
+      }
+    });
+  }
+
+  // Question review authority: a supervisor authorizes or revokes one COIII assignment's review of participant questions.
+  const reviewAuthorityNotice = (result) => result.authorized
+    ? `${result.name} can now review participant questions in DOC review at this facility. This doesn't give access to drafts or let them manage participant permissions.`
+    : `${result.name} can no longer review participant questions. Decisions already recorded are unchanged.`;
+  for (const [path, action] of [["authorize-review", "authorize"], ["revoke-review", "revoke"]]) {
+    router.post(`/coverage/:facilityId/assignments/:assignmentId/${path}`, form, async (req, res) => {
+      const token = sessionToken(req);
+      const { assignmentId, facilityId } = req.params;
+      if (!token) throw new StaffProblem("session", "Your session ended.");
+      if (!sameSecret(req.body?.csrf, actionToken(`staff-${path}-${assignmentId}`, token))) throw notAvailable();
+      try {
+        const result = await workspaces.changeReviewAuthority({ token, facilityId, assignmentId, action, reason: req.body.reason });
+        return await coverage(req, res, { notice: reviewAuthorityNotice(result) });
       } catch (error) {
         if (!(error instanceof StaffProblem) || !["invalid", "changed"].includes(error.kind)) throw error;
         return coverage(req, res, {

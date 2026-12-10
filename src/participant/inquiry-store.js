@@ -32,16 +32,18 @@ import { publishedListingWhere } from "../catalog/database-catalog.js";
 import { providerInteractions } from "../provider/representation.js";
 
 const draftFields = { id: true, programLocationId: true, topic: true, question: true, revision: true, status: true, createdAt: true, lastEditedAt: true };
-// A participant's question row with its open approval (if any) and its submitted version's review times (if submitted).
+// A participant's question row with its open approval (if any) and, once submitted, its review times, status and the
+// DOC review decision's outcome, reason and time (never the reviewer's identity or the access log).
 const questionFields = {
   ...draftFields,
   consents: { where: { status: "APPROVED" }, select: { id: true, approvedAt: true, expiresAt: true, draftRevision: true }, take: 1 },
-  reviewItem: { select: { submittedAt: true, reviewDueAt: true } },
+  reviewItem: { select: { submittedAt: true, reviewDueAt: true, status: true, decision: { select: { outcome: true, reason: true, decidedAt: true } } } },
 };
 const shaped = (row) => {
   if (!row) return null;
   const { consents, reviewItem, ...draft } = row;
-  return { ...draft, consent: consents?.[0] ?? null, review: reviewItem ?? null };
+  const review = reviewItem && { submittedAt: reviewItem.submittedAt, reviewDueAt: reviewItem.reviewDueAt, status: reviewItem.status, decision: reviewItem.decision ?? null };
+  return { ...draft, consent: consents?.[0] ?? null, review: review ?? null };
 };
 // Every question row the participant still has: an editable draft, an approved question or one awaiting DOC review.
 const ACTIVE = { not: "DISCARDED" };
