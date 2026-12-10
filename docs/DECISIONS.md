@@ -232,3 +232,35 @@ Amber subsequently approved the corrected plan. Both entries share one fictional
 - **Privacy.** Question text travels only in POST bodies, never in URLs or logs (tested). Another participant's draft looks like a missing page. "Only you can see this draft" is accurate today because participant-approved assistance is not built; that wording must change when assistance arrives.
 - **Fictional seed.** Fictional Canyon Path's question setting is now on, so a draft can be demonstrated. Applications stay off everywhere, and Desert Crossing stays closed to questions. Program participation-settings management is not built. A rehearsal folder created before this change keeps Canyon closed until it is recreated.
 - **Demonstration modes.** Drafts exist only on the database store (standard database, hosted demo, local rehearsal). The in-memory demo offers no question controls.
+
+## Participant consent and COIII submission into DOC review - December 10, 2026
+
+- Source: Amber's bounded prompt for participant consent and COIII submission of a text-only question into DOC review (PRD §§6, 12–15 and 23; AC05–AC07; wireframes 05 and 09–11). These implementation choices are recorded for owner review. None changes an approved PRD requirement except where flagged. Reviewer decisions, provider delivery, replies and applications are not built.
+- **Data.** Two additive migrations. The first adds draft statuses `APPROVED` and `SUBMITTED`; PostgreSQL can't use a new enum value in the transaction that adds it. The second adds two tables:
+  - `participant_inquiry_consents`: one row per approval of one exact draft revision. It holds a SHA-256 digest of the recipient program-location, topic and text, the approval time, `expires_at` (exactly approval + 24 hours, by CHECK) and an end state: revoked, expired or consumed.
+  - `inquiry_review_items`: the fixed submitted version (topic and text), the submitting COIII and facility, the queue-entry time and the review due time.
+
+  Triggers enforce:
+  - an approved question's text never changes;
+  - only one approval is open per question;
+  - an ended approval never reopens;
+  - consumption falls strictly inside the window;
+  - a review item exists only for an approval consumed in time, for the exact submitted text;
+  - submitted versions, review clocks and consent history are never edited or deleted here.
+
+  Tables now 46.
+- **Approval needs what starting a question needs (assumption).** PRD §23 says final review needs "current provider/facility gates". So approval checks, at the action, the program's eligibility and the participant's question permission, beside the exact saved revision. Staff submission checks everything again.
+- **Approval is the participant's only.** The witnessed exception (PRD §12) is not built; method is always `DIGITAL`. Approval and Make changes count as meaningful session activity.
+- **Who submits.** Any COIII whose current assignment covers the participant's *current* facility can submit, with no ownership or reassignment. The capability-management delegation is not needed, and supervisors and administrators can't submit. **Conflict to decide:** wireframe 09's text says "You or an authorized COIII may take that step", but PRD §12 and this prompt name only the COIII. Participant self-submission is not built. Owner to confirm or add it.
+- **What the submitting COIII sees (assumption).** Participant name and DOC number, recipient program and location, topic, approval time and deadline. They don't see the question text, which is read in DOC review (not built), so there is no sensitive-record access to log at this step. Queue previews show the participant, task, times and status, with no recipient or text. Never-approved drafts appear nowhere on staff pages. Owner may prefer the submitting COIII to see the text.
+- **Expired approval.** The question stays locked. The participant can approve it again, which is fresh consent on the same text: the old approval is marked `EXPIRED`. Or they choose Make changes. Nothing expires in the background; the window is judged at each action.
+- **Make changes** revokes an unused approval, or records an expired one, and returns the same text as an editable draft at the next revision. Discarding an approved question needs Make changes first (assumption).
+- **Races.** Approval, Make changes and submission all lock the participant's account and profile, then the question row, then its approval. Submission then locks the COIII's assignment, facility and agency, program-location and capability. It reads the clock and re-verifies the staff session and workstation grant only after every lock (a new `recheck` in `src/staff/transaction.js`). Whichever completes first wins, and the other gets a plain explanation.
+- **Review clock.** It starts at queue entry. The due time is 5 PM America/Phoenix on the second later business day (Monday to Friday) and is stored then, never recomputed. **No holiday calendar is configured yet** (assumption until holiday configuration is built).
+- **Transfers (PRD §6).** The queue showing an approval or review item is the participant's *current* facility's. A transfer therefore moves unsubmitted approvals and items awaiting review together, and ends the old facility's routine access. Stored approval windows and review due times are never restarted. The receiving facility submits only after it re-enables the participant's question permission. The transfer workflow itself is not built; tests move the participant's facility as a labeled fixture.
+- **One active question per program (assumption).** The partial unique index now covers draft, approved and submitted questions. Asking the same program again opens the existing question. A later reply or closure slice should revisit this.
+- **Review repair (December 10).**
+  - The approval stores its approved topic. A revoked or replaced approval's staff page shows only its closed status, participant, recipient and times, and never the question row, which may be a private draft again.
+  - Make changes names and is bound to the exact approval its page showed; a stale tab is refused.
+  - Approval takes every lock before its decision reading.
+- **Privacy wording.** Drafts still say "Only you can see this draft." Approved questions say facility staff can see the approval and its topic so they can submit it, and the program can't see it. Submitted questions say DOC reviewers at the facility can read it as part of review.

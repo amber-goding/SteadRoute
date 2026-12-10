@@ -1,17 +1,25 @@
-// Participant inquiry drafts (PRD sections 12, 13, 15 and 23; wireframes 04 and 05).
+// Participant questions: private drafts, final review and approval (PRD sections 12, 13, 15 and 23; wireframes 04, 05,
+// 09 and 10).
 //
 // From an eligible program profile, a signed-in participant chooses one of the controlled topics, writes a question and
-// saves it as a private draft. They reopen, edit or discard it from My workspace. Nothing is sent: saving creates no
-// conversation, consent, review case, queue task, delivery or provider notification, and no staff or provider page
-// reads a draft.
+// saves it as a private draft. They reopen, edit or discard it from My workspace. Saving sends nothing: it creates no
+// conversation, consent, review case, queue task, delivery or provider notification.
 //
-// Starting a NEW draft needs, at the action: a live participant session; a program that is published, current, provider
-// managed, participating, has its question setting on and has an active verified representative; and the participant's
-// effective question permission (facility setting AND their own permission at their current facility). An existing
-// draft is kept whatever happens to those permissions (PRD section 12: capability changes do not erase drafts): it can
-// still be opened, edited and discarded. Editing needs the program to be shown (a current published listing), because
-// the draft page names the exact program and location; a draft whose listing is no longer shown can be read and
-// discarded, and opens normally again if the listing returns.
+// When the draft is ready, the participant opens the final review page (recipient program and location, topic and the
+// full question) and explicitly approves that exact saved version. Approval locks it and starts the original 24-hour
+// window in which an authorized COIII at the participant's current facility may enter it into DOC review
+// (src/staff/inquiry-submissions.js). Approval itself sends nothing. Make changes revokes an unused approval and returns
+// the same text as an editable draft, which needs a fresh approval. An approval whose window passed is not usable: the
+// question is kept, and the participant can approve it again or make changes. Once staff enter it into review, the
+// participant sees "Awaiting DOC review" and the question no longer changes here. Nothing reaches a provider.
+//
+// Starting a NEW draft, and approving one, needs at the action: a live participant session; a program that is
+// published, current, provider managed, participating, has its question setting on and has an active verified
+// representative; and the participant's effective question permission (facility setting AND their own permission at
+// their current facility). An existing draft is kept whatever happens to those permissions (PRD section 12: capability
+// changes do not erase drafts): it can still be opened, edited and discarded. Editing needs the program to be shown (a
+// current published listing), because the draft page names the exact program and location; a draft whose listing is
+// no longer shown can be read and discarded, and opens normally again if the listing returns.
 //
 // Every request starts from the participant session cookie; the participant is never taken from the request. Each form
 // carries a token bound to the session, the action and the exact program or draft, and a change also carries the draft
@@ -21,6 +29,7 @@ import { sameSecret, tokenDigest } from "../auth/secrets.js";
 import { WARNING_MS } from "../auth/participant-auth.js";
 import { findVisibleProfile, isProgramLocationId } from "../catalog/profile.js";
 import { isSearchable } from "../catalog/search.js";
+import { consentUsable } from "../inquiries/consent.js";
 import { stackFrames } from "../log-safety.js";
 
 export const INQUIRY_TOPICS = Object.freeze([
@@ -40,6 +49,22 @@ export const QUESTION_MAX = 1000;
 // Control characters other than line feed and tab (the database CHECK refuses the same set).
 const CONTROL = /[\u0001-\u0008\u000B-\u001F\u007F]/;
 const isDraftId = isProgramLocationId; // both are UUIDs
+
+// The stage of a participant's question, at `now`: "draft" (editable), "approved" (locked, approval still usable),
+// "expired" (locked, approval window passed before staff submitted it) or "submitted" (awaiting DOC review).
+export function questionStage(draft, now) {
+  if (draft.status === "SUBMITTED") return "submitted";
+  if (draft.status === "APPROVED") return draft.consent && consentUsable(draft.consent, now) ? "approved" : "expired";
+  return "draft";
+}
+
+// Status wording shared by the workspace, the program profile and the question page.
+export const STAGE_LABELS = Object.freeze({
+  draft: "Draft · Not sent",
+  approved: "Approved — awaiting staff submission",
+  expired: "Approval expired · Not sent",
+  submitted: "Awaiting DOC review",
+});
 
 const text = (value) => {
   const v = Array.isArray(value) ? value[0] : value;
@@ -90,13 +115,21 @@ const SAVED = "Draft saved. Only you can see it. It has not been sent.";
 const ENDED = "Your session ended, so nothing was saved. Your last saved draft is kept. Sign in again to continue.";
 // What the signed-out page says when the session ends between the start of a request and its page (see `view`). Each
 // response picks the wording that is true for what already happened: nothing changed, the draft was already saved, or
-// a save or discard succeeded just before the session ended.
+// a save, discard, approval or Make changes succeeded just before the session ended.
 const OPENED_ENDED = "Your session ended. Sign in again to continue.";
 const ALREADY_ENDED = "Your session ended. Your draft is saved, and only you can see it. Sign in again to continue.";
 const SAVED_ENDED = "Your draft was saved, then your session ended. Only you can see it, and it has not been sent. Sign in again to continue.";
 const DISCARD_ENDED = "Your session ended, so the draft was not discarded. Sign in again to continue.";
 const DISCARDED_ENDED = "Your draft was discarded, then your session ended. Sign in again to continue.";
 const UNCONFIRMED_ENDED = "Your session ended, and we couldn't confirm your last change. Sign in again, then open your draft from your workspace to check it.";
+const APPROVE_ENDED = "Your session ended, so your question was not approved. Your saved draft is kept. Sign in again to continue.";
+const APPROVED_ENDED = "Your question was approved, then your session ended. Nothing has been sent. Sign in again to see it.";
+const CHANGES_ENDED = "Your session ended, so your approval was not changed. Sign in again to continue.";
+const REOPENED_ENDED = "Your approval was withdrawn and your question is a draft again, then your session ended. Nothing was sent. Sign in again to edit it.";
+const UNCHANGED_ENDED = "Your session ended. Nothing was changed. Sign in again to continue.";
+
+// The Make changes form's action name: the question and the exact approval the page showed.
+const changesAction = (draftId, consentId) => `inquiry:changes:${draftId}:${consentId}`;
 
 const programOf = (profile) => {
   const l = profile.listing;
@@ -122,8 +155,9 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
     status: who?.ended || change ? 401 : 200,
     message: who?.ended ? message ?? "Your session ended. Sign in again to continue." : change ? "Sign in to save a question." : "Sign in to use your questions.",
   });
-  const sessionEnded = () => ({ kind: "signed-out", status: 401, message: ENDED });
+  const sessionEnded = (message = ENDED) => ({ kind: "signed-out", status: 401, message });
   const notFound = () => ({ kind: "not-found" });
+  const toQuestion = (draftId) => ({ kind: "redirect", location: `/participant/questions/${draftId}` });
 
   // The participant's session clock for the question pages. At expiry the page moves to /participant (never reloads a
   // posted page), and unsaved text is not kept on a shared device.
@@ -137,10 +171,11 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
     };
   }
 
-  // The final session check before any question page (the draft form or the discard confirmation) is rendered. The
-  // session is read again here, after any write, so the clock shown includes a save. A session that ended since the
-  // request began gets the signed-out response, never a page built from the earlier session: no draft text, no entered
-  // text and no session clock. `ended` is that response's wording, chosen by the caller.
+  // The final session check before any question page (the draft form, the final review, the approved or submitted
+  // question, or the discard confirmation) is rendered. The session is read again here, after any write, so the clock
+  // shown includes a save. A session that ended since the request began gets the signed-out response, never a page
+  // built from the earlier session: no draft text, no entered text and no session clock. `ended` is that response's
+  // wording, chosen by the caller.
   async function view(who, status, viewName, locals, ended) {
     if (typeof ended !== "string") throw new TypeError("Every question page names its signed-out wording.");
     const fresh = await auth.readSession(who.token);
@@ -149,8 +184,9 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
       kind: "render", status, view: viewName,
       locals: {
         ...sessionLocals(fresh),
-        topics: INQUIRY_TOPICS, topicLabel, questionMax: QUESTION_MAX,
-        notice: null, errors: [], conflict: null, unsaved: null, startNote: null, formRevision: null,
+        topics: INQUIRY_TOPICS, topicLabel, questionMax: QUESTION_MAX, stageLabels: STAGE_LABELS,
+        notice: null, errors: [], conflict: null, unsaved: null, startNote: null, formRevision: null, reviewUrl: null,
+        stage: "draft", consent: null, review: null, changesCsrf: null,
         ...locals,
       },
     };
@@ -160,24 +196,26 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
 
   function failed(error, what) {
     logger?.error(`Question draft ${what} failed`, { errorName: error?.name, errorCode: error?.code, frames: stackFrames(error) });
-    return { kind: "workspace", status: 503, endedMessage: UNCONFIRMED_ENDED, notice: { kind: "error", message: "We couldn't confirm that change, so your draft may not have changed. Open it from your workspace to check, then try again." } };
+    return { kind: "workspace", status: 503, endedMessage: UNCONFIRMED_ENDED, notice: { kind: "error", message: "We couldn't confirm that change, so your question may not have changed. Open it from your workspace to check, then try again." } };
   }
 
-  // What the draft page says about sending, now. A permission or program change after saving keeps the draft.
-  async function sendNote(who, programLocationId) {
+  // Whether this draft could be approved now, and the page's note about sending. A permission or program change after
+  // saving keeps the draft.
+  async function sendState(who, programLocationId) {
     const check = await store.startCheck({ accountId: who.accountId, programLocationId, now: auth.now(), catalogNow: catalog.now() });
     const reason = startReason(check);
     return reason
-      ? `${reason} Your draft is kept, and you can still edit or discard it.`
-      : "Sending questions isn't available in SteadRoute yet, so your question stays a private draft.";
+      ? { canApprove: false, note: `${reason} Your draft is kept, and you can still edit or discard it.` }
+      : { canApprove: true, note: "When your question is ready, review and approve it. Approval doesn't send it: an authorized COIII at your facility then submits it for DOC review." };
   }
 
   async function editPage(who, draft, profile, status, extra, ended) {
+    const send = await sendState(who, draft.programLocationId);
     return render(who, status, {
       pageTitle: `Question for ${profile.listing.programName}`, mode: "edit", program: programOf(profile), draft,
       values: { topic: draft.topic, question: draft.question },
       csrf: actionToken(`inquiry:save:${draft.id}`, who.token), discardUrl: `/participant/questions/${draft.id}/discard`,
-      startNote: await sendNote(who, draft.programLocationId),
+      startNote: send.note, reviewUrl: send.canApprove ? `/participant/questions/${draft.id}/review` : null,
       ...extra,
     }, ended);
   }
@@ -191,9 +229,45 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
     }, ended);
   }
 
+  // An approved (locked), expired or submitted question. Read only; an approved or expired one offers Make changes, and
+  // an expired one also offers a fresh approval. The program's details are shown only while its listing is shown.
+  function lockedPage(who, draft, profile, status, extra, ended) {
+    const stage = questionStage(draft, auth.now());
+    const program = profile ? programOf(profile) : null;
+    return render(who, status, {
+      pageTitle: stage === "submitted" ? "Question awaiting DOC review" : "Your approved question", mode: stage, stage, program, draft,
+      values: { topic: draft.topic, question: draft.question }, consent: draft.consent ?? null, review: draft.review ?? null,
+      // Make changes names the exact approval this page shows; its token is bound to that approval too.
+      changesCsrf: stage === "submitted" || !draft.consent ? null : actionToken(changesAction(draft.id, draft.consent.id), who.token),
+      reviewUrl: stage === "expired" && program ? `/participant/questions/${draft.id}/review` : null,
+      ...extra,
+    }, ended);
+  }
+
+  // The page for this question at its current stage.
+  function questionPage(who, draft, profile, status, extra, ended) {
+    if (draft.status !== "DRAFT") return lockedPage(who, draft, profile, status, extra, ended);
+    return profile ? editPage(who, draft, profile, status, extra, ended) : readOnlyPage(who, draft, status, extra, ended);
+  }
+
+  // The final review page (wireframe 09): the exact recipient, topic and full question, and the approval statement.
+  async function reviewPage(who, draft, profile, status, extra, ended) {
+    const send = await sendState(who, draft.programLocationId);
+    return view(who, status, "participant/question-review", {
+      pageTitle: `Review your question for ${profile.listing.programName}`, program: programOf(profile), draft,
+      stage: questionStage(draft, auth.now()), consent: draft.consent ?? null,
+      canApprove: send.canApprove, reason: send.canApprove ? null : send.note,
+      csrf: actionToken(`inquiry:approve:${draft.id}`, who.token), backUrl: `/participant/questions/${draft.id}`,
+      ...extra,
+    }, ended);
+  }
+
   async function visible(programLocationId) {
     return findVisibleProfile(catalog, programLocationId, { now: catalog.now() });
   }
+
+  // Re-reads a question after a write, for its page (it carries the open approval and review times).
+  const reread = async (who, draftId, fallback) => (await store.getDraft(who.accountId, draftId)) ?? fallback;
 
   return {
     enabled: true,
@@ -201,8 +275,8 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
     // The questions part of a program profile. `program` is the program's effective availability now (null when it can
     // take questions, otherwise the reason: for example, no active verified representative while the question setting is
     // still on); the profile's wording and its sign-in or ask action both follow it. Signed out: nothing more. Signed
-    // in: the open draft for this program (whatever the program's or the participant's permissions are now), or whether
-    // a new question can be started and why not.
+    // in: the participant's question for this program at its stage (whatever the program's or the participant's
+    // permissions are now), or whether a new question can be started and why not.
     async forProfile(req, profile) {
       const programLocationId = profile.listing.programLocationId;
       const times = { now: auth.now(), catalogNow: catalog.now() };
@@ -211,7 +285,7 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
       if (!who || who.ended || draft) {
         const program = await store.programCheck({ programLocationId, ...times });
         return draft
-          ? { signedIn: true, program, draft, draftUrl: `/participant/questions/${draft.id}` }
+          ? { signedIn: true, program, draft, stage: questionStage(draft, times.now), draftUrl: `/participant/questions/${draft.id}` }
           : { signedIn: false, program };
       }
       const check = await store.startCheck({ accountId: who.accountId, programLocationId, ...times });
@@ -222,17 +296,21 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
       };
     },
 
-    // My workspace: the participant's open drafts, most recently edited first. A draft whose listing is not shown now is
-    // a minimal entry with no program details.
+    // My workspace: the participant's questions, most recently edited first, each with its stage. A question whose
+    // listing is not shown now is a minimal entry with no program details.
     async workspace(session) {
       const drafts = await store.listDrafts(session.accountId);
       if (drafts.length === 0) return [];
       const now = catalog.now();
       const listings = await catalog.listPublished({ now });
       const shown = new Map(listings.filter((listing) => isSearchable(listing, now)).map((listing) => [listing.programLocationId, listing]));
+      const at = auth.now();
       return drafts.map((draft) => {
         const listing = shown.get(draft.programLocationId);
-        return { id: draft.id, topic: topicLabel(draft.topic), lastEditedAt: draft.lastEditedAt, available: !!listing, listing: listing ?? null };
+        return {
+          id: draft.id, topic: topicLabel(draft.topic), lastEditedAt: draft.lastEditedAt, available: !!listing, listing: listing ?? null,
+          stage: questionStage(draft, at), consent: draft.consent ?? null, review: draft.review ?? null,
+        };
       });
     },
 
@@ -243,7 +321,7 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
       const profile = await visible(programLocationId);
       if (!profile) return { kind: "program-unavailable" };
       const draft = await store.openDraftFor(who.accountId, programLocationId);
-      if (draft) return { kind: "redirect", location: `/participant/questions/${draft.id}` };
+      if (draft) return toQuestion(draft.id);
       const reason = startReason(await store.startCheck({ accountId: who.accountId, programLocationId, now: auth.now(), catalogNow: catalog.now() }));
       return render(who, reason ? 403 : 200, {
         pageTitle: `Ask ${profile.listing.programName} a question`, mode: reason ? "blocked" : "new", program: programOf(profile), draft: null,
@@ -272,6 +350,13 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
           return render(who, 403, { ...base, mode: "blocked", values: form.values, reason: startReason(outcome), unsaved: form.values,
             notice: { kind: "error", message: "Your question was not saved." } }, ENDED);
         }
+        if (outcome.status === "exists" && outcome.draft.status !== "DRAFT") {
+          // An approved question or one awaiting DOC review already exists for this program. It is shown as it is.
+          return lockedPage(who, await reread(who, outcome.draft.id, outcome.draft), profile, 409, {
+            unsaved: form.values,
+            notice: { kind: "error", message: "You already have a question for this program, so this text was not saved. Your question is shown below." },
+          }, ENDED);
+        }
         if (outcome.status === "exists" && outcome.draft.topic === form.clean.topic && outcome.draft.question === form.clean.question) {
           // The same form sent again (for example, after a refresh): it is already saved.
           return editPage(who, outcome.draft, profile, 200, { notice: { kind: "info", message: "This question is already saved as your draft." } }, ALREADY_ENDED);
@@ -295,8 +380,7 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
       if (!isDraftId(draftId)) return notFound();
       const draft = await store.getDraft(who.accountId, draftId);
       if (!draft) return notFound();
-      const profile = await visible(draft.programLocationId);
-      return profile ? editPage(who, draft, profile, 200, {}, OPENED_ENDED) : readOnlyPage(who, draft, 200, {}, OPENED_ENDED);
+      return questionPage(who, draft, await visible(draft.programLocationId), 200, {}, OPENED_ENDED);
     },
 
     async save(req, draftId, body) {
@@ -308,6 +392,13 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
         if (!draft) return notFound();
         const form = readDraftForm(body);
         const profile = await visible(draft.programLocationId);
+        const locked = (found) => lockedPage(who, found, profile, 409, {
+          unsaved: form.values,
+          notice: { kind: "error", message: found.status === "SUBMITTED"
+            ? "Your question was already entered into DOC review, so your changes were not saved."
+            : "This question was approved, so your changes were not saved. Choose Make changes if you want to edit it." },
+        }, ENDED);
+        if (draft.status !== "DRAFT") return locked(draft);
         if (!profile) {
           return readOnlyPage(who, draft, 409, { unsaved: form.values, notice: { kind: "error", message: "This program isn't available right now, so your changes were not saved. Your saved draft is shown below." } }, ENDED);
         }
@@ -327,6 +418,7 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
         });
         if (outcome.status === "session") return sessionEnded();
         if (outcome.status === "missing") return { kind: "workspace", status: 409, endedMessage: ENDED, notice: { kind: "error", message: "That draft was discarded, so your changes were not saved." } };
+        if (outcome.status === "locked") return locked(await reread(who, draftId, outcome.draft));
         if (outcome.status === "unavailable") {
           return readOnlyPage(who, outcome.draft, 409, { unsaved: form.values, notice: { kind: "error", message: "This program isn't available right now, so your changes were not saved. Your saved draft is shown below." } }, ENDED);
         }
@@ -343,12 +435,111 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
       }
     },
 
+    // The final review page. Open for an editable draft whose program is shown, or for an approved question whose
+    // approval window passed (to approve it again). Any other question goes to its own page.
+    async reviewForm(req, draftId) {
+      const who = await current(req);
+      if (!who || who.ended) return signedOut(who);
+      if (!isDraftId(draftId)) return notFound();
+      const draft = await store.getDraft(who.accountId, draftId);
+      if (!draft) return notFound();
+      const stage = questionStage(draft, auth.now());
+      if (stage === "approved" || stage === "submitted") return toQuestion(draft.id);
+      const profile = await visible(draft.programLocationId);
+      if (!profile) return toQuestion(draft.id);
+      return reviewPage(who, draft, profile, 200, {}, OPENED_ENDED);
+    },
+
+    // Explicit approval of the exact version the final review page showed (its revision), with the confirmation box.
+    async approve(req, draftId, body) {
+      const who = await current(req);
+      if (!who || who.ended) return signedOut(who, APPROVE_ENDED, true);
+      if (!isDraftId(draftId)) return notFound();
+      try {
+        const draft = await store.getDraft(who.accountId, draftId);
+        if (!draft) return notFound();
+        const profile = await visible(draft.programLocationId);
+        if (!profile) {
+          return questionPage(who, draft, null, 409, { notice: { kind: "error", message: "This program isn't available right now, so your question was not approved." } }, APPROVE_ENDED);
+        }
+        const refused = (status, message, extra = {}) => reviewPage(who, draft, profile, status, { notice: { kind: "error", message }, ...extra }, APPROVE_ENDED);
+        if (!sameSecret(text(body?.csrf), actionToken(`inquiry:approve:${draftId}`, who.token))) {
+          return refused(403, "This form could not be verified, so your question was not approved. Check it and try again.");
+        }
+        const revision = readRevision(body?.revision);
+        if (revision === null) return refused(400, "This page was out of date, so your question was not approved. Check the question below and try again.");
+        if (text(body?.confirm) !== "yes") {
+          return reviewPage(who, draft, profile, 400, { errors: [{ field: "confirm", message: "Check the box to confirm you reviewed this program, topic and question." }] }, APPROVE_ENDED);
+        }
+        const outcome = await store.approve({ tokenHash: tokenDigest(who.token), accountId: who.accountId, draftId, revision, clock });
+        if (outcome.status === "session") return sessionEnded(APPROVE_ENDED);
+        if (outcome.status === "missing") return { kind: "workspace", status: 409, endedMessage: APPROVE_ENDED, notice: { kind: "error", message: "That draft was discarded, so it was not approved." } };
+        const latest = await reread(who, draftId, outcome.draft);
+        if (outcome.status === "approved") {
+          return lockedPage(who, latest, profile, 200, { notice: { kind: "success", message: "Approved — awaiting staff submission. Nothing has been sent yet." } }, APPROVED_ENDED);
+        }
+        if (outcome.status === "already") {
+          return lockedPage(who, latest, profile, 200, { notice: { kind: "info", message: "This question is already approved. Nothing has been sent yet." } }, UNCHANGED_ENDED);
+        }
+        if (outcome.status === "submitted") {
+          return lockedPage(who, latest, profile, 409, { notice: { kind: "info", message: "Your question was already entered into DOC review." } }, UNCHANGED_ENDED);
+        }
+        if (outcome.status === "stale") {
+          return questionPage(who, latest, profile, 409, { notice: { kind: "error", message: "Your question changed on another page, so it was not approved. Check the saved question below, then review and approve it again." } }, APPROVE_ENDED);
+        }
+        if (outcome.status === "unavailable") {
+          return questionPage(who, latest, null, 409, { notice: { kind: "error", message: "This program isn't available right now, so your question was not approved." } }, APPROVE_ENDED);
+        }
+        // "program" or "permission": approval needs what a new question needs.
+        return reviewPage(who, latest, profile, 403, { notice: { kind: "error", message: `${startReason(outcome)} Your question was not approved.` } }, APPROVE_ENDED);
+      } catch (error) {
+        return failed(error, "approval");
+      }
+    },
+
+    // Make changes: revoke an unused approval (or clear an expired one) and edit the same text as a draft.
+    async makeChanges(req, draftId, body) {
+      const who = await current(req);
+      if (!who || who.ended) return signedOut(who, CHANGES_ENDED, true);
+      if (!isDraftId(draftId)) return notFound();
+      try {
+        const draft = await store.getDraft(who.accountId, draftId);
+        if (!draft) return notFound();
+        const profile = await visible(draft.programLocationId);
+        const consentId = text(body?.consent);
+        if (!consentId || !isDraftId(consentId) || !sameSecret(text(body?.csrf), actionToken(changesAction(draftId, consentId), who.token))) {
+          return questionPage(who, draft, profile, 403, { notice: { kind: "error", message: "This request could not be verified, so nothing was changed. Try again." } }, UNCHANGED_ENDED);
+        }
+        const outcome = await store.makeChanges({ tokenHash: tokenDigest(who.token), accountId: who.accountId, draftId, consentId, clock });
+        if (outcome.status === "session") return sessionEnded(CHANGES_ENDED);
+        if (outcome.status === "missing") return { kind: "workspace", status: 409, endedMessage: CHANGES_ENDED, notice: { kind: "error", message: "That question is no longer in your workspace." } };
+        const latest = await reread(who, draftId, outcome.draft);
+        if (outcome.status === "submitted") {
+          return lockedPage(who, latest, profile, 409, { notice: { kind: "error", message: "An authorized COIII already entered your question into DOC review, so it can't be changed here. Nothing has been sent to the program." } }, UNCHANGED_ENDED);
+        }
+        if (outcome.status === "stale") {
+          // This page showed an earlier approval. The current one is kept and shown; nothing was changed.
+          return questionPage(who, latest, profile, 409, { notice: { kind: "error", message: "This question was approved again on another page, so nothing was changed. Your current approval is shown below." } }, UNCHANGED_ENDED);
+        }
+        if (outcome.status === "editable") {
+          return questionPage(who, latest, profile, 200, { notice: { kind: "info", message: "This question is already a draft you can edit." } }, UNCHANGED_ENDED);
+        }
+        const message = outcome.revoked
+          ? "Your approval was withdrawn. Nothing was sent. Edit your question, then review and approve it again."
+          : "Your expired approval was cleared. Nothing was sent. Edit your question, then review and approve it again.";
+        return questionPage(who, latest, profile, 200, { notice: { kind: "success", message } }, REOPENED_ENDED);
+      } catch (error) {
+        return failed(error, "change");
+      }
+    },
+
     async discardForm(req, draftId) {
       const who = await current(req);
       if (!who || who.ended) return signedOut(who);
       if (!isDraftId(draftId)) return notFound();
       const draft = await store.getDraft(who.accountId, draftId);
       if (!draft) return notFound();
+      if (draft.status !== "DRAFT") return toQuestion(draft.id);
       const profile = await visible(draft.programLocationId);
       return view(who, 200, "participant/question-discard", {
         pageTitle: "Discard question draft", draft, program: profile ? programOf(profile) : null,
@@ -364,6 +555,10 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
         const draft = await store.getDraft(who.accountId, draftId);
         if (!draft) return { kind: "workspace", status: 200, notice: { kind: "info", message: "That draft is no longer in your workspace." } };
         const profile = await visible(draft.programLocationId);
+        const locked = async (found) => lockedPage(who, await reread(who, draftId, found), profile, 409, { notice: { kind: "error", message: found.status === "SUBMITTED"
+          ? "Your question was already entered into DOC review, so it was not discarded."
+          : "This question is approved, so it was not discarded. Choose Make changes first if you no longer want it." } }, DISCARD_ENDED);
+        if (draft.status !== "DRAFT") return locked(draft);
         const again = async (status, message) => view(who, status, "participant/question-discard", {
           pageTitle: "Discard question draft", draft: (await store.getDraft(who.accountId, draftId)) ?? draft, program: profile ? programOf(profile) : null,
           csrf: actionToken(`inquiry:discard:${draft.id}`, who.token), backUrl: `/participant/questions/${draft.id}`, notice: { kind: "error", message },
@@ -376,6 +571,7 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
         const outcome = await store.discardDraft({ tokenHash: tokenDigest(who.token), accountId: who.accountId, draftId, revision, clock });
         if (outcome.status === "session") return signedOut({ ended: true }, "Your session ended, so the draft was not discarded. Sign in again to continue.");
         if (outcome.status === "missing") return { kind: "workspace", status: 200, notice: { kind: "info", message: "That draft is no longer in your workspace." } };
+        if (outcome.status === "locked") return locked(outcome.draft);
         if (outcome.status === "stale") return again(409, "This draft was changed on another page, so it was not discarded. Check the saved draft below before you discard it.");
         return { kind: "workspace", status: 200, endedMessage: DISCARDED_ENDED, notice: { kind: "success", message: "Draft discarded. It is no longer in your workspace." } };
       } catch (error) {

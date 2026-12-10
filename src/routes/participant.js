@@ -4,7 +4,7 @@ import { actionToken, readCookie } from "../auth/browser-tokens.js";
 import { WARNING_MS } from "../auth/participant-auth.js";
 import { participantCookies } from "../auth/participant-cookies.js";
 import { readSavedAction } from "../participant/saved-programs.js";
-import { NO_INQUIRY_DRAFTS } from "../participant/inquiry-drafts.js";
+import { NO_INQUIRY_DRAFTS, STAGE_LABELS } from "../participant/inquiry-drafts.js";
 import { clientIp } from "../client-ip.js";
 
 const readForm = express.urlencoded({ extended: false, limit: "2kb", parameterLimit: 4 });
@@ -142,7 +142,7 @@ export function participantRouter(auth, config, enrollment, saved, inquiries = N
       continueToken: actionToken("continue", token), signOutToken: actionToken("sign-out", token),
       saved: viewer?.signedIn ? viewer : null,
       shortlist: viewer?.signedIn ? await saved.shortlist(viewer) : [],
-      questions: inquiries.enabled ? { entries: await inquiries.workspace(session), notice: questionNotice } : null,
+      questions: inquiries.enabled ? { entries: await inquiries.workspace(session), notice: questionNotice, stageLabels: STAGE_LABELS } : null,
       scripts: ["/assets/js/participant-session.js"],
     });
   }
@@ -183,6 +183,10 @@ export function participantRouter(auth, config, enrollment, saved, inquiries = N
     router.post("/questions/new/:programLocationId", readQuestionForm, async (req, res) => respond(req, res)(await inquiries.create(req, req.params.programLocationId, req.body)));
     router.get("/questions/:draftId", async (req, res) => respond(req, res)(await inquiries.show(req, req.params.draftId)));
     router.post("/questions/:draftId", readQuestionForm, async (req, res) => respond(req, res)(await inquiries.save(req, req.params.draftId, req.body)));
+    // Final review and explicit approval of the exact saved version; Make changes revokes an unused approval.
+    router.get("/questions/:draftId/review", async (req, res) => respond(req, res)(await inquiries.reviewForm(req, req.params.draftId)));
+    router.post("/questions/:draftId/review", readForm, async (req, res) => respond(req, res)(await inquiries.approve(req, req.params.draftId, req.body)));
+    router.post("/questions/:draftId/changes", readForm, async (req, res) => respond(req, res)(await inquiries.makeChanges(req, req.params.draftId, req.body)));
     router.get("/questions/:draftId/discard", async (req, res) => respond(req, res)(await inquiries.discardForm(req, req.params.draftId)));
     router.post("/questions/:draftId/discard", readForm, async (req, res) => respond(req, res)(await inquiries.discard(req, req.params.draftId, req.body)));
   }

@@ -179,12 +179,15 @@
 <% if (availability.questions.channelOn) { %>
           <p><a class="button button--secondary" href="/participant">Sign in to ask a question</a></p>
 <% } %>
+<% } else if (ask.draft && ask.stage !== "draft") { %>
+          <p><a class="button button--primary" href="<%= ask.draftUrl %>">View your question<span class="visually-hidden">: <%= listing.programName %></span></a></p>
+          <p class="profile-section__note measure"><% if (ask.stage === "approved") { %>Approved — awaiting staff submission. Nothing has been sent yet.<% } else if (ask.stage === "expired") { %>Your approval expired before staff submitted it. Nothing was sent.<% } else { %>Awaiting DOC review. It has not been sent to the program.<% } %></p>
 <% } else if (ask.draft) { %>
           <p><a class="button button--primary" href="<%= ask.draftUrl %>">Continue your question draft<span class="visually-hidden">: <%= listing.programName %></span></a></p>
           <p class="profile-section__note measure">Only you can see this draft. It has not been sent. Last saved <%= fmt.dateTime(ask.draft.lastEditedAt) %>.</p>
 <% } else if (ask.canStart) { %>
           <p><a class="button button--primary" href="<%= ask.newUrl %>">Ask a question<span class="visually-hidden">: <%= listing.programName %></span></a></p>
-          <p class="profile-section__note measure">Your question is saved as a private draft that only you can see. Sending questions isn't available yet.</p>
+          <p class="profile-section__note measure">Your question is saved as a private draft that only you can see. Nothing is sent until you approve it and an authorized COIII submits it for DOC review.</p>
 <% } else if (availability.questions.channelOn) { %>
           <p class="profile-section__note measure"><%= ask.reason %> Drafts you already saved stay in <a href="/participant#questions">your workspace</a>.</p>
 <% } %>

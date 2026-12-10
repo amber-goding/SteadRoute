@@ -1,8 +1,24 @@
 # Build status
 
-Updated December 9, 2026.
+Updated December 10, 2026.
 
 ## Current handoff
+
+**Final Codex review — ready to commit on `codex/inquiry-consent-review-queue`.** Reviewed the text-free COIII submission page and the exact approved revision and digest checks at queue entry. Independently ran `node --test test/inquiry-submissions.test.js test/browser/inquiry-submissions.test.js` in PowerShell: 14 passed, zero skipped (PGlite and Chrome). The regression simulated a concurrent private edit between staff reads. Live PostgreSQL contention remains unverified.
+
+**Draft-read boundary repair (Claude, December 10): repaired, unstaged, awaiting Codex re-review.** See [the repair](#draft-read-boundary-repair-claude-december-10) at the top of the consent section.
+
+**Codex re-review — hold for one staff draft-read boundary.** Independently reran inquiry submissions, inquiry drafts, staff workspaces and the inquiry submissions browser test in PowerShell: 40 passed, zero skipped (PGlite and Chrome). The stale-tab and approval-timing repairs checked out. Closed staff pages hide later topics, but the open-approval page reads the draft by ID in a separate query. Under PostgreSQL's default Read Committed isolation, a concurrent revocation and edit can make that query fetch private text before the revision check. Require the exact approved revision in the query or omit text from the staff GET. This is a code-inspection finding. Real PostgreSQL contention remains unverified.
+
+**Codex review — hold consent/queue checkpoint.** Independently ran the inquiry submissions, inquiry drafts, staff workspaces and browser inquiry submissions tests: 37/37 passed on PGlite and Chrome. Code inspection found three gaps: closed staff submission pages read the current private draft topic; Make changes can revoke a newer approval from an older tab; participant approval samples its decision time before the program and capability locks. Cover these cases before checkpoint. Real PostgreSQL contention remains unverified.
+
+**Review repair (Claude, December 10): the three consent and queue findings are repaired, unstaged, awaiting Codex re-review.** See [the repair](#review-repair-claude-december-10-the-three-codex-findings) at the top of the consent section.
+
+**Participant consent and COIII submission into DOC review (Claude, December 10): implemented, unstaged, awaiting Codex review.**
+- Writer: Claude (Opus 5.5). Branch `codex/inquiry-consent-review-queue`, from `46650fc`.
+- **Participant inquiry drafts are committed as `46650fc`.** That supersedes the "ready to commit" and "unstaged" wording below.
+- Details are in [the next section](#participant-consent-and-coiii-submission-into-doc-review-december-10-ready-for-review).
+- Nothing was provisioned, deployed, sent, staged or committed. `outputs/` and the two landing previews were left alone.
 
 **Final Codex review — ready to commit on `codex/participant-inquiry-drafts`.** Verified the final session check for inquiry forms and the signed-out wording after completed writes. Independently ran `node --test test/inquiry-drafts.test.js test/catalog-profile.test.js test/program-routes.test.js test/browser/inquiry-drafts.test.js` in PowerShell: 52 passed, zero skipped (local PGlite and Chrome). Expiry used a controlled clock. Real PostgreSQL contention remains unverified.
 
@@ -21,6 +37,181 @@ Active writer: Claude (Opus 5.5), H7 only (local three-workspace rehearsal). It 
 Amber approved a password-only exception for fictional DOC staff at the simulated facility workstation. Real DOC access policy, managed devices and network controls require agency approval. See [the access decision](DECISIONS.md#doc-facing-capstone-access---december-4-2026).
 
 Amber extended that exception to the one server-designated fictional administrator in the local enrollment demo, so invitations, approval and resets can be tested without an authenticator. See [the decision](DECISIONS.md#designated-demo-administrator-password-only-exception---december-4-2026).
+
+## Participant consent and COIII submission into DOC review (December 10, ready for review)
+
+### Draft-read boundary repair (Claude, December 10)
+
+Unstaged, awaiting Codex re-review.
+
+**Finding (confirmed by inspection).** The open-approval staff page read the question row by ID in a query separate from the approval read. Under PostgreSQL's default Read Committed isolation, a revocation and private edit committing between the two queries could hand the service the participant's private text before the revision check.
+
+**Repair** (`src/staff/inquiry-submissions.js`)
+- **The staff page reads no question topic or text.** It checks the version with a count of rows matching the approval's exact draft, revision, recipient and topic, still `APPROVED`. Whatever the row holds when that query runs, only a number comes back.
+- **Submission fetches only the exact approved revision,** with the same filter, after the row is locked `FOR UPDATE`. Any other state of the row matches nothing, so the submission is refused. The digest of recipient, topic and text is still checked before anything is written.
+
+**New test** (`test/inquiry-submissions.test.js`, now 13 cases). A labeled wrapper on the staff service's transaction records every result the service receives from the question table. Inside that same transaction, it writes what the participant's Make changes and private save would leave behind: approval revoked, draft returned, private topic and text saved. This stands in for a concurrent commit visible under Read Committed.
+- **Between the page's reads** (right after the approval row is read):
+  - no recorded result contains the private text or topic, and neither does the page data;
+  - the page reports "The question changed after it was approved" with no submit;
+  - the old approval's real submission then gets 409 "The participant chose Make changes…" with nothing private, and no review item exists.
+- **Between submission's locks and its version fetch** (the approval left open, the worst case): the submission is refused as changed, no recorded result contains the private text, no review item exists, and the approval is not consumed.
+- **Mutation checks (manual, then reverted byte for byte).** Each made this case fail:
+  - restoring the by-ID draft read on the page;
+  - fetching the row by ID alone at submission.
+
+**Commands actually run (December 10, final code)**
+
+| Command | Shell | Engine | Result |
+| --- | --- | --- | --- |
+| `node --test test/inquiry-submissions.test.js` | Git Bash | PGlite | **13 pass, 0 fail** |
+| `node --test test/inquiry-submissions.test.js test/inquiry-drafts.test.js test/staff-workspaces.test.js test/hosted-participant-access.test.js test/migration-constraints.test.js` | Git Bash | PGlite | **673 pass, 0 fail, 0 skipped** |
+| `node --test test/browser/inquiry-submissions.test.js test/browser/inquiry-drafts.test.js test/browser/staff-workspaces.test.js test/browser/hosted-participant-access.test.js` | Git Bash | PGlite, Chrome | **6 pass, 0 fail, 0 skipped** |
+
+**Limits**
+- **Simulated interleaving.** PGlite has one connection, so the concurrent commit is simulated inside the staff transaction. Real PostgreSQL Read Committed behavior was not run.
+- **Not rerun.** The full `npm run check` and the other browser suites.
+
+### Review repair (Claude, December 10): the three Codex findings
+
+Unstaged, awaiting Codex re-review. Where this differs from the slice text below, this repair supersedes it.
+
+1. **A closed staff page read the current private draft. Confirmed and repaired.** The submission page described every approval with the question row's *current* topic. After Make changes, that row is a private draft again, so a reopened staff page for a revoked approval showed the participant's later, unapproved topic.
+   - **Repair** (`src/staff/inquiry-submissions.js`). The approval now stores its approved topic: a new `topic` column on `participant_inquiry_consents`, added to the uncommitted migration. The insert trigger requires it to equal the approved draft's topic, and the update guard keeps it fixed.
+   - The staff service no longer selects the question row for display. The row is read only behind an *open* approval, which is locked as approved, to confirm the exact version and copy it at submission.
+   - A revoked or replaced approval's page shows only its closed status, participant, recipient and times. It drops even the topic it once approved, because that authorization has ended. A consumed approval keeps its topic, which is part of the submitted item.
+2. **Make changes was not bound to an approval. Confirmed and repaired.** A tab left open on approval A could revoke a newer approval B.
+   - **Repair.** The Make changes form carries the approval ID it shows, and its token is bound to the question *and* that approval.
+   - The store compares the ID with the open approval under the draft and approval locks. A mismatch returns 409 "This question was approved again on another page, so nothing was changed", with the current approval shown.
+3. **Approval took its decision reading before two locks. Confirmed and repaired.** The program-location and capability share locks were taken inside the eligibility check, after the clock reading.
+   - **Repair** (`src/participant/inquiry-store.js`). Approval now takes every lock first: session, account and profile, draft, open approval, program-location, then capability. Only then does it read both clocks and decide at that reading: session limits, listing freshness (day 60), provider representation and permission.
+   - Each serialization retry starts over with new locks and readings.
+
+**New tests** (`test/inquiry-submissions.test.js`, now 12 cases)
+- **Private draft after revocation.**
+  - Approve topic A and open the staff page, which shows "Employment rules". Then Make changes and save private topic B with new text.
+  - Reopening the old page shows the closed status, participant and recipient, with no topic A, topic B or either text, and no submit form. The refused POST and the queue show none of them either.
+  - Approval B, then its expiry and a fresh approval: the replaced approval's page is closed and also shows nothing private.
+- **Stale tab.**
+  - Tab 1 captures approval A's form. Tab 2 makes changes and approves again (B).
+  - Tab 1's Make changes gets 409 with the explanation, and every question row is unchanged (B open, question locked).
+  - A's token with B's ID, or no ID, gets 403.
+  - The current tab reopens B (`REVOKED`, draft editable).
+- **Approval decided after every lock** (store-level, labeled wrapper moves the fixture clock just before the capability lock, the last one). Each refusal leaves the draft, every approval row and the session's activity time unchanged:
+  - the session's 5-minute idle limit passing gives "session ended";
+  - the listing passing day 60 gives "unavailable";
+  - the last Canyon representative's authority ending gives "program, no representative";
+  - a simulated serialization failure after the decision, with the session expiring meanwhile, leads the retry to refuse, with the first attempt rolled back.
+  - Control: a 2-minute wait approves, with `approved_at`, `expires_at` and session activity stamped at the post-wait reading.
+- **Database.** An approval with a topic other than the draft's is refused, and an approval's topic never changes.
+- **Mutation checks (manual, then reverted byte for byte).** Each of these made the matching new case fail:
+  - showing the question row's current topic on the staff page;
+  - removing the approval comparison in Make changes;
+  - moving the clock reading back before the program and capability locks.
+- **Callers updated.** Existing cases now post the Make changes form as the page shows it. The "submission first" case captures the form before submitting, and the simultaneous case captures it before the race.
+
+**Commands actually run for this repair (December 10, final code)**
+
+| Command | Shell | Engine | Result |
+| --- | --- | --- | --- |
+| `node --test test/inquiry-submissions.test.js` | Git Bash | PGlite | **12 pass, 0 fail** |
+| `node --test test/inquiry-submissions.test.js test/inquiry-drafts.test.js test/program-routes.test.js test/catalog-profile.test.js test/staff-workspaces.test.js test/hosted-participant-access.test.js test/participant-capabilities.test.js test/migration-constraints.test.js` | Git Bash | PGlite | **720 pass, 0 fail, 0 skipped** |
+| `node --test test/browser/inquiry-submissions.test.js test/browser/inquiry-drafts.test.js test/browser/profile.test.js test/browser/staff-workspaces.test.js test/browser/hosted-participant-access.test.js` | Git Bash | PGlite, Chrome | **22 pass, 0 fail, 0 skipped** |
+
+**Limits of this repair**
+- **No real contention.** PGlite serializes transactions, so the lock waits and the serialization failure are simulated by the labeled wrapper. Real PostgreSQL has not run these locks.
+- **Not rerun.** The full `npm run check` was not rerun for this repair; the slice's earlier run (1457 pass, 2 skipped) predates it. The other browser suites (participant-access, hosted DOC workstation, local rehearsal) were not rerun either.
+- **Not run.** Edge, Firefox, screen readers, Neon and Amber's walkthrough.
+
+**Outcome.** A participant reviews and explicitly approves the exact saved question. Approval locks it and shows the original 24-hour deadline with "Approved — awaiting staff submission." An authorized COIII at the participant's current facility submits that unchanged version from the approved DOC workstation. The submission consumes the approval once, creates one review item and starts the review clock. The participant's workspace then shows "Awaiting DOC review". Nothing reaches a provider. Choices and assumptions for owner review are in [the decisions file](DECISIONS.md#participant-consent-and-coiii-submission-into-doc-review---december-10-2026), including one wireframe conflict about participant self-submission.
+
+**What was built**
+- **Data.** Migrations `20261218120000_inquiry_consent_statuses` (two draft statuses only) and `20261218120100_inquiry_consent_review_queue` add tables `participant_inquiry_consents` and `inquiry_review_items`, with CHECKs and guard triggers. Tables now 46.
+- **Participant** (`src/participant/inquiry-store.js`, `src/participant/inquiry-drafts.js`, `src/routes/participant.js`).
+  - New routes: `GET/POST /participant/questions/:id/review` (final review and approval) and `POST /participant/questions/:id/changes` (Make changes).
+  - Approval re-reads, under locks and at a fresh clock reading: the live session, the exact revision, the program's eligibility and the participant's question permission. It then locks the draft and records the approval.
+  - An approved draft can't be saved or discarded. An expired approval can be approved again (fresh consent) or changed.
+  - Screens: `views/participant/question-review.ejs` (wireframe 09); approved, expired and submitted states in `question.ejs` (wireframe 10); stage badges on My workspace and the program profile.
+- **Staff** (`src/staff/inquiry-submissions.js`, `src/staff/workspaces.js`, `src/routes/staff.js`, `src/staff/transaction.js`).
+  - The facility queue lists "Questions approved by participants" and "Questions awaiting DOC review" for participants currently at that facility, with no question text.
+  - Routes: `GET /staff/queue/:facility/questions/:consent` (the submission step: recipient, topic, approval time and deadline, no text) and `POST …/submit`.
+  - Submission takes its locks, then rechecks the session, workstation grant, coverage, approval window, exact version and digest, permission and program eligibility at a fresh reading. It writes the consumption, the submitted status and one review item atomically.
+- **Shared** (`src/inquiries/consent.js`): the 24-hour window, the content digest and the business-day review due time.
+
+**Commands actually run (December 10, final code)**
+
+| Command | Shell | Engine | Result |
+| --- | --- | --- | --- |
+| `node --test test/inquiry-submissions.test.js` | Git Bash | PGlite | **9 pass, 0 fail** |
+| `node --test test/browser/inquiry-submissions.test.js` | Git Bash | PGlite, Chrome | **1 pass, 0 fail** (participant at 800 × 1280 tablet size and COIII at 1280 px, keyboard only) |
+| `node --test test/inquiry-drafts.test.js test/program-routes.test.js test/catalog-profile.test.js` | Git Bash | PGlite | **49 pass, 0 fail** |
+| `node --test test/staff-workspaces.test.js test/hosted-participant-access.test.js test/participant-capabilities.test.js` | Git Bash | PGlite | **35 pass, 0 fail** |
+| `npm run check` | Git Bash | PGlite | syntax 209/209; schema valid; **1457 pass, 2 skipped (the two PostgreSQL-only H4 races), 0 fail** of 1459 |
+| `node --test` on the browser files `inquiry-submissions`, `inquiry-drafts`, `profile`, `staff-workspaces`, `hosted-participant-access`, `participant-access`, `hosted-doc-workstation`, `local-rehearsal` | Git Bash | PGlite, Chrome | **29 pass, 0 fail, 0 skipped** |
+
+**What the tests cover** (`test/inquiry-submissions.test.js`; hosted web and DOC compositions on one fictional database, as `src/server.js` builds them)
+- **Journey.**
+  - Draft → final review: exact program, location, topic and full text; "Approval does not send".
+  - The confirmation box is required.
+  - Approval locks revision 2 with `expires_at` = approval + 24 hours. A stale edit form is refused.
+  - Workspace and profile badges show the stage.
+  - The queue lists the participant without text or recipient. The submission step shows recipient and topic without text.
+  - Submit: the approval is consumed at the submission time. The review item carries the exact text, the submitting COIII, the facility, the queue-entry time and the computed due time. The draft becomes `SUBMITTED`.
+  - The participant sees "Awaiting DOC review". Make changes is refused with an explanation, and asking the same program again opens the existing question.
+- **Nothing reaches a provider.** Row counts of every table before and after submission differ only in `inquiry_review_items` (+1). The simulated outbox is unchanged. No provider-side module reads the new tables. The question text is in no log line or address.
+- **Direct-request isolation.**
+  - A Mesquite COIII is refused on both facilities' URLs, including correctly tokened POSTs.
+  - A supervisor is refused.
+  - A session cookie in a browser without the workstation grant gets no page.
+  - Malformed and unknown IDs, a draft ID and a token for another approval are refused.
+  - Participant routes are closed at the DOC address.
+  - Participant B gets 404 on view, review, approve and Make changes; signed-out changes get 401.
+  - State is unchanged after every refusal.
+- **Exact 24-hour boundary.**
+  - At `expires_at` the step shows the expiry with no button, the queue says "Approval expired", and the POST is refused with nothing changed.
+  - The participant approves again: the old approval becomes `EXPIRED`, the text is kept, and the earlier approval stays refused.
+  - At the new `expires_at − 1 ms` submission succeeds.
+  - Three days later the item is still awaiting review with its original due time, and the participant still sees "Awaiting DOC review".
+- **Permission loss and transfer** (labeled fixtures; transfer and settings management are not built).
+  - Each of these blocks submission with its reason and changes nothing: facility setting off, program question setting off, participant permission off, account suspended.
+  - **Transfer before submission:** Saguaro's access ends (403). Mesquite sees the approval with the same deadline but is blocked until re-enablement. Even then Saguaro is refused. Mesquite submits inside the original window, which was not restarted.
+  - **Transfer after submission:** the item moves to the receiving queue with its original due time.
+- **Duplicate submission.** Three simultaneous POSTs give one 200 and two 409 "already submitted … by Fictional Consent Officer", with one review item. A second Saguaro COIII (no reassignment) sees who submitted it and is refused.
+- **Make changes racing submission.**
+  - Make changes first: approval `REVOKED`; the COIII's earlier page is refused and explained.
+  - Edited text needs fresh consent and is submitted with the new text.
+  - Submission first: Make changes is refused and explained.
+  - A simultaneous pair has exactly one winner, with the matching database state.
+- **Decision after lock waits** (labeled wrapper moves the fixture clock at the submission's last lock).
+  - The approval window passing during the wait refuses.
+  - The staff idle limit passing refuses and ends the session.
+  - The workstation grant ending refuses.
+  - Control: a 5-minute wait submits, stamped with the post-wait time and due time.
+- **Database rules.**
+  - Approved text and topic can't change, and an approved question can't be discarded.
+  - Only one approval can be open at a time, and its window is exactly 24 hours.
+  - An approval must match the owner's approved revision. An ended one never reopens or is deleted.
+  - Consumption must fall inside the window.
+  - A review item needs a consumed approval, and it can't be changed, deleted or duplicated.
+  - A submitted question never changes.
+- **Mutation checks (manual, then reverted byte for byte).** Each of these made its new test fail:
+  - using the pre-lock clock and session at submission;
+  - letting an approval be used at exactly 24 hours;
+  - dropping the current-facility recheck at submission. This one first survived, because the refusal page re-checks scope. I added a case where every other gate is open, and that case caught it.
+
+**Short walkthrough for Amber** (local rehearsal; the automated journeys above cover the same steps with Participant A)
+1. Start a new rehearsal folder: `npm run demo:rehearse -- --data .rehearsal/consent`. Then follow steps 2–4 of the [inquiry-drafts walkthrough](#participant-inquiry-drafts-december-9-ready-for-review): activate Participant C, authorize permission management, turn on New inquiries for C, and save a draft question to **Canyon Path Residence**. Keep the participant window (web entry) and the DOC window separate. The participant session ends after 5 minutes without activity, so sign in again if it does.
+2. As Participant C, on the saved draft choose **Review and approve**. Check the program, location, topic and full question. Try **Approve this version** without the box: it says to check the box. Check it and approve. The page says **Approved — awaiting staff submission** and shows **Staff must submit it for DOC review by:** a time 24 hours later.
+3. Optional: choose **Make changes**. The text is editable again and the approval is withdrawn. Edit it if you like, save, then **Review and approve** again.
+4. In the DOC window, as the Saguaro COIII, open the facility queue. **Questions approved by participants** lists Participant C with **Submit by**, but no question text. Choose **Open submission step**. It names Canyon Path Residence and the topic, still without the text. Choose **Submit for DOC review**. The queue confirms the submission and moves C to **Questions awaiting DOC review**, with a due time two business days later at 5:00 PM.
+5. As Participant C, open **Participant access**. **My questions** shows **Awaiting DOC review**. Opening it shows no Make changes.
+
+**Limitations and not run**
+- **Not built.** Reviewer claim, open, approve, return or reject. Delivery, provider receipt and replies. Withdrawal. The witnessed approval route. Participant self-submission (see the decisions file). Participant-approved staff assistance. Notifications and reminders. The holiday calendar. The facility transfer workflow. Retention purge.
+- **No real contention.** PGlite has one connection: concurrent requests are serialized, and lock waits are simulated. Real PostgreSQL or Neon, Edge, Firefox, screen readers and Amber's walkthrough were not run.
+- **Copies of the question text.** The submitted question row and its review item both hold the text until the retention purge exists.
+
+**Next task.** Codex review. Then the owner decisions in the new decisions entry: participant self-submission, what the submitting COIII sees, discard while approved, and one active question per program. Then DOC review of submitted questions: claim, open with logging, approve, return or reject (BUILD_PLAN milestone 6).
 
 ## Participant inquiry drafts (December 9, ready for review)
 

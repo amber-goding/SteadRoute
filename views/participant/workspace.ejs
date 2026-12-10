@@ -12,7 +12,7 @@
 <% if (questions.entries.length === 0) { %>
   <p>You don't have any question drafts. To start one, choose Ask a question on a program's page.</p>
 <% } else { %>
-  <p class="results__note">Drafts are private and have not been sent. Sending questions isn't available yet.</p>
+  <p class="results__note">A draft is private until you approve it. After you approve a question, an authorized COIII at your facility submits it for DOC review. Nothing is sent to a program from here.</p>
   <ul class="saved-list">
 <% questions.entries.forEach((entry, index) => { %>
     <li class="saved-list__item question-entry">
@@ -20,16 +20,26 @@
 <% if (entry.available) { %>
         <h3 class="saved-list__title"><a href="/participant/questions/<%= entry.id %>"><%= entry.listing.programName %> · <%= entry.topic %></a></h3>
 <% } else { %>
-        <h3 class="saved-list__title"><a href="/participant/questions/<%= entry.id %>">Question draft <%= index + 1 %> · <%= entry.topic %></a></h3>
+        <h3 class="saved-list__title"><a href="/participant/questions/<%= entry.id %>"><%= entry.stage === "draft" ? "Question draft" : "Question" %> <%= index + 1 %> · <%= entry.topic %></a></h3>
 <% } %>
-        <p class="badge">Draft · Not sent</p>
+        <p class="badge"><%= questions.stageLabels[entry.stage] %></p>
       </div>
 <% if (entry.available) { %>
       <p class="result-card__meta"><%= entry.listing.organizationName %> · <%= entry.listing.city %>, <%= entry.listing.state %></p>
-<% } else { %>
+<% } else if (entry.stage === "draft") { %>
       <p class="results__note">This program isn't available right now, so its details can't be shown. You can open the draft to read or discard it.</p>
+<% } else { %>
+      <p class="results__note">This program isn't available right now, so its details can't be shown.</p>
 <% } %>
+<% if (entry.stage === "approved") { %>
+      <p class="results__note">Approved <%= fmt.dateTime(entry.consent.approvedAt) %>. Staff must submit it for DOC review by <%= fmt.dateTime(entry.consent.expiresAt) %>. Nothing has been sent.</p>
+<% } else if (entry.stage === "expired") { %>
+      <p class="results__note">Your approval expired before staff submitted it. Nothing was sent. Open it to approve it again or make changes.</p>
+<% } else if (entry.stage === "submitted") { %>
+      <p class="results__note">Entered into DOC review <%= fmt.dateTime(entry.review.submittedAt) %>. It has not been sent to the program.</p>
+<% } else { %>
       <p class="results__note">Only you can see this draft. Last saved <%= fmt.dateTime(entry.lastEditedAt) %>.</p>
+<% } %>
     </li>
 <% }) %>
   </ul>

@@ -1,0 +1,43 @@
+<%- include("../partials/top") %>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <p><a class="action-link" href="<%= queuePath %>">Back to the facility queue</a></p>
+  <h1>Submit a question for DOC review</h1>
+  <p class="lede"><strong><%= facility.name %></strong> · Signed in as <%= name %></p>
+  <% if (locals.problem) { %>
+  <div class="error-summary" role="alert" tabindex="-1" autofocus aria-labelledby="submit-error-title">
+    <h2 class="error-summary__title" id="submit-error-title">This question was not submitted</h2>
+    <p><%= problem.message %></p>
+  </div>
+  <% } %>
+  <dl class="staff-facts">
+    <div><dt>Participant</dt><dd><%= item.participant.name %> · DOC <%= item.participant.docNumber %></dd></div>
+    <div><dt>Program</dt><dd><%= item.recipient.programName %></dd></div>
+    <div><dt>Location</dt><dd><%= item.recipient.organizationName %> · <%= item.recipient.city %>, <%= item.recipient.state %></dd></div>
+    <% if (item.topic) { %><div><dt>Topic</dt><dd><%= item.topic %></dd></div><% } %>
+    <div><dt>Approved by the participant</dt><dd><%= formatTime(item.approvedAt) %></dd></div>
+    <div><dt>Submit by</dt><dd><%= formatTime(item.expiresAt) %></dd></div>
+  </dl>
+  <% if (!closed || closed.key === "submitted") { %><p class="reference">The participant approved this exact question for this program. Its text is read in DOC review, not at this step.</p><% } %>
+  <% if (closed) { %>
+  <p class="notice" role="status"><%= closed.message %></p>
+  <% } else if (problems.length) { %>
+  <div class="notice" role="status">
+    <p><strong>This question can't be submitted now.</strong></p>
+    <ul>
+      <% for (const text of problems) { %><li><%= text %></li><% } %>
+    </ul>
+  </div>
+  <% } %>
+  <% if (canSubmit) { %>
+  <p>Submitting enters the participant's unchanged approved question into DOC review and starts the review clock. It does not review or send anything to the program. Any authorized COIII at this facility can take this step.</p>
+  <form method="post" action="<%= queuePath %>/questions/<%= item.id %>/submit">
+    <input type="hidden" name="csrf" value="<%= formToken("submit-question", item.id) %>">
+    <div class="form-actions">
+      <button class="button button--primary" type="submit">Submit for DOC review</button>
+      <a class="button button--secondary" href="<%= queuePath %>">Cancel</a>
+    </div>
+  </form>
+  <% } %>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

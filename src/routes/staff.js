@@ -43,8 +43,32 @@ export function staffRouter(auth, workspaces, config) {
   }
 
   router.get("/queue", (req, res) => choose(req, res, "queues", "Choose a facility queue", "/staff/queue"));
-  router.get("/queue/:facilityId", (req, res) => render(req, res, "staff/queue",
-    async (token) => ({ pageTitle: "COIII facility queue", ...await workspaces.queue(token, req.params.facilityId) })));
+  const queuePage = (req, res, extra) => render(req, res, "staff/queue",
+    async (token) => ({ pageTitle: "COIII facility queue", ...await workspaces.queue(token, req.params.facilityId) }), extra);
+  router.get("/queue/:facilityId", (req, res) => queuePage(req, res));
+
+  // Submitting a participant-approved question into DOC review. The URL names a candidate facility and approval; the
+  // service re-checks the COIII's coverage of the participant's current facility and every submission gate.
+  const submissionPage = (req, res, extra) => render(req, res, "staff/inquiry-submit", async (token) => ({
+    pageTitle: "Submit a question for DOC review", queuePath: `/staff/queue/${req.params.facilityId}`,
+    ...await workspaces.submissionPage(token, req.params.facilityId, req.params.consentId),
+  }), extra);
+  router.get("/queue/:facilityId/questions/:consentId", (req, res) => submissionPage(req, res));
+  router.post("/queue/:facilityId/questions/:consentId/submit", form, async (req, res) => {
+    const token = sessionToken(req);
+    const { facilityId, consentId } = req.params;
+    if (!token) throw new StaffProblem("session", "Your session ended.");
+    if (!sameSecret(req.body?.csrf, actionToken(`staff-submit-question-${consentId}`, token))) throw notAvailable();
+    try {
+      const result = await workspaces.submit({ token, facilityId, consentId });
+      return await queuePage(req, res, {
+        notice: `Submitted ${result.name}'s question for DOC review at ${formatTime(result.submittedAt)}. The review clock started then, and review is due by ${formatTime(result.reviewDueAt)}. Nothing has been sent to the program.`,
+      });
+    } catch (error) {
+      if (!(error instanceof StaffProblem) || error.kind !== "changed") throw error;
+      return submissionPage(req, res, { status: 409, problem: error });
+    }
+  });
 
   const coverage = (req, res, extra) => render(req, res, "staff/coverage", async (token) => ({
     pageTitle: "Facility coverage and authorizations", basePath: `/staff/coverage/${req.params.facilityId}/assignments`,

@@ -8,6 +8,9 @@ import { StaffProblem, changed } from "./common.js";
 // A session that no longer verifies is ended, so it cannot silently resume if authority later returns.
 // `passwordOnlyAccount` is required (the composition states its exception, or NO_PASSWORD_ONLY); with
 // `requireWorkstationGrant` (hosted DOC address) only sessions started under a current workstation grant count.
+// `work(tx, actor, now, recheck)`: a mutation that takes row locks (which may wait) calls `recheck()` after them. It
+// reads the clock again and verifies the same session again at that reading (account, assignments, session limits,
+// sign-in method and workstation grant), returning { actor, now } or ending the session like the first check.
 export function createRunner({ db, passwordOnlyAccount, requireWorkstationGrant = false, clock = () => new Date() }) {
   if (typeof passwordOnlyAccount !== "function") throw new Error("The scoped services need the composition's password-only rule.");
   async function endSession(token) {
@@ -21,7 +24,13 @@ export function createRunner({ db, passwordOnlyAccount, requireWorkstationGrant 
           const now = clock();
           const actor = await verifiedActor(tx, token, now, passwordOnlyAccount, { requireWorkstationGrant });
           if (!actor) throw new StaffProblem("session", "Your session ended.");
-          return work(tx, actor, now);
+          const recheck = async () => {
+            const at = clock();
+            const again = await verifiedActor(tx, token, at, passwordOnlyAccount, { requireWorkstationGrant });
+            if (!again || again.id !== actor.id) throw new StaffProblem("session", "Your session ended.");
+            return { actor: again, now: at };
+          };
+          return work(tx, actor, now, recheck);
         }, options);
       } catch (error) {
         if (error instanceof StaffProblem && error.kind === "session") await endSession(token);

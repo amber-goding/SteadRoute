@@ -17,17 +17,39 @@
 //
 // Saving a draft writes only the draft row (and refreshes the session's activity time, because an explicit save is
 // meaningful activity). It never creates a conversation, consent, review case, queue task, delivery or notification.
+//
+// Approval (PRD sections 12 and 23) is the participant's explicit consent to the exact saved version: in the same
+// locked transaction the draft becomes APPROVED (locked) and one open consent records that revision, a digest of the
+// recipient, topic and text, and the original 24-hour window to enter facility review. Approval needs what starting a
+// question needs (a shown, eligible program and the participant's question permission), so nothing is approved that
+// could not be submitted at that moment; staff submission checks everything again. Make changes revokes an unused
+// approval before the text can be edited. Both lock the draft row FOR UPDATE, as facility staff submission does, so
+// whichever completes first wins and the other sees the result. A submitted question never changes here.
 import { liveSession } from "../auth/database-store.js";
+import { CONSENT_WINDOW_MS, consentUsable, contentDigest } from "../inquiries/consent.js";
 import { loadSubmissionPermissions } from "../capabilities/effective.js";
 import { publishedListingWhere } from "../catalog/database-catalog.js";
 import { providerInteractions } from "../provider/representation.js";
 
-const draftFields = { id: true, programLocationId: true, topic: true, question: true, revision: true, createdAt: true, lastEditedAt: true };
+const draftFields = { id: true, programLocationId: true, topic: true, question: true, revision: true, status: true, createdAt: true, lastEditedAt: true };
+// A participant's question row with its open approval (if any) and its submitted version's review times (if submitted).
+const questionFields = {
+  ...draftFields,
+  consents: { where: { status: "APPROVED" }, select: { id: true, approvedAt: true, expiresAt: true, draftRevision: true }, take: 1 },
+  reviewItem: { select: { submittedAt: true, reviewDueAt: true } },
+};
+const shaped = (row) => {
+  if (!row) return null;
+  const { consents, reviewItem, ...draft } = row;
+  return { ...draft, consent: consents?.[0] ?? null, review: reviewItem ?? null };
+};
+// Every question row the participant still has: an editable draft, an approved question or one awaiting DOC review.
+const ACTIVE = { not: "DISCARDED" };
 
 // Why a new question cannot be started for this program right now, or null. Read inside the caller's transaction.
 // `catalogNow` judges listing freshness with the catalog's clock (the same reading the page used); `now` judges provider
 // representation. Program-location rows are share-locked so a participation or channel change waits or is ordered first.
-async function programProblem(tx, programLocationId, { now, catalogNow }) {
+export async function programProblem(tx, programLocationId, { now, catalogNow }) {
   const places = await tx.$queryRaw`
     SELECT id, participation_status::text AS status, inquiries_enabled AS inquiries
     FROM program_locations WHERE id = ${programLocationId}::uuid
@@ -50,7 +72,7 @@ async function programProblem(tx, programLocationId, { now, catalogNow }) {
 
 // Whether the participant may start a NEW question now: the facility setting and their own permission at their current
 // facility (src/capabilities/effective.js). The capability row is share-locked so a COIII's change is ordered with this.
-async function permissionBlockers(tx, accountId) {
+export async function permissionBlockers(tx, accountId) {
   const profile = await tx.participantProfile.findUnique({ where: { accountId }, select: { id: true } });
   if (!profile) return ["participant-account-inactive"];
   await tx.$queryRaw`SELECT id FROM participant_capabilities WHERE participant_profile_id = ${profile.id}::uuid FOR SHARE`;
@@ -91,11 +113,31 @@ const touch = (tx, tokenHash, now) => tx.$executeRaw`
   UPDATE participant_sessions SET last_activity_at = ${now} WHERE token_hash = ${tokenHash} AND last_activity_at <= ${now}
 `;
 
+// The participant's own question row, whatever its stage (never a discarded one), locked for update. Callers decide by
+// its status after every lock is held.
 const lockOwnDraft = (tx, accountId, draftId) => tx.$queryRaw`
   SELECT id FROM participant_inquiry_drafts
-  WHERE id = ${draftId}::uuid AND account_id = ${accountId}::uuid AND status = 'DRAFT'
+  WHERE id = ${draftId}::uuid AND account_id = ${accountId}::uuid AND status <> 'DISCARDED'
   FOR UPDATE
 `;
+
+// The program-location row and the participant's capability rows, share-locked. Approval takes these BEFORE its
+// decision reading, so a wait for a program or permission change can never leave the decision with an earlier time.
+const lockProgramPlace = (tx, programLocationId) => tx.$queryRaw`
+  SELECT id FROM program_locations WHERE id = ${programLocationId}::uuid FOR SHARE
+`;
+const lockCapabilities = (tx, accountId) => tx.$queryRaw`
+  SELECT capability.id FROM participant_capabilities AS capability
+  JOIN participant_profiles AS profile ON profile.id = capability.participant_profile_id
+  WHERE profile.account_id = ${accountId}::uuid FOR SHARE OF capability
+`;
+
+// The question's open approval, locked for update after the draft row (the order staff submission also uses).
+const lockOpenConsent = async (tx, draftId) => (await tx.$queryRaw`
+  SELECT id, expires_at AS "expiresAt" FROM participant_inquiry_consents
+  WHERE draft_id = ${draftId}::uuid AND status = 'APPROVED'
+  FOR UPDATE
+`)[0] ?? null;
 
 const sameContent = (draft, { topic, question }) => draft.topic === topic && draft.question === question;
 
@@ -116,18 +158,19 @@ export function createDatabaseInquiryStore(getClient) {
     // The participant's open drafts, most recently edited first. Discarded drafts are never listed.
     async listDrafts(accountId) {
       const db = await getClient();
-      return db.participantInquiryDraft.findMany({
-        where: { accountId, status: "DRAFT" }, orderBy: [{ lastEditedAt: "desc" }, { id: "desc" }], select: draftFields,
-      });
+      return (await db.participantInquiryDraft.findMany({
+        where: { accountId, status: ACTIVE }, orderBy: [{ lastEditedAt: "desc" }, { id: "desc" }], select: questionFields,
+      })).map(shaped);
     },
-    // One open draft of this participant, or null (also for another participant's or a discarded draft).
+    // One of this participant's questions (draft, approved or awaiting review), or null (also for another
+    // participant's or a discarded draft).
     async getDraft(accountId, draftId) {
       const db = await getClient();
-      return db.participantInquiryDraft.findFirst({ where: { id: draftId, accountId, status: "DRAFT" }, select: draftFields });
+      return shaped(await db.participantInquiryDraft.findFirst({ where: { id: draftId, accountId, status: ACTIVE }, select: questionFields }));
     },
     async openDraftFor(accountId, programLocationId) {
       const db = await getClient();
-      return db.participantInquiryDraft.findFirst({ where: { accountId, programLocationId, status: "DRAFT" }, select: draftFields });
+      return shaped(await db.participantInquiryDraft.findFirst({ where: { accountId, programLocationId, status: ACTIVE }, select: questionFields }));
     },
     // For display only (the profile and the new-question page). The decision is made again inside startDraft.
     async startCheck({ accountId, programLocationId, now, catalogNow }) {
@@ -149,7 +192,7 @@ export function createDatabaseInquiryStore(getClient) {
           await lockStart(tx, accountId, programLocationId);
           await lockSession(tx, tokenHash);
           if (!await liveSession(tx, { tokenHash, accountId, now: clock.now() })) return { status: "session" };
-          const existing = await tx.participantInquiryDraft.findFirst({ where: { accountId, programLocationId, status: "DRAFT" }, select: draftFields });
+          const existing = await tx.participantInquiryDraft.findFirst({ where: { accountId, programLocationId, status: ACTIVE }, select: draftFields });
           if (existing) return { status: "exists", draft: existing };
           const problem = await startProblem(tx, { accountId, programLocationId, ...readClock(clock) });
           if (problem) return problem;
@@ -167,7 +210,7 @@ export function createDatabaseInquiryStore(getClient) {
         });
       } catch (error) {
         if (error?.code === "P2002") {
-          const draft = await (await getClient()).participantInquiryDraft.findFirst({ where: { accountId, programLocationId, status: "DRAFT" }, select: draftFields });
+          const draft = await (await getClient()).participantInquiryDraft.findFirst({ where: { accountId, programLocationId, status: ACTIVE }, select: draftFields });
           if (draft) return { status: "exists", draft };
         }
         throw error;
@@ -187,6 +230,7 @@ export function createDatabaseInquiryStore(getClient) {
         const { now, catalogNow } = readClock(clock);
         if (!await liveSession(tx, { tokenHash, accountId, now })) return { status: "session" };
         const current = await tx.participantInquiryDraft.findUnique({ where: { id: draftId }, select: draftFields });
+        if (current.status !== "DRAFT") return { status: "locked", draft: current };
         if (sameContent(current, { topic, question })) return { status: "unchanged", draft: current };
         if (current.revision !== revision) return { status: "stale", draft: current };
         if (!await stillVisible(tx, current.programLocationId, catalogNow)) return { status: "unavailable", draft: current };
@@ -209,10 +253,94 @@ export function createDatabaseInquiryStore(getClient) {
         const { now } = readClock(clock);
         if (!await liveSession(tx, { tokenHash, accountId, now })) return { status: "session" };
         const current = await tx.participantInquiryDraft.findUnique({ where: { id: draftId }, select: draftFields });
+        if (current.status !== "DRAFT") return { status: "locked", draft: current };
         if (current.revision !== revision) return { status: "stale", draft: current };
         await tx.participantInquiryDraft.update({ where: { id: draftId }, data: { status: "DISCARDED", discardedAt: now, revision: current.revision + 1 } });
         await touch(tx, tokenHash, now);
         return { status: "discarded", draft: current };
+      });
+    },
+    // The participant approves the exact saved version shown on the final review page (`revision`). The draft becomes
+    // APPROVED (locked) at the next revision and one open consent records that revision, a digest of the recipient,
+    // topic and text, the approval time and the original 24-hour window. An approval whose window has passed is marked
+    // EXPIRED and replaced by this fresh one; the text is unchanged, so the participant approves it again knowingly.
+    // Statuses: "approved", "already" (an approval is still usable), "stale" (the page showed another revision),
+    // "submitted", "unavailable" (the listing is not shown), "program" / "permission" (as for a new question),
+    // "session" or "missing".
+    async approve({ tokenHash, accountId, draftId, revision, clock }) {
+      return serializable(async (tx) => {
+        // Locks (these may wait).
+        await lockSession(tx, tokenHash);
+        if (!await liveSession(tx, { tokenHash, accountId, now: clock.now() })) return { status: "session" };
+        if ((await lockOwnDraft(tx, accountId, draftId)).length !== 1) return { status: "missing" };
+        const open = await lockOpenConsent(tx, draftId);
+        // The draft's program never changes, so its row can be locked now, with the participant's capability: every
+        // lock the decision depends on is held before the decision reading below.
+        const { programLocationId } = await tx.participantInquiryDraft.findUnique({ where: { id: draftId }, select: { programLocationId: true } });
+        await lockProgramPlace(tx, programLocationId);
+        await lockCapabilities(tx, accountId);
+        // The write decision, with a reading taken after every lock was granted. Session limits, listing freshness and
+        // provider representation are all judged at it (again on every retry).
+        const { now, catalogNow } = readClock(clock);
+        if (!await liveSession(tx, { tokenHash, accountId, now })) return { status: "session" };
+        const current = await tx.participantInquiryDraft.findUnique({ where: { id: draftId }, select: draftFields });
+        if (current.status === "SUBMITTED") return { status: "submitted", draft: current };
+        if (current.revision !== revision) return { status: "stale", draft: current };
+        if (current.status === "APPROVED" && open && consentUsable(open, now)) return { status: "already", draft: current };
+        if (!await stillVisible(tx, current.programLocationId, catalogNow)) return { status: "unavailable", draft: current };
+        const problem = await startProblem(tx, { accountId, programLocationId: current.programLocationId, now, catalogNow });
+        if (problem) return { ...problem, draft: current };
+        if (open) {
+          const { count } = await tx.participantInquiryConsent.updateMany({ where: { id: open.id, status: "APPROVED" }, data: { status: "EXPIRED", endedAt: now } });
+          if (count !== 1) throw Object.assign(new Error("The open approval changed under its lock."), { code: "P2034" });
+        }
+        const draft = await tx.participantInquiryDraft.update({
+          where: { id: draftId }, data: { status: "APPROVED", revision: current.revision + 1 }, select: draftFields,
+        });
+        const consent = await tx.participantInquiryConsent.create({
+          data: {
+            draftId, accountId, programLocationId: draft.programLocationId, draftRevision: draft.revision, topic: draft.topic,
+            contentDigest: contentDigest(draft), approvedAt: now, expiresAt: new Date(+now + CONSENT_WINDOW_MS),
+          },
+          select: { id: true, approvedAt: true, expiresAt: true, draftRevision: true },
+        });
+        await touch(tx, tokenHash, now);
+        return { status: "approved", draft: { ...draft, consent, review: null } };
+      });
+    },
+    // Make changes: revokes an unused approval and returns the question to an editable draft with the same text, at the
+    // next revision. It acts only on the exact approval the participant's page showed (`consentId`), compared under the
+    // locks: a page left open on an earlier approval can never revoke a newer one. An approval whose window had already
+    // passed is recorded as EXPIRED rather than revoked. A question already entered into review is never changed here.
+    // Statuses: "reopened", "stale" (the open approval is not the one the page showed), "editable" (it was already a
+    // draft), "submitted", "session" or "missing".
+    async makeChanges({ tokenHash, accountId, draftId, consentId, clock }) {
+      return serializable(async (tx) => {
+        // Locks (these may wait).
+        await lockSession(tx, tokenHash);
+        if (!await liveSession(tx, { tokenHash, accountId, now: clock.now() })) return { status: "session" };
+        if ((await lockOwnDraft(tx, accountId, draftId)).length !== 1) return { status: "missing" };
+        const open = await lockOpenConsent(tx, draftId);
+        // The write decision, with a reading taken after every lock was granted.
+        const { now } = readClock(clock);
+        if (!await liveSession(tx, { tokenHash, accountId, now })) return { status: "session" };
+        const current = await tx.participantInquiryDraft.findUnique({ where: { id: draftId }, select: draftFields });
+        if (current.status === "SUBMITTED") return { status: "submitted", draft: current };
+        if (current.status === "DRAFT") return { status: "editable", draft: current };
+        if (!open || open.id !== consentId) return { status: "stale", draft: current };
+        let revoked = false;
+        if (open) {
+          revoked = consentUsable(open, now);
+          const { count } = await tx.participantInquiryConsent.updateMany({
+            where: { id: open.id, status: "APPROVED" }, data: { status: revoked ? "REVOKED" : "EXPIRED", endedAt: now },
+          });
+          if (count !== 1) throw Object.assign(new Error("The open approval changed under its lock."), { code: "P2034" });
+        }
+        const draft = await tx.participantInquiryDraft.update({
+          where: { id: draftId }, data: { status: "DRAFT", revision: current.revision + 1 }, select: draftFields,
+        });
+        await touch(tx, tokenHash, now);
+        return { status: "reopened", revoked, draft };
       });
     },
   };

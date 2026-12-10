@@ -2,6 +2,7 @@ import { examplesForFacility } from "./queue-examples.js";
 import { StaffProblem, changed, denied, holds, idPattern, reasonText, stateOf } from "./common.js";
 import { createRunner } from "./transaction.js";
 import { createCapabilityManagement, delegatedFacilities, delegationHistory } from "./capabilities.js";
+import { createInquirySubmissions, facilityInquiries } from "./inquiry-submissions.js";
 
 export { StaffProblem };
 
@@ -25,8 +26,11 @@ const assignmentFields = {
 
 // Facility-scoped COIII and supervisor workspaces. Every call re-reads the signed-in account inside a
 // transaction (verifiedActor) and checks the actor's own current assignments; nothing from the browser
-// grants a scope. No applicant, draft, message or attachment content is read here.
-export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstationGrant = false, clock = () => new Date() }) {
+// grants a scope. No applicant, draft, message or attachment content is read here: the queue lists
+// participant-approved questions awaiting submission and questions awaiting DOC review by participant, time
+// and deadline only (src/staff/inquiry-submissions.js). `catalogClock` judges listing freshness at
+// submission; it is the same clock except in tests that move the catalog separately.
+export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstationGrant = false, clock = () => new Date(), catalogClock = clock }) {
   const { read, atomic } = createRunner({ db, passwordOnlyAccount, requireWorkstationGrant, clock });
 
   // Capability-management delegation applies to COIII rows only. A delegation stays on record while its
@@ -66,6 +70,7 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
 
   return {
     ...createCapabilityManagement({ read, atomic }),
+    ...createInquirySubmissions({ read, atomic, catalogClock }),
 
     // The workspaces this account's current assignments authorize. A facility appears only when held.
     async destinations(token) {
@@ -89,7 +94,10 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
         const facility = await tx.facility.findUnique({ where: { id: facilityId }, select: { id: true, code: true, name: true } });
         if (!facility) throw denied();
         const manager = (await delegatedFacilities(tx, actor, now)).some((item) => item.id === facilityId);
-        return { facility: { id: facility.id, name: facility.name }, items: examplesForFacility(facility.code), name: actor.displayName, canManageCapabilities: manager };
+        return {
+          facility: { id: facility.id, name: facility.name }, items: examplesForFacility(facility.code), name: actor.displayName, canManageCapabilities: manager,
+          ...await facilityInquiries(tx, facilityId, now),
+        };
       });
     },
 

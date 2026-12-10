@@ -424,6 +424,7 @@ model Facility {
   participantSessions     ParticipantSession[]
   participantCodes        ParticipantAccessCode[]
   capabilityDelegations   CapabilityDelegation[]
+  inquiriesSubmitted      InquiryReviewItem[]
 
   @@unique([agencyId, code])
   @@map("facilities")
@@ -474,6 +475,9 @@ model Account {
   capabilityDelegationsRevoked CapabilityDelegation[]  @relation("DelegationRevoker")
   savedPrograms          ParticipantSavedProgram[]
   inquiryDrafts          ParticipantInquiryDraft[]
+  inquiryConsents        ParticipantInquiryConsent[]
+  inquiryReviewItems     InquiryReviewItem[]           @relation("InquiryReviewParticipant")
+  inquiriesSubmitted     InquiryReviewItem[]           @relation("InquiryReviewSubmitter")
   listingVersionsCreated ListingVersion[]              @relation("ListingCreatedBy")
   listingVersionsReview  ListingVersion[]              @relation("ListingReviewedBy")
   listingVersionsPublish ListingVersion[]              @relation("ListingPublishedBy")
@@ -990,10 +994,36 @@ enum InquiryTopic {
 /// DRAFT is open and editable by its participant. DISCARDED is the
 /// participant's cancellation of a never-sent draft; it is never shown or
 /// reopened (PRD section 15: canceled never-submitted drafts are retained 30
-/// days after cancellation; the purge job is not built yet).
+/// days after cancellation; the purge job is not built yet). APPROVED: the
+/// participant approved this exact text, which is locked until Make changes
+/// (back to DRAFT) or queue entry. SUBMITTED: an authorized COIII entered it
+/// into facility review; it never changes again.
 enum InquiryDraftStatus {
   DRAFT
   DISCARDED
+  APPROVED
+  SUBMITTED
+}
+
+/// APPROVED is open (unused; its window is judged at each action). REVOKED:
+/// Make changes. EXPIRED: recorded when a fresh approval replaced it after the
+/// window. CONSUMED: entered into facility review, once.
+enum InquiryConsentStatus {
+  APPROVED
+  REVOKED
+  EXPIRED
+  CONSUMED
+}
+
+/// How the participant approved. The witnessed exception (PRD section 12) is
+/// not built.
+enum InquiryConsentMethod {
+  DIGITAL
+}
+
+/// Reviewer decisions are not built yet.
+enum InquiryReviewStatus {
+  AWAITING_REVIEW
 }
 
 /// PRD sections 13 and 23 (editable messages): a participant's private,
@@ -1024,13 +1054,88 @@ model ParticipantInquiryDraft {
   lastEditedAt      DateTime           @map("last_edited_at") @db.Timestamptz(3)
   discardedAt       DateTime?          @map("discarded_at") @db.Timestamptz(3)
 
-  account         Account         @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  programLocation ProgramLocation @relation(fields: [programLocationId], references: [id], onDelete: Restrict)
+  account         Account                     @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  programLocation ProgramLocation             @relation(fields: [programLocationId], references: [id], onDelete: Restrict)
+  consents        ParticipantInquiryConsent[]
+  reviewItem      InquiryReviewItem?
 
-  @@unique([accountId, programLocationId], map: "participant_inquiry_drafts_one_open", where: raw("status = 'DRAFT'"))
+  @@unique([accountId, programLocationId], map: "participant_inquiry_drafts_one_open", where: raw("status <> 'DISCARDED'"))
   @@index([accountId, lastEditedAt])
   @@index([programLocationId])
   @@map("participant_inquiry_drafts")
+}
+
+/// PRD sections 12 and 23: the participant's consent to ONE exact draft
+/// revision (recipient program-location, topic and question; content_digest is
+/// SHA-256 of those three), usable by an authorized COIII at the participant's
+/// current facility to enter facility review before expires_at (approved_at +
+/// 24 hours). Consumed once at queue entry. Make changes revokes it; a fresh
+/// approval after the window marks it EXPIRED.
+/// CHECKs: the window is exactly 24 hours; only APPROVED has no ended_at;
+///         CONSUMED ended strictly inside the window; EXPIRED at or after it.
+/// Partial unique index: one open consent per question row.
+/// Triggers: inserted open for the participant's own APPROVED draft revision;
+///         its facts never change; it ends once; never deleted here.
+model ParticipantInquiryConsent {
+  id                String               @id @default(uuid(7)) @db.Uuid
+  draftId           String               @map("draft_id") @db.Uuid
+  accountId         String               @map("account_id") @db.Uuid
+  programLocationId String               @map("program_location_id") @db.Uuid
+  draftRevision     Int                  @map("draft_revision")
+  /// The approved topic (authorized metadata for the submission step).
+  topic             InquiryTopic
+  contentDigest     String               @map("content_digest") @db.Char(64)
+  method            InquiryConsentMethod @default(DIGITAL)
+  status            InquiryConsentStatus @default(APPROVED)
+  approvedAt        DateTime             @map("approved_at") @db.Timestamptz(3)
+  expiresAt         DateTime             @map("expires_at") @db.Timestamptz(3)
+  endedAt           DateTime?            @map("ended_at") @db.Timestamptz(3)
+
+  draft           ParticipantInquiryDraft @relation(fields: [draftId], references: [id], onDelete: Restrict)
+  account         Account                 @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  programLocation ProgramLocation         @relation(fields: [programLocationId], references: [id], onDelete: Restrict)
+  reviewItem      InquiryReviewItem?
+
+  @@unique([draftId], map: "participant_inquiry_consents_one_open", where: raw("status = 'APPROVED'"))
+  @@index([draftId, approvedAt])
+  @@index([accountId])
+  @@index([status, expiresAt])
+  @@map("participant_inquiry_consents")
+}
+
+/// PRD sections 6, 13 and 23: the fixed submitted version of a question,
+/// entered into facility review by an authorized COIII (submitted_by,
+/// submitted_facility). submitted_at is queue entry and starts the review
+/// clock; review_due_at is fixed then (two business days, 5 PM America/Phoenix)
+/// and never recomputed, so a transfer preserves it. The queue that shows it
+/// is the participant's CURRENT facility's. Nothing here is delivered to or
+/// readable by a provider.
+/// Triggers: inserted only for a consent consumed inside its window, for the
+///         exact submitted text; never updated or deleted here.
+model InquiryReviewItem {
+  id                  String              @id @default(uuid(7)) @db.Uuid
+  consentId           String              @unique @map("consent_id") @db.Uuid
+  draftId             String              @unique @map("draft_id") @db.Uuid
+  accountId           String              @map("account_id") @db.Uuid
+  programLocationId   String              @map("program_location_id") @db.Uuid
+  topic               InquiryTopic
+  question            String              @db.VarChar(1000)
+  status              InquiryReviewStatus @default(AWAITING_REVIEW)
+  submittedById       String              @map("submitted_by_id") @db.Uuid
+  submittedFacilityId String              @map("submitted_facility_id") @db.Uuid
+  submittedAt         DateTime            @map("submitted_at") @db.Timestamptz(3)
+  reviewDueAt         DateTime            @map("review_due_at") @db.Timestamptz(3)
+
+  consent           ParticipantInquiryConsent @relation(fields: [consentId], references: [id], onDelete: Restrict)
+  draft             ParticipantInquiryDraft   @relation(fields: [draftId], references: [id], onDelete: Restrict)
+  account           Account                   @relation("InquiryReviewParticipant", fields: [accountId], references: [id], onDelete: Restrict)
+  programLocation   ProgramLocation           @relation(fields: [programLocationId], references: [id], onDelete: Restrict)
+  submittedBy       Account                   @relation("InquiryReviewSubmitter", fields: [submittedById], references: [id], onDelete: Restrict)
+  submittedFacility Facility                  @relation(fields: [submittedFacilityId], references: [id], onDelete: Restrict)
+
+  @@index([accountId])
+  @@index([status, reviewDueAt])
+  @@map("inquiry_review_items")
 }
 
 model Organization {
@@ -1129,6 +1234,8 @@ model ProgramLocation {
   listingVersions ListingVersion[]
   savedBy         ParticipantSavedProgram[]
   inquiryDrafts   ParticipantInquiryDraft[]
+  inquiryConsents ParticipantInquiryConsent[]
+  inquiryReviews  InquiryReviewItem[]
 
   @@unique([programId, locationId])
   @@index([locationId])

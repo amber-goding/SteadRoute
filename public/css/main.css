@@ -1259,6 +1259,37 @@ textarea.input {
   margin-block: var(--space-4);
 }
 
+/* Approval and DOC-review stages of a participant question, and the facility submission step. Provisional styling. */
+.question-status {
+  margin-block: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.question-status > :first-child {
+  margin-top: 0;
+}
+
+.question-status > :last-child {
+  margin-bottom: 0;
+}
+
+.question-status__title {
+  font-size: 1.125rem;
+}
+
+.question-section-title {
+  margin-top: var(--space-4);
+  font-size: 1.125rem;
+}
+
+.inline-form {
+  display: inline;
+  margin: 0;
+}
+
 .questions h2:focus:not(:focus-visible) {
   outline: none;
 }

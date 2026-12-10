@@ -200,7 +200,7 @@ describe("participant inquiry drafts on the database store (PGlite)", () => {
     assert.deepEqual([row.topic, row.question, row.revision, row.status, +row.createdAt, +row.lastEditedAt], ["EMPLOYMENT", QUESTION, 1, "DRAFT", savedAt, savedAt]);
     assert.equal(draftIdIn(saved.html), row.id);
     assert.match(saved.html, /Last saved Dec 3, 2026, \d{1,2}:\d{2} [AP]M MST\./);
-    assert.match(unescape(saved.html), /Sending questions isn't available in SteadRoute yet, so your question stays a private draft\./);
+    assert.match(unescape(saved.html), /When your question is ready, review and approve it\. Approval doesn't send it/);
     // Saving changed nothing but the draft table: no conversation, consent, review, task, delivery or message.
     const afterSave = await tableCounts();
     assert.deepEqual(Object.entries(afterSave).filter(([name, n]) => before[name] !== n), [["participant_inquiry_drafts", 1]]);

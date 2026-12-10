@@ -1,13 +1,15 @@
 <%- include("../partials/top") %>
 <%
   // mode: "new" (empty form), "edit" (a saved draft), "blocked" (a new question can't be started here),
-  // "unavailable" (a saved draft whose program isn't shown now: read and discard only).
+  // "unavailable" (a saved draft whose program isn't shown now: read and discard only), "approved" (locked, approval
+  // usable), "expired" (locked, approval window passed) or "submitted" (awaiting DOC review).
   const editable = mode === "new" || mode === "edit";
+  const locked = mode === "approved" || mode === "expired" || mode === "submitted";
   const action = mode === "edit" ? `/participant/questions/${draft.id}` : program ? `/participant/questions/new/${program.programLocationId}` : null;
   const fieldError = (field) => errors.find((error) => error.field === field);
   const topicError = fieldError("topic");
   const questionError = fieldError("question");
-  const heading = mode === "new" || mode === "blocked" ? "Ask a question" : "Your question draft";
+  const heading = mode === "new" || mode === "blocked" ? "Ask a question" : mode === "approved" ? "Your approved question" : locked ? "Your question" : "Your question draft";
 %>
 <div class="measure question-page">
   <p class="question-page__back">
@@ -23,13 +25,18 @@
     <p class="question-program__name"><%= program.programName %></p>
     <p class="question-program__meta"><%= program.organizationName %> · <%= program.city %>, <%= program.state %><% if (program.isFictional) { %> · Fictional demonstration program<% } %></p>
   </div>
+<% } else if (locked) { %>
+  <div class="question-program">
+    <p class="question-program__name">Program no longer available</p>
+    <p class="question-program__meta">This program isn't available right now, so its details can't be shown.</p>
+  </div>
 <% } else { %>
   <div class="question-program">
     <p class="question-program__name">Program no longer available</p>
     <p class="question-program__meta">This program isn't available right now, so its details can't be shown. If it becomes available again, you can edit this draft.</p>
   </div>
 <% } %>
-<% if (mode !== "blocked") { %>
+<% if (mode !== "blocked" && !locked) { %>
   <p class="question-private"><strong>Only you can see this draft.</strong> It is not sent to the program or to staff.</p>
 <% } %>
 <% if (notice) { %>
@@ -91,6 +98,10 @@
   </form>
 <% if (mode === "edit") { %>
   <p class="results__note">Last saved <%= fmt.dateTime(draft.lastEditedAt) %>.</p>
+<% if (reviewUrl && !conflict && !errors.length) { %>
+  <p><a class="button button--primary" href="<%= reviewUrl %>">Review and approve</a></p>
+  <p class="results__note">The review shows your last saved draft, so save any changes first.</p>
+<% } %>
 <% } %>
 <% if (startNote) { %>
   <p class="question-page__note"><%= startNote %></p>
@@ -107,6 +118,62 @@
   </div>
 <% } %>
   <p>Drafts you already saved stay in <a href="/participant#questions">your workspace</a>.</p>
+<% } else if (locked) { %>
+  <section class="question-status question-status--<%= mode %>" aria-labelledby="question-stage">
+    <h2 class="question-status__title" id="question-stage"><%= stageLabels[mode] %></h2>
+<% if (mode === "approved") { %>
+    <p>Approved <%= fmt.dateTime(consent.approvedAt) %>. This version is locked. It has not entered DOC review or been sent.</p>
+    <p><strong>Staff must submit it for DOC review by:</strong> <%= fmt.dateTime(consent.expiresAt) %></p>
+    <p>The original window is 24 hours. If an authorized COIII at your facility enters it into DOC review in time, your approval stays valid through review. If the window passes first, nothing is sent and you can approve it again.</p>
+<% } else if (mode === "expired") { %>
+<% if (consent) { %>
+    <p>Your approval from <%= fmt.dateTime(consent.approvedAt) %> expired at <%= fmt.dateTime(consent.expiresAt) %> before staff submitted it. Nothing was sent.</p>
+<% } else { %>
+    <p>Your approval can no longer be used. Nothing was sent.</p>
+<% } %>
+    <p>Your question is kept. To send it, review and approve it again, or make changes first.</p>
+<% } else { %>
+    <p>An authorized COIII entered your question into DOC review on <%= fmt.dateTime(review.submittedAt) %>. It has not been sent to the program.</p>
+    <p>DOC staff review it before anything is delivered. This question no longer changes here, and withdrawing it isn't available in SteadRoute yet.</p>
+<% } %>
+  </section>
+<% if (program) { %>
+  <h2 class="question-section-title">Recipient</h2>
+  <dl class="profile-facts">
+    <div class="profile-facts__row"><dt>Program</dt><dd><%= program.programName %></dd></div>
+    <div class="profile-facts__row"><dt>Location</dt><dd><%= program.organizationName %> · <%= program.city %>, <%= program.state %></dd></div>
+  </dl>
+<% } %>
+  <h2 class="question-section-title"><%= mode === "submitted" ? "Your submitted question" : "Your approved question" %></h2>
+  <dl class="profile-facts">
+    <div class="profile-facts__row"><dt>Topic</dt><dd><%= topicLabel(values.topic) %></dd></div>
+    <div class="profile-facts__row"><dt>Question</dt><dd class="question-text"><%= values.question %></dd></div>
+  </dl>
+<% if (unsaved) { %>
+  <div class="field">
+    <label class="field__label" for="unsaved">Your unsaved text</label>
+    <p class="field__hint" id="unsaved-hint">Copy it if you want to keep it. It was not saved.</p>
+    <textarea class="input" id="unsaved" rows="6" readonly aria-describedby="unsaved-hint"><%= unsaved.question %></textarea>
+  </div>
+<% } %>
+<% if (mode === "approved") { %>
+  <p class="question-private">Facility staff can see that you approved a question to this program and its topic, so they can submit it for DOC review. The program can't see it.</p>
+<% } else if (mode === "submitted") { %>
+  <p class="question-private">DOC reviewers at your facility can read this question as part of review. The program can't see it yet.</p>
+<% } %>
+<% if (changesCsrf) { %>
+  <div class="form-actions">
+<% if (reviewUrl) { %>
+    <a class="button button--primary" href="<%= reviewUrl %>">Review and approve again</a>
+<% } %>
+    <form method="post" action="/participant/questions/<%= draft.id %>/changes#question-status" class="inline-form">
+      <input type="hidden" name="csrf" value="<%= changesCsrf %>">
+      <input type="hidden" name="consent" value="<%= consent.id %>">
+      <button class="button button--secondary" type="submit">Make changes</button>
+    </form>
+  </div>
+  <p class="results__note"><%= mode === "approved" ? "Make changes withdraws this approval before you edit. Nothing has been sent." : "Make changes turns this back into a draft you can edit. Nothing has been sent." %></p>
+<% } %>
 <% } else { %>
   <dl class="profile-facts">
     <div class="profile-facts__row"><dt>Topic</dt><dd><%= topicLabel(values.topic) %></dd></div>
@@ -123,7 +190,7 @@
   <p><a class="button button--secondary" href="<%= discardUrl %>">Discard draft</a></p>
 <% } %>
   <section class="question-session" data-participant-session data-session-expiry-url="/participant" data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" aria-label="Session">
-    <p class="results__note">Your session ends after five minutes without activity or after two hours. Saving your draft counts as activity.</p>
+    <p class="results__note">Your session ends after five minutes without activity or after two hours. Saving, approving or making changes counts as activity.</p>
     <p role="status" data-session-warning data-warning-message="<%= warningMessage %>"><% if (expiresIn <= warningMs) { %><%= warningMessage %><% } %></p>
     <noscript><p>Automatic expiry warnings need JavaScript. The time limits still apply.</p></noscript>
   </section>
