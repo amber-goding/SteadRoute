@@ -719,7 +719,9 @@ describe("draft data integrity", () => {
     const { w } = await started(t);
     const draft = await draftRow(w);
     await assert.rejects(w.db.listingVersion.update({ where: { id: draft.id }, data: { lastValidConfirmationAt: new Date() } }), /listing_versions_open_version_check|check/i);
-    await assert.rejects(w.db.listingVersion.create({ data: { programLocationId: LOCATION, versionNumber: 50, listingType: "PROVIDER_MANAGED", status: "DRAFT" } }), /one_open_draft|Unique/i);
+    // A second revision draft (with the same base) is refused by the one-open-draft index. A draft with no base version on
+    // a published location is refused even earlier, by the first-listing guard (test/provider-first-listing.test.js).
+    await assert.rejects(w.db.listingVersion.create({ data: { programLocationId: LOCATION, versionNumber: 50, listingType: "PROVIDER_MANAGED", status: "DRAFT", baseVersionId: draft.baseVersionId } }), /one_open_draft|Unique/i);
     assert.equal(await drafts(w), 1);
   });
 });

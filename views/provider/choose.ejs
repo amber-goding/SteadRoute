@@ -2,6 +2,7 @@
 <section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
   <h1>Choose a program</h1>
   <p>Only programs where you currently hold a verified provider role are listed.</p>
+  <% if (!programs.length) { %><p>You don't hold a role for any program yet.</p><% } %>
   <ul class="staff-list">
     <% for (const program of programs) { %>
     <li class="staff-row">
@@ -10,6 +11,15 @@
     </li>
     <% } %>
   </ul>
+  <% if (locals.organizations && organizations.length) { %>
+  <h2>Add a program</h2>
+  <p class="reference">As an organization-wide provider manager you can record a new program and its Arizona location. Nothing is published until its first listing is reviewed.</p>
+  <ul class="staff-list">
+    <% for (const organization of organizations) { %>
+    <li class="staff-row"><a class="action-link" href="/provider/organizations/<%= organization.id %>/programs/new">Add a program to <%= organization.name %></a></li>
+    <% } %>
+  </ul>
+  <% } %>
   <% if (restorations) { %><p><a class="action-link" href="/provider/restorations">Restore provider access</a></p><p><a class="action-link" href="/provider/reviews">Publication review</a></p><% } %>
   <p><a class="action-link" href="/professional">Return to professional workspace</a></p>
   <%- include("../professional/session-controls") %>

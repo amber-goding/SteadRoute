@@ -24,12 +24,13 @@ import { createWorkstationGrants } from "./workstation.js";
 // Enrollment scope choices from the database's fictional agencies, facilities and programs (no fixture file is read).
 // The startup guard has already refused any non-fictional record; the filter repeats that rule for the choices.
 export async function readEnrollmentChoices(db) {
-  const [agencies, facilities, programs] = await Promise.all([
+  const [agencies, facilities, programs, organizations] = await Promise.all([
     db.agency.findMany({ where: { isFictional: true }, select: { id: true, code: true, name: true } }),
     db.facility.findMany({ where: { isFictional: true, agency: { isFictional: true } }, select: { id: true, agencyId: true, code: true, name: true }, orderBy: [{ name: "asc" }, { id: "asc" }] }),
     db.program.findMany({ where: { organization: { isFictional: true } }, select: { id: true, name: true, organizationId: true }, orderBy: [{ name: "asc" }, { id: "asc" }] }),
+    db.organization.findMany({ where: { isFictional: true }, select: { id: true, legalName: true }, orderBy: [{ legalName: "asc" }, { id: "asc" }] }),
   ]);
-  return enrollmentChoices({ agencies, facilities, programs });
+  return enrollmentChoices({ agencies, facilities, programs, organizations });
 }
 
 // `getClient` and `db` come from src/db.js after the hosted startup guards pass. src/server.js passes no clock, so the

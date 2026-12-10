@@ -505,6 +505,8 @@ model Account {
   reentryProposals       ListingReentryProposal[]      @relation("ReentryProposer")
   waitPeriodsReviewed    ListingWaitPeriod[]           @relation("WaitReviewer")
   waitProposals          ListingWaitProposal[]         @relation("WaitProposer")
+  programsCreated        Program[]                     @relation("ProgramCreatedBy")
+  programLocationsCreated ProgramLocation[]            @relation("ProgramLocationCreatedBy")
 
   /// Agency + DOC number is unique when present (NULLs do not collide, so
   /// professional accounts are unaffected).
@@ -1285,14 +1287,18 @@ model Program {
   organizationId String          @map("organization_id") @db.Uuid
   name           String          @db.VarChar(200)
   category       ProgramCategory
+  /// The provider manager who recorded the program in SteadRoute; null for seeded and earlier rows.
+  createdById    String?         @map("created_by_id") @db.Uuid
   createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy         Account?           @relation("ProgramCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   programLocations  ProgramLocation[]
   accessAssignments AccessAssignment[]
 
   @@unique([organizationId, name])
+  @@index([createdById])
   @@map("programs")
 }
 
@@ -1349,10 +1355,13 @@ model ProgramLocation {
   participationStatus ParticipationStatus @default(RESEARCH_ONLY) @map("participation_status")
   inquiriesEnabled    Boolean             @default(false) @map("inquiries_enabled")
   applicationsEnabled Boolean             @default(false) @map("applications_enabled")
+  /// The provider manager who recorded this program-location; null for seeded and earlier rows.
+  createdById         String?             @map("created_by_id") @db.Uuid
   createdAt           DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   program         Program          @relation(fields: [programId], references: [id], onDelete: Restrict)
+  createdBy       Account?         @relation("ProgramLocationCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   location        Location         @relation(fields: [locationId], references: [id], onDelete: Restrict)
   listingVersions ListingVersion[]
   savedBy         ParticipantSavedProgram[]
@@ -1362,6 +1371,7 @@ model ProgramLocation {
 
   @@unique([programId, locationId])
   @@index([locationId])
+  @@index([createdById])
   @@map("program_locations")
 }
 
@@ -1462,7 +1472,9 @@ model ListingVersion {
 /// draft version's own columns, never a copy here. field_key is one of
 /// summary, publicPhone, publicWebsite, recurringCost, upfrontCost.
 /// CHECK: field_key is one of those five; revision >= 1. A trigger accepts a
-///        row only for a DRAFT version.
+///        row only for a DRAFT version, and another lets rows change or go only
+///        while that version is a DRAFT (migration 20261220120100). Nobody
+///        decides a submission naming a group whose recorded editor they are.
 model ListingDraftEdit {
   id               String   @id @default(uuid(7)) @db.Uuid
   listingVersionId String   @map("listing_version_id") @db.Uuid
@@ -1518,7 +1530,8 @@ enum ListingSubmissionOutcome {
 model ListingSubmission {
   id                    String                   @id @default(uuid(7)) @db.Uuid
   listingVersionId      String                   @map("listing_version_id") @db.Uuid
-  baseVersionId         String                   @map("base_version_id") @db.Uuid
+  /// Null for a first listing: nothing was published before it (migration 20261220120000).
+  baseVersionId         String?                  @map("base_version_id") @db.Uuid
   submittedRevision     Int                      @map("submitted_revision")
   submittedById         String                   @map("submitted_by_id") @db.Uuid
   submittedAt           DateTime                 @map("submitted_at") @db.Timestamptz(3)
@@ -1536,7 +1549,7 @@ model ListingSubmission {
   updatedAt             DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   listingVersion ListingVersion       @relation("SubmissionVersion", fields: [listingVersionId], references: [id], onDelete: Restrict)
-  baseVersion    ListingVersion       @relation("SubmissionBase", fields: [baseVersionId], references: [id], onDelete: Restrict)
+  baseVersion    ListingVersion?      @relation("SubmissionBase", fields: [baseVersionId], references: [id], onDelete: Restrict)
   submittedBy    Account              @relation("SubmissionSubmittedBy", fields: [submittedById], references: [id], onDelete: Restrict)
   decidedBy      Account?             @relation("SubmissionDecidedBy", fields: [decidedById], references: [id], onDelete: Restrict)
   checks         ListingReviewCheck[]

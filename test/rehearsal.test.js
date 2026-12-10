@@ -26,7 +26,6 @@ import { readLockOwner } from "../scripts/lib/rehearsal-lock.js";
 // npm command is in test/browser/local-rehearsal.test.js. Nothing here touches .rehearsal/, .env or another folder.
 const { ids } = fixtures;
 const SAGUARO = ids.facilities.saguaro;
-const CANYON = ids.programs.canyon;
 const temporary = (t, name) => {
   const dir = mkdtempSync(path.join(tmpdir(), `steadroute-${name}-`));
   t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
@@ -407,12 +406,14 @@ describe("local rehearsal: one process, two hosted entries, one fictional databa
 
     // Each person exists through enrollment with the roles the walkthrough needs and nothing else.
     const roles = async (key) => (await db.accessAssignment.findMany({ where: { account: { organizationalEmail: REHEARSAL_PEOPLE[key].email }, status: "ACTIVE" } }))
-      .map((a) => [a.permissionGroup, a.facilityId ?? a.programId ?? a.scopeType]);
+      .map((a) => [a.permissionGroup, a.facilityId ?? a.programId ?? a.organizationId ?? a.scopeType]);
     assert.deepEqual(await roles("coiii"), [["COIII", SAGUARO]]);
     assert.deepEqual(await roles("supervisor"), [["SUPERVISOR", SAGUARO]]);
     assert.deepEqual(await roles("reviewer"), [["DESIGNATED_REVIEWER", "PLATFORM"]]);
-    assert.deepEqual(await roles("manager"), [["PROVIDER_MANAGER", CANYON]]);
-    assert.deepEqual(await roles("editor"), [["LISTING_EDITOR", CANYON]]);
+    // The Canyon Path manager and editor cover the whole Canyon Path organization: Canyon Path Residence and any program the
+    // manager records later (first-time listing publication).
+    assert.deepEqual(await roles("manager"), [["PROVIDER_MANAGER", ids.organizations.canyon]]);
+    assert.deepEqual(await roles("editor"), [["LISTING_EDITOR", ids.organizations.canyon]]);
     for (const [key, person] of Object.entries(REHEARSAL_PEOPLE)) {
       const account = await db.account.findUnique({ where: { organizationalEmail: person.email }, include: { professionalCredential: true } });
       assert.equal(account.status, "ACTIVE", key);

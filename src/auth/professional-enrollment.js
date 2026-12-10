@@ -292,6 +292,7 @@ export function createProfessionalEnrollment({ db, choices, deliver, consumeAtte
       }
       if (c.scopeType === "FACILITY") requireAccess(await tx.facility.count({ where: { id: c.scopeId, status: "ACTIVE", agency: { status: "ACTIVE" } } }));
       if (c.scopeType === "PROGRAM") requireAccess(await tx.program.count({ where: { id: c.scopeId, organizationId: c.organizationId, organization: { status: "ACTIVE" } } }));
+      if (c.scopeType === "ORGANIZATION") requireAccess(await tx.organization.count({ where: { id: c.scopeId, status: "ACTIVE", isFictional: true } }));
       if (row.inviterId) requireAccess(canGrant(await principal(tx, row.inviterId, now), c.role, c.scopeId, c.organizationId));
       const provider = providerRoles.includes(c.role);
       const updates = {};
@@ -324,6 +325,7 @@ export function createProfessionalEnrollment({ db, choices, deliver, consumeAtte
       const grant = { accountId: target.id, permissionGroup: c.role, scopeType: c.scopeType,
         grantedById: actor.id, grantedAt: now, grantSource: "ACCOUNT", status: "ACTIVE", verificationReference: row.id };
       if (c.scopeType === "PROGRAM") grant.programId = c.scopeId;
+      if (c.scopeType === "ORGANIZATION") grant.organizationId = c.scopeId;
       if (c.scopeType === "FACILITY") grant.facilityId = c.scopeId;
       await tx.accessAssignment.create({ data: grant });
       await tx.account.update({ where: { id: target.id }, data: { status: "ACTIVE", activatedAt: now } });

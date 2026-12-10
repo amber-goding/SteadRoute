@@ -12,7 +12,7 @@
     <% for (const item of pending) { %>
     <li class="staff-row">
       <h3 class="staff-row__name"><a class="action-link" href="/provider/reviews/<%= item.versionId %>"><%= item.program %> · <%= item.city %>, <%= item.state %> · draft <%= item.number %></a></h3>
-      <p><%= item.providerManaged ? "Provider-managed listing" : "Reviewed research listing" %> · <%= item.organization %></p>
+      <p><%= item.first ? "First listing · nothing published for this location yet" : item.providerManaged ? "Provider-managed listing" : "Reviewed research listing" %> · <%= item.organization %></p>
       <p>Submitted by <%= item.submittedBy %> on <%= formatTime(item.submittedAt) %>. Changed: <%= item.groups.join(", ") %>.</p>
     </li>
     <% } %>

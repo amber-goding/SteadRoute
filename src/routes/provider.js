@@ -9,6 +9,7 @@ import {
   NOTE_LIMIT, WAIT_CHOICES, WAIT_CHOICE_LABELS, WAIT_DEFS, WAIT_ERROR_ORDER, choiceName, daysName, describeWaitStrings, echoWaits, noteName, supportName as waitSupportName, waitDiffers,
 } from "../provider/listing-waits.js";
 import { LIFECYCLE_LIMITS } from "../provider/listing-lifecycle.js";
+import { CATEGORIES, SETUP_LIMITS, echoSetup } from "../provider/program-setup.js";
 import { professionalCookiesFor, professionalSessionView } from "./professional.js";
 
 // Six fields at most (token, reason, confirmation, version) plus room for a spoofed field, which is ignored.
@@ -25,10 +26,14 @@ const decisionForm = express.urlencoded({ extended: false, limit: "4kb", paramet
 // Withdrawing from review or discarding a draft: the token, draft ID, submission ID, revision, a reason of up to 500
 // characters and the confirmation, with room for a spoofed field (ignored).
 const lifecycleForm = express.urlencoded({ extended: false, limit: "8kb", parameterLimit: 10 });
+// Recording a program: the token, name, category, city, ZIP code and the confirmation, with room for a spoofed field (ignored).
+const programForm = express.urlencoded({ extended: false, limit: "4kb", parameterLimit: 8 });
 const when = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Phoenix" });
 const day = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "America/Phoenix" });
 const formatTime = (value) => (value ? `${when.format(value)} MST` : "");
 const formatDay = (value) => (value ? day.format(value) : "");
+// What participants see while a draft is open: the published version, or nothing at all for a location's first listing.
+const participantsSee = (first) => (first ? "participants can't find this location until a designated reviewer publishes it" : "participants still see the published version");
 
 // Provider workspaces: the local fictional enrollment demo, behind the same approved workstation gate as the staff
 // workspaces, and the hosted web address, with authenticator sessions only. Scope comes only from the signed-in account's current,
@@ -61,9 +66,10 @@ export function providerRouter(auth, workspaces, config) {
   // One authorized program goes straight to it; several offer only the authorized choices.
   router.get("/", async (req, res) => {
     const destinations = await workspaces.destinations(sessionToken(req));
-    if (destinations.programs.length === 1 && !destinations.restorations) return res.redirect(303, `/provider/programs/${destinations.programs[0].id}`);
-    if (!destinations.programs.length && destinations.restorations) return res.redirect(303, "/provider/restorations");
-    if (!destinations.programs.length) throw notAvailable();
+    const setup = destinations.organizations.length > 0;
+    if (destinations.programs.length === 1 && !destinations.restorations && !setup) return res.redirect(303, `/provider/programs/${destinations.programs[0].id}`);
+    if (!destinations.programs.length && destinations.restorations && !setup) return res.redirect(303, "/provider/restorations");
+    if (!destinations.programs.length && !setup) throw notAvailable();
     return render(req, res, "provider/choose", async () => ({ pageTitle: "Choose a program", ...destinations }));
   });
 
@@ -78,6 +84,32 @@ export function providerRouter(auth, workspaces, config) {
   router.get("/programs/:programId/listing", (req, res) => listing(req, res));
   router.get("/programs/:programId/intake", (req, res) => intake(req, res));
   router.get("/programs/:programId/colleagues", (req, res) => colleagues(req, res));
+
+  // Recording a new program and its Arizona location: an organization-wide provider manager only, rechecked by the
+  // service on the page and again inside the transaction that writes. Nothing is published and no channel is turned on.
+  const programSetupView = (req, res, extra = {}) => render(req, res, "provider/program-new", async (token) => ({
+    pageTitle: "Add a program", organizationId: req.params.organizationId, ...await workspaces.programSetup(token, req.params.organizationId),
+    categories: CATEGORIES, limits: SETUP_LIMITS, typed: extra.typed ?? { name: "", category: "", city: "", postalCode: "", confirm: false },
+  }), extra);
+  router.get("/organizations/:organizationId/programs/new", (req, res) => programSetupView(req, res));
+  router.post("/organizations/:organizationId/programs/new", programForm, async (req, res) => {
+    const token = sessionToken(req);
+    const { organizationId } = req.params;
+    if (!token) throw new StaffProblem("session", "Your session ended.");
+    if (!sameSecret(req.body?.csrf, actionToken(`provider-program-new-${organizationId}`, token))) throw notAvailable();
+    let result;
+    try {
+      result = await workspaces.recordProgram({ token, organizationId, body: req.body });
+    } catch (error) {
+      if (!(error instanceof StaffProblem) || !["invalid", "changed"].includes(error.kind)) throw error;
+      return programSetupView(req, res, { status: error.kind === "invalid" ? 400 : 409, problem: error, typed: echoSetup(req.body) });
+    }
+    return render(req, res, "provider/overview", async (current) => ({
+      pageTitle: "Program workspace", programId: result.programId, ...await workspaces.overview(current, result.programId),
+    }), {
+      notice: `${result.name} in ${result.city}, AZ is recorded for ${result.organization}. It is not published: participants can't find it until a listing editor drafts its first listing and a designated reviewer publishes it. Inquiries and applications are off.${result.distance ? ` Distance searches will use ${result.distance}.` : " No stored reference point matches this place, so its distance stays unknown and it won't match a distance search."}`,
+    });
+  });
 
   // Listing drafts: one open draft per program-location, edited by listing editors only. The URL names a
   // candidate program and location; the service re-checks authority on every read and every save.
@@ -137,8 +169,10 @@ export function providerRouter(auth, workspaces, config) {
     }
   }
   router.post("/programs/:programId/listing/:locationId/draft/start", form, (req, res) => draftAction(req, res, "draft-start",
-    (token) => workspaces.startDraft({ token, programId: req.params.programId, locationId: req.params.locationId }),
-    (result) => `Draft ${result.number} started from the published listing. Participants still see the published version.`));
+    (token) => workspaces.startDraft({ token, programId: req.params.programId, locationId: req.params.locationId, kind: req.body.kind === "first" ? "first" : "revision" }),
+    (result) => (result.first
+      ? `First listing started as draft ${result.number}. It is not published, and participants can't find this location until a designated reviewer publishes it.`
+      : `Draft ${result.number} started from the published listing. Participants still see the published version.`)));
   router.post("/programs/:programId/listing/:locationId/draft/save", draftForm, (req, res) => draftAction(req, res, "draft-save",
     (token) => workspaces.saveDraft({
       token, programId: req.params.programId, locationId: req.params.locationId,
@@ -146,14 +180,16 @@ export function providerRouter(auth, workspaces, config) {
       revision: typeof req.body.revision === "string" ? req.body.revision : "", body: req.body, resolving: req.body.resolving === "1",
     }),
     (result) => (result.unchanged ? "Nothing was saved because nothing changed."
-      : `Draft saved. Changed: ${result.groups.join(", ")}. It is not published, and participants still see the published version.${result.groups.includes(GROUP_LABELS[REENTRY_GROUP]) ? " A reentry acceptance value you save is a proposal. It is not confirmed until a designated reviewer who did not propose it confirms it." : ""}${WAIT_DEFS.some((def) => result.groups.includes(GROUP_LABELS[def.group])) ? " A waiting period you save is a proposal. It is not confirmed until a designated reviewer who did not propose it confirms it." : ""}`)));
+      : `Draft saved. Changed: ${result.groups.join(", ")}. It is not published, and ${participantsSee(result.first)}.${result.groups.includes(GROUP_LABELS[REENTRY_GROUP]) ? " A reentry acceptance value you save is a proposal. It is not confirmed until a designated reviewer who did not propose it confirms it." : ""}${WAIT_DEFS.some((def) => result.groups.includes(GROUP_LABELS[def.group])) ? " A waiting period you save is a proposal. It is not confirmed until a designated reviewer who did not propose it confirms it." : ""}`)));
 
   router.post("/programs/:programId/listing/:locationId/draft/submit", submitForm, (req, res) => draftAction(req, res, "draft-submit",
     (token) => workspaces.submitDraft({
       token, programId: req.params.programId, locationId: req.params.locationId,
       draftId: typeof req.body.draftId === "string" ? req.body.draftId : "", revision: typeof req.body.revision === "string" ? req.body.revision : "", body: req.body,
     }),
-    (result) => `Draft ${result.number} submitted for review. Changed: ${result.groups.join(", ")}. It is locked while it is reviewed, and participants still see the published version.`,
+    (result) => (result.first
+      ? `First listing (draft ${result.number}) submitted for review with your whole-listing confirmation. Includes: ${result.groups.join(", ")}. It is locked while it is reviewed, and participants can't find it until it is published.`
+      : `Draft ${result.number} submitted for review. Changed: ${result.groups.join(", ")}. It is locked while it is reviewed, and participants still see the published version.`),
     // A whole-listing confirmation refused because the snapshot changed comes back unticked: it must be made again on what is shown.
     (body, error) => ({ evidenceTyped: echoEvidence(body), submitTyped: { attest: body?.attest === "yes", whole: body?.whole === "yes" && !error?.fields?.whole } })));
 
@@ -194,13 +230,15 @@ export function providerRouter(auth, workspaces, config) {
       token, programId: req.params.programId, locationId: req.params.locationId,
       draftId: stringField(req.body.draftId), submissionId: stringField(req.body.submissionId), revision: stringField(req.body.revision), body: req.body,
     }),
-    (result) => `Draft ${result.number} was withdrawn from review. It is editable again at revision ${result.revision}. Nothing was published, and participants still see the published version. To send it for review again, submit it again.`));
+    (result) => `Draft ${result.number} was withdrawn from review. It is editable again at revision ${result.revision}. Nothing was published, and ${participantsSee(result.first)}. To send it for review again, submit it again.`));
   router.post("/programs/:programId/listing/:locationId/draft/discard", lifecycleForm, (req, res) => lifecycleAction(req, res, "discard",
     (token) => workspaces.discardDraft({
       token, programId: req.params.programId, locationId: req.params.locationId,
       draftId: stringField(req.body.draftId), revision: stringField(req.body.revision), body: req.body,
     }),
-    (result) => `Draft ${result.number} was discarded. Nothing was published, and participants still see the published version. You can start a new draft from the current published version.`));
+    (result) => (result.first
+      ? `Draft ${result.number} was discarded. Nothing was published, and ${participantsSee(true)}. You can start a new, empty first listing for this location.`
+      : `Draft ${result.number} was discarded. Nothing was published, and participants still see the published version. You can start a new draft from the current published version.`)));
 
   // Publication review: designated reviewers only, rechecked on every read and every decision.
   const reviews =(req, res, extra) => render(req, res, "provider/reviews", async (token) => ({ pageTitle: "Publication review", ...await workspaces.reviews(token) }), extra);
@@ -231,10 +269,10 @@ export function providerRouter(auth, workspaces, config) {
   });
   router.post("/reviews/:versionId/request-changes", form, (req, res) => reviewAction(req, res, "review-changes",
     (token) => workspaces.requestChanges({ token, ...decision(req), reason: req.body.reason }),
-    (result) => `Changes requested for draft ${result.number}. It is back with the listing editors, and participants still see the published version.`));
+    (result) => `Changes requested for draft ${result.number}${result.first ? ", a first listing" : ""}. It is back with the listing editors, and ${participantsSee(result.first)}.`));
   router.post("/reviews/:versionId/publish", decisionForm, (req, res) => reviewAction(req, res, "review-publish",
     (token) => workspaces.publish({ token, ...decision(req), body: req.body }),
-    (result) => `Version ${result.number} is published for ${result.program}, replacing version ${result.previous}. The freshness clock follows ${CONFIRMATION_BASIS_LABELS[result.basis]}. Participation and inquiry and application settings are unchanged.${result.reentry ? ` You confirmed the proposed reentry acceptance, and participants now read: ${result.reentry.statement}.` : ""}${result.waits?.length ? ` You confirmed the proposed waiting periods for ${result.waits.map((w) => w.label.toLowerCase()).join(", ")}, with the support shown, and the typed values now carry your name.` : ""}`));
+    (result) => `${result.first ? `Version ${result.number} is published for ${result.program}, its first listing. Participants can now find it in search and open its profile.` : `Version ${result.number} is published for ${result.program}, replacing version ${result.previous}.`} The freshness clock follows ${CONFIRMATION_BASIS_LABELS[result.basis]}. Participation and inquiry and application settings are unchanged.${result.reentry ? ` You confirmed the proposed reentry acceptance, and participants now read: ${result.reentry.statement}.` : ""}${result.waits?.length ? ` You confirmed the proposed waiting periods for ${result.waits.map((w) => w.label.toLowerCase()).join(", ")}, with the support shown, and the typed values now carry your name.` : ""}`));
 
   const restorations = (req, res, extra) => render(req, res, "provider/restorations", async (token) => ({
     pageTitle: "Restore provider access", ...await workspaces.restorations(token),

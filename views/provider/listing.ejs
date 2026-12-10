@@ -12,7 +12,9 @@
     <% for (const item of listings) { %>
     <li class="staff-row">
       <h3 class="staff-row__name"><%= item.city %>, <%= item.state %></h3>
-      <% if (!item.published) { %>
+      <% if (!item.published && item.neverPublished) { %>
+        <p><strong>No listing has been published for this location.</strong> Participants can't find it in search or open its profile.</p>
+      <% } else if (!item.published) { %>
         <p>No published listing is visible to participants right now.</p>
       <% } else { %>
         <p>Published version <%= item.published.number %> · <%= item.published.providerManaged ? "Provider-managed listing" : "Reviewed research listing" %></p>
@@ -20,6 +22,7 @@
         <p>Last confirmed <%= formatDay(item.published.confirmedAt) %>. A review request is due after <%= formatDay(item.published.requestAt) %>; the listing is temporarily unpublished after <%= formatDay(item.published.unpublishAt) %> without a valid confirmation.</p>
         <% } else { %><p>No valid confirmation is recorded.</p><% } %>
       <% } %>
+      <% if (item.draft && item.draft.first) { %><p class="reference">The open draft is this location's first listing.</p><% } %>
       <% if (item.draft && item.draft.status === "DRAFT") { %>
         <% if (item.draft.changesRequested) { %><p><strong>A reviewer returned draft <%= item.draft.number %> with a reason.</strong> Open it to read the reason, edit and submit again.</p><% } %>
         <% if (item.draft.withdrawn) { %><p><strong>You withdrew draft <%= item.draft.number %> from review.</strong> It is editable again and must be submitted again to be reviewed.</p><% } %>
@@ -29,6 +32,8 @@
         <p><strong>Changes are in review.</strong> Draft <%= item.draft.number %> is locked while a designated reviewer decides it, and a new draft can't be started until then; an editor can withdraw it from review on the draft page. <a class="action-link" href="/provider/programs/<%= program.id %>/listing/<%= item.id %>/draft">View the submitted changes for <%= item.city %>, <%= item.state %></a></p>
       <% } else if (item.published) { %>
         <p><a class="action-link" href="/provider/programs/<%= program.id %>/listing/<%= item.id %>/draft">Start a draft for <%= item.city %>, <%= item.state %></a></p>
+      <% } else if (item.neverPublished) { %>
+        <p><a class="action-link" href="/provider/programs/<%= program.id %>/listing/<%= item.id %>/draft">Start the first listing for <%= item.city %>, <%= item.state %></a></p>
       <% } %>
     </li>
     <% } %>

@@ -118,7 +118,10 @@ export function proposalObserved(proposal) {
 // `met` says only that the data supports the check; the reviewer's own explicit confirmation is separate. When the
 // draft carries a reentry acceptance proposal, the proposal is what this publication would confirm, so it is judged
 // (with its support, as of `now`) in place of the carried-forward confirmed value.
-export function evaluateMinimums({ program, organization, location, reentry, reentryProposal = null, version, evidenceCount, now = new Date() }) {
+// `proposalSources` counts the editors' proposals in the draft (reentry acceptance, waiting periods) whose recorded support
+// still qualifies as of `now` (proposalSourceCount). Such support is a source like any evidence record, so it satisfies the
+// "legitimate contact or source" minimum on its own (PRD section 8: contact OR source).
+export function evaluateMinimums({ program, organization, location, reentry, reentryProposal = null, version, evidenceCount, proposalSources = 0, now = new Date() }) {
   const phone = visible(version.publicPhone);
   const website = visible(version.publicWebsite);
   const observedReentry = reentryObserved(reentry);
@@ -160,11 +163,17 @@ export function evaluateMinimums({ program, organization, location, reentry, ree
         observed: observedReentry,
       },
     CONTACT_OR_SOURCE: {
-      met: phone || website || evidenceCount > 0,
-      reason: "The listing has no public phone, no public website and no source evidence.",
-      observed: { publicPhone: phone, publicWebsite: website, evidenceRecords: evidenceCount },
+      met: phone || website || evidenceCount > 0 || proposalSources > 0,
+      reason: "The listing has no public phone, no public website and no source evidence, and no proposal in it has current support.",
+      observed: { publicPhone: phone, publicWebsite: website, evidenceRecords: evidenceCount, proposalSources },
     },
   };
+}
+
+// How many of a draft's proposals (a reentry acceptance proposal and waiting-period proposals) carry support that still
+// qualifies as of `now`, under the same entry rules as any evidence record. A Not yet confirmed proposal has no support.
+export function proposalSourceCount(proposals, now) {
+  return proposals.filter((p) => p && p.supportSourceType && supportEligibility(p, now).ok).length;
 }
 
 // ---- Evidence bound to a proposed value ----------------------------------------------------------------------
@@ -297,6 +306,17 @@ export function confirmationPlan({ listingType, base, confirmsWholeListing, subm
   }
   if (listingType === "RESEARCH" && reviewerWhole) applied = { at: now, basis: "REVIEWER_REVIEW" };
   return { ok: true, at: applied.at, basis: applied.basis, notes };
+}
+
+// A first listing has no earlier confirmation to carry forward. Its only valid confirmation is the provider's own
+// confirmation of the whole listing, made on the exact snapshot when the editor submitted it (required for a first
+// listing), so its freshness clock starts at the submission. It is refused once that confirmation is itself past the
+// 60-day window: publishing it would put an already-overdue listing in search, and review delay never refreshes it.
+export const FIRST_LISTING_EXPIRED = "The provider's whole-listing confirmation for this first listing is more than 60 days old, so it can't start the listing's freshness clock. Return it so an editor can confirm the whole listing again.";
+export function firstListingPlan({ confirmsWholeListing, submittedAt, now }) {
+  if (!confirmsWholeListing) return { ok: false, missing: true };
+  if (!isFresh({ lastValidConfirmationAt: submittedAt }, now)) return { ok: false, overdue: true };
+  return { ok: true, at: submittedAt, basis: "PROVIDER_ATTESTATION", notes: [] };
 }
 
 export const CONFIRMATION_BASIS_LABELS = Object.freeze({

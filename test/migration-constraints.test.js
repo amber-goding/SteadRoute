@@ -110,6 +110,25 @@ const returnToDraft = `UPDATE listing_versions SET status = 'DRAFT', revision = 
 const markWithdrawn = `UPDATE listing_submissions SET outcome = 'WITHDRAWN' WHERE id = '${submissionId}'`;
 const withdrawn = `${withdrawalEvent()}; ${returnToDraft}; ${markWithdrawn}`;
 const discard = `UPDATE listing_versions SET status = 'DISCARDED' WHERE id = '${reviewing}'`;
+// A first listing in review (id d1, no base version, revision 1), its submission (no base, with the whole-listing
+// confirmation by default) and its decisions. A first listing's clock starts at its submission, from the provider's
+// confirmation.
+const FIRST_EVER = "error without constraint: a first-listing draft is allowed only for a program-location that has never been published";
+const FIRST_RECORDER = "error without constraint: nobody decides a first listing for a program or location they recorded";
+const firstInReview = listing("version_number, status, revision", "1, 'IN_REVIEW', 1").replace("gen_random_uuid()", `'${reviewing}'`);
+const firstSubmissionRow = ({ whole = WHOLE, by = S1 } = {}) =>
+  `INSERT INTO listing_submissions (id, listing_version_id, base_version_id, submitted_revision, submitted_by_id, submitted_at, attestation_confirmed, changed_fields, confirms_whole_listing, confirmed_snapshot_digest, updated_at) VALUES ('${submissionId}', '${reviewing}', NULL, 1, '${by}', now(), true, ARRAY['summary'], ${whole}, now())`;
+const firstSubmission = (options) => `${firstInReview}; ${firstSubmissionRow(options)}`;
+const decideFirst = (set) => `UPDATE listing_submissions SET ${set} WHERE id = '${submissionId}'`;
+const firstPublishing = ({ basis = "PROVIDER_ATTESTATION", at = "submitted_at", by = S2 } = {}) =>
+  `outcome = 'PUBLISHED', decided_by_id = '${by}', decided_at = now(), applied_confirmation_at = ${at}, confirmation_basis = '${basis}'`;
+const firstReturned = `outcome = 'CHANGES_REQUESTED', decided_by_id = '${S2}', decided_at = now(), decision_reason = 'Fictional: please add a source'`;
+// A draft d1 with an edit record for one field group by `who`, as the draft service writes it while the draft is editable.
+const editRow = (who, fieldKey) => `INSERT INTO listing_draft_edits (id, listing_version_id, field_key, editor_id, edited_at, revision, updated_at) VALUES (gen_random_uuid(), '${reviewing}', '${fieldKey}', '${who}', now(), 1, now())`;
+const editedBy = (who, fieldKey = "summary") => `${draft().replace("gen_random_uuid()", `'${reviewing}'`)}; ${editRow(who, fieldKey)}`;
+const firstDraftEditedBy = (who) => `${listing("version_number, status", "1, 'DRAFT'").replace("gen_random_uuid()", `'${reviewing}'`)}; ${editRow(who, "summary")}`;
+const ENTERED = "error without constraint: nobody decides a listing submission containing a value they entered";
+const LOCKED_EDITS = "error without constraint: listing_draft_edits change only while their listing version is a DRAFT";
 const REQUIRED =["IDENTITY", "ARIZONA_LOCATION", "CATEGORY", "REENTRY_ACCEPTANCE", "CONTACT_OR_SOURCE", "CHANGES_AND_EVIDENCE"];
 const allChecks = (keys = REQUIRED) => keys.map((key) => reviewCheck(key)).join("; ");
 const evidence = (cols, vals) =>
@@ -273,9 +292,9 @@ const GROUPS = {
     ["published without confirmation date", listing("version_number, status, reviewed_by_id, reviewed_at, published_by_id, published_at", `1,'PUBLISHED','${S1}',now(),'${S1}',now()`), "listing_versions_published_review_check"],
     ["unpublished without unpublished_at", listing("version_number, status", "1,'UNPUBLISHED'"), "listing_versions_unpublished_at_check"],
     ["a draft started from the published version", draft(), null],
-    ["a second draft for one program-location", `${draft()}; ${listing("version_number, status", "3,'DRAFT'")}`, "listing_versions_one_open_draft_per_program_location"],
-    ["a draft beside a version in review", `${draft()}; ${listing("version_number, status", "3,'IN_REVIEW'")}`, "listing_versions_one_open_draft_per_program_location"],
-    ["a new draft after the first left the open states", `${draft().replace("'DRAFT'", "'REJECTED'")}; ${listing("version_number, status", "3,'DRAFT'")}`, null],
+    ["a second draft for one program-location", `${draft()}; ${listing("version_number, status, base_version_id", `3,'DRAFT','${id("b0")}'`)}`, "listing_versions_one_open_draft_per_program_location"],
+    ["a draft beside a version in review", `${draft()}; ${listing("version_number, status, base_version_id", `3,'IN_REVIEW','${id("b0")}'`)}`, "listing_versions_one_open_draft_per_program_location"],
+    ["a new draft after the first left the open states", `${draft().replace("'DRAFT'", "'REJECTED'")}; ${listing("version_number, status, base_version_id", `3,'DRAFT','${id("b0")}'`)}`, null],
     ["a draft with a publication date", draft(", published_at, published_by_id", `, now(), '${S1}'`), "listing_versions_open_version_check"],
     ["a draft with a confirmation date", draft(", last_valid_confirmation_at", ", now()"), "listing_versions_open_version_check"],
     ["a draft with a review", draft(", reviewed_at, reviewed_by_id", `, now(), '${S1}'`), "listing_versions_draft_unreviewed_check"],
@@ -394,11 +413,52 @@ const GROUPS = {
     ["a discarded version carrying a publication date", `${draftD1}; ${lifecycleEvent()}; UPDATE listing_versions SET status = 'DISCARDED', published_at = now(), published_by_id = '${S1}' WHERE id = '${reviewing}'`, "listing_versions_discarded_check"],
     ["a discarded version carrying a confirmation date", `${draftD1}; ${lifecycleEvent()}; UPDATE listing_versions SET status = 'DISCARDED', last_valid_confirmation_at = now() WHERE id = '${reviewing}'`, "listing_versions_discarded_check"],
     ["a discarded version carrying a review", `${draftD1}; ${lifecycleEvent()}; UPDATE listing_versions SET status = 'DISCARDED', reviewed_at = now(), reviewed_by_id = '${S1}' WHERE id = '${reviewing}'`, "listing_versions_discarded_check"],
-    ["a discarded version with no base version", listing("version_number, status", "2, 'DISCARDED'"), "listing_versions_discarded_check"],
+    // A discarded first-listing draft has no base version (migration 20261220120000); it still carries no publication data.
+    ["a discarded first-listing draft with no base version", listing("version_number, status", "2, 'DISCARDED'"), null],
+    ["a discarded first-listing draft carrying a publication date", listing("version_number, status, published_at, published_by_id", `2, 'DISCARDED', now(), '${S1}'`), "listing_versions_discarded_check"],
     ["editing a lifecycle event", `${draftD1}; ${lifecycleEvent()}; UPDATE listing_lifecycle_events SET reason = 'Fictional: rewritten'`, "error without constraint: listing_lifecycle_events is append-only"],
     ["deleting a lifecycle event", `${draftD1}; ${lifecycleEvent()}; DELETE FROM listing_lifecycle_events`, "error without constraint: listing_lifecycle_events is append-only"],
   ],
   // CHECK constraints run alphabetically: conditions, support, unknown, url. Each rejected case breaks one rule.
+  // First-time provider listings (migration 20261220120000): a DRAFT or IN_REVIEW version with no base version is a first
+  // listing, allowed only while the program-location was never published. Its submission has no base, needs the provider's
+  // whole-listing confirmation, starts the clock at the submission, and is decided by nobody who recorded the program or
+  // the location. Q1 has no published version in BASE.
+  "first-time provider listings": [
+    ["a first-listing draft on a location never published", listing("version_number, status", "1, 'DRAFT'"), null],
+    ["a first-listing draft after only a discarded draft", `${listing("version_number, status", "1, 'DISCARDED'")}; ${listing("version_number, status", "2, 'DRAFT'")}`, null],
+    ["a draft with no base version on a published location", `${draftBase}; ${listing("version_number, status", "2, 'DRAFT'")}`, FIRST_EVER],
+    ["a version in review with no base version on a published location", `${draftBase}; ${listing("version_number, status", "2, 'IN_REVIEW'")}`, FIRST_EVER],
+    ["a draft with no base version after a superseded version", `${published(1, "SUPERSEDED")}; ${listing("version_number, status", "2, 'DRAFT'")}`, FIRST_EVER],
+    ["a draft with no base version after an unpublished version", `${listing("version_number, status, reviewed_by_id, reviewed_at, published_by_id, published_at, last_valid_confirmation_at, unpublished_at", `1, 'UNPUBLISHED', '${S1}', now(), '${S1}', now(), now(), now()`)}; ${listing("version_number, status", "2, 'DRAFT'")}`, FIRST_EVER],
+    ["returning a first listing from review to a draft", `${firstSubmission()}; ${decideFirst(firstReturned)}; UPDATE listing_versions SET status = 'DRAFT', revision = 2 WHERE id = '${reviewing}'`, null],
+    ["a first-listing submission with the whole-listing confirmation", firstSubmission(), null],
+    ["a first-listing submission without the whole-listing confirmation", firstSubmission({ whole: "false, NULL" }), "listing_submissions_first_listing_whole_check"],
+    ["a submission naming a base version for a first-listing draft", `${firstInReview}; ${submissionRow({ whole: WHOLE })}`, "error without constraint: listing_submissions must name the draft's base version and revision"],
+    ["publishing a first listing from the provider's whole-listing confirmation at submission", `${firstSubmission()}; ${reentryRow()}; ${allChecks()}; ${decideFirst(firstPublishing())}`, null],
+    ["publishing a first listing with a carried-forward date", `${firstSubmission()}; ${reentryRow()}; ${allChecks()}; ${decideFirst(firstPublishing({ basis: "CARRIED_FORWARD" }))}`, "listing_submissions_first_listing_clock_check"],
+    ["publishing a first listing with a clock started after the submission", `${firstSubmission()}; ${reentryRow()}; ${allChecks()}; ${decideFirst(firstPublishing({ at: "submitted_at + interval '1 day'" }))}`, "listing_submissions_first_listing_clock_check"],
+    ["publishing a first listing after another version was published for the location", `${firstSubmission()}; ${published(7, "PUBLISHED")}; ${reentryRow()}; ${allChecks()}; ${decideFirst(firstPublishing())}`, "error without constraint: a first listing is published only while its program-location has never been published"],
+    ["publishing a first listing with reentry acceptance unrecorded", `${firstSubmission()}; ${allChecks()}; ${decideFirst(firstPublishing())}`, GUARD_REENTRY],
+    ["publishing a first listing with five of six checks", `${firstSubmission()}; ${reentryRow()}; ${allChecks(REQUIRED.slice(1))}; ${decideFirst(firstPublishing())}`, "error without constraint: a listing submission is published only after every required review check is recorded"],
+    ["publishing a first listing by the reviewer who recorded the program", `UPDATE programs SET created_by_id = '${S2}'; ${firstSubmission()}; ${reentryRow()}; ${allChecks()}; ${decideFirst(firstPublishing())}`, FIRST_RECORDER],
+    ["returning a first listing by the reviewer who recorded the location", `UPDATE program_locations SET created_by_id = '${S2}'; ${firstSubmission()}; ${decideFirst(firstReturned)}`, FIRST_RECORDER],
+    ["deciding a first listing recorded by someone else", `UPDATE programs SET created_by_id = '${S1}'; UPDATE program_locations SET created_by_id = '${S1}'; ${firstSubmission()}; ${decideFirst(firstReturned)}`, null],
+    ["giving a first listing's submission a base version afterwards", `${firstSubmission()}; ${listing("version_number, status", "9, 'REJECTED'").replace("gen_random_uuid()", `'${id("c7")}'`)}; UPDATE listing_submissions SET base_version_id = '${id("c7")}' WHERE id = '${submissionId}'`, "error without constraint: a listing submission's content cannot change after it is submitted"],
+    ["recording a revision submission without a base version", `${inReview}; ${firstSubmissionRow()}`, "error without constraint: listing_submissions must name the draft's base version and revision"],
+  ],
+  // Independent review of the exact submitted values (migration 20261220120100): nobody decides a submission naming a
+  // field group whose recorded editor they are, and the edit records are fixed once their draft leaves editing.
+  "review of entered values": [
+    ["returning a submission whose submitted value the reviewer entered", `${editedBy(S2)}; ${toReview}; ${submissionRow()}; ${decide(returned)}`, ENTERED],
+    ["publishing a submission whose submitted value the reviewer entered", `${editedBy(S2)}; ${toReview}; ${submissionRow()}; ${reentryRow()}; ${allChecks()}; ${decide(publishing())}`, ENTERED],
+    ["returning a first listing whose submitted value the reviewer entered", `${firstDraftEditedBy(S2)}; ${toReview}; ${firstSubmissionRow()}; ${decideFirst(firstReturned)}`, ENTERED],
+    ["deciding a submission whose values someone else entered", `${editedBy(S1)}; ${toReview}; ${submissionRow()}; ${decide(returned)}`, null],
+    ["deciding when the reviewer's edit is for a field that was not submitted", `${editedBy(S2, "publicPhone")}; ${toReview}; ${submissionRow()}; ${decide(returned)}`, null],
+    ["changing who entered a value while it is in review", `${editedBy(S1)}; ${toReview}; ${submissionRow()}; UPDATE listing_draft_edits SET editor_id = '${S2}'`, LOCKED_EDITS],
+    ["removing an edit record while it is in review", `${editedBy(S2)}; ${toReview}; ${submissionRow()}; DELETE FROM listing_draft_edits`, LOCKED_EDITS],
+    ["changing an edit record while the draft is editable", `${editedBy(S1)}; UPDATE listing_draft_edits SET editor_id = '${S2}'`, null],
+  ],
   "typed reentry acceptance": [
     ["accepted, with reviewer and support", reentering(), null],
     ["accepted with a public webpage as support", reentering({ type: "'PUBLIC_WEBPAGE'", url: "'https://example.org/fictional-program'" }), null],

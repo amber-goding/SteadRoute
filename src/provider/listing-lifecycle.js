@@ -75,7 +75,7 @@ export async function withdrawSubmission(tx, actor, location, now, { draftId, su
   if (returned.count !== 1) throw changed("These changes changed while they were being withdrawn. Nothing was withdrawn.");
   const closed = await tx.listingSubmission.updateMany({ where: { id: pending.id, outcome: "PENDING" }, data: { outcome: "WITHDRAWN" } });
   if (closed.count !== 1) throw changed("These changes were decided while they were being withdrawn. Nothing was withdrawn.");
-  return { action: "withdraw", number: version.versionNumber, revision: next };
+  return { action: "withdraw", number: version.versionNumber, revision: next, first: !version.baseVersionId };
 }
 
 // ---- Discard --------------------------------------------------------------------------------------------------
@@ -115,7 +115,7 @@ export async function discardDraft(tx, actor, location, now, { draftId, revision
   await tx.listingReentryProposal.updateMany({ where: { listingVersionId: draft.id, withdrawnAt: null }, data: { withdrawnAt: now } });
   // So are its waiting-period proposals, one per activity at most.
   await tx.listingWaitProposal.updateMany({ where: { listingVersionId: draft.id, withdrawnAt: null }, data: { withdrawnAt: now } });
-  return { action: "discard", number: draft.versionNumber };
+  return { action: "discard", number: draft.versionNumber, first: !draft.baseVersionId };
 }
 
 // ---- What the draft page shows -----------------------------------------------------------------------------------

@@ -47,7 +47,7 @@
   <% } else { %>
   <h2>Draft <%= draft.number %></h2>
   <dl class="staff-facts">
-    <dt>Started from</dt><dd>Published version <%= draft.baseNumber ?? "(unknown)" %><% if (draft.startedBy) { %>, by <%= draft.startedBy %> on <%= formatTime(draft.startedAt) %><% } %></dd>
+    <dt>Started from</dt><dd><%= draft.baseNumber ? "Published version " + draft.baseNumber : "Nothing: this is the location's first listing" %><% if (draft.startedBy) { %>, by <%= draft.startedBy %> on <%= formatTime(draft.startedAt) %><% } %></dd>
     <dt>Saved revision</dt><dd><%= draft.revision %><% if (draft.lastEditedBy) { %> · last saved by <%= draft.lastEditedBy %> on <%= formatTime(draft.lastEditedAt) %><% } %></dd>
     <dt>Changes proposed</dt><dd><%= draft.changedCount %> field group<%= draft.changedCount === 1 ? "" : "s" %>, not published</dd>
     <% if (withdrawing) { %><dt>In review</dt><dd>Submitted by <%= review.submittedBy ?? "an editor" %><% if (review.submittedAt) { %> on <%= formatTime(review.submittedAt) %><% } %>, waiting for a designated reviewer</dd><% } %>
@@ -65,14 +65,14 @@
     <li>A reviewer reading it is told you withdrew it, and any decision form they already have stops working. Nothing is published.</li>
     <li>To send it for review again you must submit it again: its evidence is checked again, you give a new accuracy confirmation, and a whole-listing confirmation, if you want one, must be made again on the exact version shown then. Nothing from this submission carries over as approval.</li>
     <li>The submission, its evidence and its history are kept. The withdrawal records your name, the time and your reason.</li>
-    <li>Withdrawing does not publish anything, renew the listing's confirmation, or change program participation, inquiries or applications. Participants keep seeing the published version.</li>
+    <li>Withdrawing does not publish anything, renew the listing's confirmation, or change program participation, inquiries or applications. <%= draft.first ? "Participants still can't find this location until a first listing is published." : "Participants keep seeing the published version." %></li>
   </ul>
   <% } else { %>
   <ul>
     <li>The draft is closed. Its proposed changes are not published and are not shown again as current, in the editor or to reviewers.</li>
     <li>The listing's open-draft slot is released. A new draft starts from the <strong>currently published</strong> version, <%= published ? "version " + published.number : "when one is published" %>. Nothing is rebased: the proposed changes, the evidence recorded for them and any earlier approval or whole-listing confirmation do not transfer.</li>
     <li>The draft, its earlier submissions and decisions, and its evidence are kept for the record, with your name, the time and your reason. Discarding is final: a discarded draft cannot be reopened.</li>
-    <li>Discarding does not publish anything, renew the listing's confirmation, or change program participation, inquiries or applications. Participants keep seeing the published version.</li>
+    <li>Discarding does not publish anything, renew the listing's confirmation, or change program participation, inquiries or applications. <%= draft.first ? "Participants still can't find this location until a first listing is published." : "Participants keep seeing the published version." %></li>
   </ul>
   <% } %>
 

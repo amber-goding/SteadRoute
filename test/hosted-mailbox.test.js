@@ -344,7 +344,7 @@ describe("hosted presenter mailbox: enrollment authority by address", () => {
     assert.doesNotMatch(manage.html, /value="(?:COIII|SUPERVISOR)-/, "no facility staff role is offered on web");
     assert.doesNotMatch(manage.html, new RegExp(escape(waiting.email)), "the COIII's enrollment is not offered for a decision on web");
     const panel = await s.web.services.professionalEnrollment.list(mixed.cookie(WEB_SESSION));
-    assert.ok(panel.invitations.length > 0 && panel.invitations.every((c) => c.scopeType === "PLATFORM" || c.scopeType === "PROGRAM"));
+    assert.ok(panel.invitations.length > 0 && panel.invitations.every((c) => ["PLATFORM", "PROGRAM", "ORGANIZATION"].includes(c.scopeType)));
     assert.equal(panel.cases.some((c) => c.id === waitingCase.id), false);
     // The form stays open in this browser for the rest of the case. Each post carries this browser's valid form token for
     // its action (the page renders no review form when no case is offered), so only the service's checks can refuse it.

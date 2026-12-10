@@ -13,6 +13,8 @@
 // 5. The administrator invites the designated SteadRoute reviewer, who completes authenticator setup. The reviewer
 //    invites the Canyon Path manager, who completes authenticator setup and invites the Canyon Path listing editor; the
 //    reviewer verifies the editor and the manager grants the verified role. The editor completes authenticator setup.
+//    Both provider roles cover the whole Canyon Path organization, so they cover Canyon Path Residence and any program
+//    the manager records later (the first-listing walkthrough in docs/BUILD_STATUS.md).
 // 6. Every prepared session signs out.
 //
 // Nothing here writes to the database directly, bypasses a permission, consent or review rule, or touches Participant
@@ -23,25 +25,25 @@
 import { randomInt } from "node:crypto";
 import { Secret, TOTP } from "otpauth";
 import * as fixtures from "../../prisma/seed-data.js";
-import { facilityChoiceKey } from "../../src/services.js";
+import { facilityChoiceKey, organizationChoiceKey } from "../../src/services.js";
 import { isCommonPassword } from "../../src/auth/password-policy.js";
 import { validProfessionalPassword } from "../../src/auth/secrets.js";
 import { ADMINISTRATOR_EMAIL } from "./hosted-init.js";
 import { formClient, formValue, pageText } from "./form-client.js";
 
 const SAGUARO = fixtures.ids.facilities.saguaro;
-const CANYON = fixtures.ids.programs.canyon;
+const CANYON_ORGANIZATION = fixtures.ids.organizations.canyon;
 
 // The rehearsal's people. `live` marks the accounts the presenter uses on screen; the others exist only because the
 // ordinary enrollment chain needs them (an administrator invites supervisors and reviewers, a supervisor invites COIIIs,
 // a reviewer invites provider managers, and a manager invites listing editors).
 export const REHEARSAL_PEOPLE = Object.freeze({
   coiii: Object.freeze({ label: "Saguaro COIII", email: "rehearsal.coiii@fictional-demo.example", name: "Fictional Saguaro COIII", entry: "doc", authenticator: false, live: true }),
-  editor: Object.freeze({ label: "Canyon Path listing editor", email: "rehearsal.editor@fictional-demo.example", name: "Fictional Canyon Path Editor", entry: "web", authenticator: true, live: true }),
+  editor: Object.freeze({ label: "Canyon Path listing editor (whole organization)", email: "rehearsal.editor@fictional-demo.example", name: "Fictional Canyon Path Editor", entry: "web", authenticator: true, live: true }),
   reviewer: Object.freeze({ label: "Designated SteadRoute reviewer", email: "rehearsal.reviewer@fictional-demo.example", name: "Fictional SteadRoute Reviewer", entry: "web", authenticator: true, live: true }),
   administrator: Object.freeze({ label: "First administrator (setup only)", email: ADMINISTRATOR_EMAIL, name: "Fictional administrator (H4 baseline)", entry: "web", authenticator: true, live: false }),
   supervisor: Object.freeze({ label: "Saguaro supervisor (setup only)", email: "rehearsal.supervisor@fictional-demo.example", name: "Fictional Saguaro Supervisor", entry: "doc", authenticator: false, live: false }),
-  manager: Object.freeze({ label: "Canyon Path manager (setup only)", email: "rehearsal.manager@fictional-demo.example", name: "Fictional Canyon Path Manager", entry: "web", authenticator: true, live: false }),
+  manager: Object.freeze({ label: "Canyon Path manager (whole organization; records new programs)", email: "rehearsal.manager@fictional-demo.example", name: "Fictional Canyon Path Manager", entry: "web", authenticator: true, live: true }),
 });
 
 // Recorded on every approval made here, so the enrollment history says what happened.
@@ -230,11 +232,11 @@ export async function prepareRehearsal({ web, doc, presenterKey, workstationSecr
   await approve(admin.browser, "Administrator", REHEARSAL_PEOPLE.reviewer);
   const reviewer = await signInWeb(REHEARSAL_PEOPLE.reviewer, reviewerPassword);
   await record("reviewer", { setupKey: reviewer.setupKey, recoveryCodes: reviewer.recoveryCodes });
-  const managerPassword = await enroll("manager", "Reviewer", reviewer.browser, `PROVIDER_MANAGER-${CANYON}`);
+  const managerPassword = await enroll("manager", "Reviewer", reviewer.browser, organizationChoiceKey("PROVIDER_MANAGER", CANYON_ORGANIZATION));
   await approve(reviewer.browser, "Reviewer", REHEARSAL_PEOPLE.manager);
   const manager = await signInWeb(REHEARSAL_PEOPLE.manager, managerPassword);
   await record("manager", { setupKey: manager.setupKey, recoveryCodes: manager.recoveryCodes });
-  const editorPassword = await enroll("editor", "Canyon Path manager", manager.browser, `LISTING_EDITOR-${CANYON}`);
+  const editorPassword = await enroll("editor", "Canyon Path manager", manager.browser, organizationChoiceKey("LISTING_EDITOR", CANYON_ORGANIZATION));
   await approve(reviewer.browser, "Reviewer", REHEARSAL_PEOPLE.editor);
   await approve(manager.browser, "Canyon Path manager", REHEARSAL_PEOPLE.editor);
   const editor = await signInWeb(REHEARSAL_PEOPLE.editor, editorPassword);

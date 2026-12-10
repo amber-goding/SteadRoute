@@ -4,6 +4,18 @@ Updated December 10, 2026.
 
 ## Current handoff
 
+**Final Codex review — ready to commit first-time provider listings on `codex/provider-first-listing`.** All three repairs verified. The presenter switcher is a separate change on this branch and awaits its own review. See [verification](#codex-re-review-after-repairs).
+
+**Local presenter workspace switcher (Claude, December 10): implemented, unstaged, awaiting review.**
+- Same branch, on top of the uncommitted first-listing slice below. Its paths are separate and listed in [its section](#local-presenter-workspace-switcher-december-10-ready-for-review).
+- Nothing in the application, authentication or role permissions changed.
+
+**First-time provider listing publication (Claude, December 10): implemented, repaired and reviewed, still unstaged.**
+- Writer: Claude (Opus 5.5). Branch `codex/provider-first-listing`, from `2e048a7`.
+- **DOC review decisions are committed as `2e048a7`.** That supersedes the "ready to commit on `codex/inquiry-doc-review-decisions`" wording below.
+- Details, checks and the exact rehearsal steps are in [the next section](#first-time-provider-listing-publication-december-10-ready-for-review). Owner decisions and assumptions are in [the decisions file](DECISIONS.md#first-time-provider-listing-publication---december-10-2026).
+- Nothing was provisioned, deployed, sent, staged or committed. `outputs/` and the two untracked landing previews were left alone.
+
 **Final Codex review — ready to commit on `codex/inquiry-doc-review-decisions`.** Verified grant-before-session locking, the check that the locked session still names that grant, and the final authorization recheck. Independent PowerShell runs of DOC review decisions, staff workspaces, the DOC review browser walkthrough, and the hosted workstation browser test passed 27 with zero failures and one PostgreSQL-only case skipped. PGlite tested the lock sequence and simulated revocation. The two-connection PostgreSQL race remains unverified. Next feature: first-time provider listing publication.
 
 **Workstation lock-order repair (Claude, December 10): repaired, unstaged, awaiting Codex re-review.** See [the repair](#workstation-lock-order-repair-claude-december-10) at the top of the DOC review section. Its real two-connection race case is written but did not run: no authorized PostgreSQL test database is configured here.
@@ -53,6 +65,185 @@ Active writer: Claude (Opus 5.5), H7 only (local three-workspace rehearsal). It 
 Amber approved a password-only exception for fictional DOC staff at the simulated facility workstation. Real DOC access policy, managed devices and network controls require agency approval. See [the access decision](DECISIONS.md#doc-facing-capstone-access---december-4-2026).
 
 Amber extended that exception to the one server-designated fictional administrator in the local enrollment demo, so invitations, approval and resets can be tested without an authenticator. See [the decision](DECISIONS.md#designated-demo-administrator-password-only-exception---december-4-2026).
+
+## Local presenter workspace switcher (December 10, ready for review)
+
+Prompt: a local presenter workspace switcher for the rehearsal, following docs/LOCAL_REHEARSAL.md.
+
+### What it is
+
+- **Command:** `npm run demo:switcher` (`scripts/switcher.js`, `scripts/lib/presenter-switcher.js`). It serves one page on 127.0.0.1:3109 and opens it as a small Chrome window, in the profile "SR Presenter" if it exists, otherwise Chrome's last-used profile.
+- **Buttons:**
+
+  | Button | Chrome profile | Opens |
+  | --- | --- | --- |
+  | Participant | SR Participant | `/participant` |
+  | Provider | SR Canyon Path editor | `/provider` |
+  | DOC workstation | SR DOC workstation | `/professional` on the DOC entry |
+  | Publication reviewer | SR SteadRoute reviewer | `/provider/reviews` |
+  | Participant sign-in (Saguaro), smaller | SR Participant | Saguaro's sign-in page |
+
+  Each button runs `chrome --profile-directory=<that profile's folder> <address>`, so an active session in that profile is reused and an ended one gets the application's own sign-in.
+- **Why the Participant button has a second action:** the hosted participant page tells a signed-out participant to use their facility's own link. Making it show the sign-in form would change the application, which the prompt ruled out.
+- **What it reads:**
+  - the running rehearsal's addresses from `runtime.json` (no secrets). It refuses anything but `http://127.0.0.1:<port>`, a stopped process, or a file left from an earlier run;
+  - the names of Chrome's profiles from Chrome's `Local State` (read-only).
+
+  It never reads the rehearsal's `private` folder, and it stores, prints and logs no credentials or cookies. It never creates or changes a Chrome profile; a missing or duplicated name is shown next to its button.
+- **Protection:** the page listens on 127.0.0.1 only and sets no cookie. A button works only with that run's random page token, sent from the page's own address (Host, Origin and Sec-Fetch-Site are checked), so another site can't make it open windows.
+- **Application:** unchanged. The DOC button opens the DOC entry like any other browser, so only the approved workstation grant opens it.
+
+Changed paths (all unstaged):
+- `scripts/switcher.js` (new) and `scripts/lib/presenter-switcher.js` (new);
+- `test/presenter-switcher.test.js` (new) and `test/browser/presenter-switcher.test.js` (new);
+- `package.json` (one script, `demo:switcher`);
+- `docs/LOCAL_REHEARSAL.md` (new "Workspace switcher (optional)" section);
+- this file.
+
+### Checks actually run
+
+| Command | Result |
+| --- | --- |
+| `node --test test/presenter-switcher.test.js` | 12 passed. Covers: the four destinations and exact Chrome arguments; profile-name and address checks; refusals for a wrong token, another origin, cross-site, an unknown action, another Host and a stopped rehearsal; a missing profile, missing Chrome and a failed Chrome start; no cookie; the command starting and stopping. |
+| `node --test test/browser/presenter-switcher.test.js` | 1 passed (Chrome, hosted web and DOC entries in-process). Separate browser contexts stand in for the four profiles. Keyboard-pressed buttons show, in order: signed-out sign-ins, and DOC refused without a grant; sessions reused after sign-in; sessions kept separate, with only the DOC profile holding the grant; the normal sign-in again after the idle limits. |
+| `node scripts/check-syntax.js` | 221/221 |
+| Manual: installed Chrome, headless, a temporary empty user data folder, the switcher's own arguments (`--profile-directory=Profile 7 <address>`) | Chrome started (exit 0) and loaded the address |
+
+A real-browser defect was found and fixed: `Referrer-Policy: no-referrer` made Chrome send `Origin: null` on the page's own buttons, which the origin check refused. It is now `same-origin`.
+
+### Limits (actual)
+
+- **Launcher substituted in the browser test:** contexts stood in for Chrome profiles. That Chrome opens the address in Amber's real, already-running profile window wasn't automated, because it would open windows in her own profiles.
+- **Editor and reviewer sessions in the browser test** were placed as a labeled fixture cookie (their fixture-made authenticator sessions). The hosted test composition's random authenticator key can't verify fixture-made authenticators. The participant and the DOC COIII signed in through the normal pages, and signed-out and expired cases used the real sign-in pages.
+- **Not performed:** Amber's own use of `npm run demo:switcher` with her four profiles, and any other OS or browser.
+- **Manager profile:** the first-listing walkthrough's "SR Canyon Path manager" profile has no button (the prompt named four).
+
+### Next
+
+Review. Then Amber runs `npm run demo:rehearse`, waits for **Ready.**, and runs `npm run demo:switcher` in a second window.
+
+## First-time provider listing publication (December 10, ready for review)
+
+Prompt: first-time provider listing publication (PRD §§8–10, AC11, wireframe 15). It stops at first publication. Provider verification, applications, AI drafting and deployment are deferred.
+
+The [review repairs](DECISIONS.md#first-time-listing-review-repairs---december-10-2026) add the `20261220120100_first_listing_review_repairs` migration. The repair requires an independent reviewer for ordinary listing fields as well as policy proposals. Current support for a proposal counts toward the contact-or-source requirement. The draft notices and the overview report the actual publication and channel states.
+
+### Codex re-review after repairs
+
+- A current public source supporting reentry acceptance can satisfy the contact-or-source check without another listing field. Stale support is refused. A reviewer who entered a submitted field is blocked from publishing or returning it, including for revisions. A separate reviewer can decide. The first-listing notices and each channel's displayed state were verified.
+- Independent runs: syntax 221/221, valid Prisma schema, first-listing suite 14/14, eight targeted reruns for draft lifecycle, publication and reentry, six targeted workspace and waiting-policy cases, and 7/7 Chrome checks. The migration constraints and populated upgrade passed in the broader run. Broader parallel tests reported memory-allocation and cryptography failures, so the affected workflow checks were rerun serially. The full app suite and real PostgreSQL remain unverified in this review.
+
+### Initial Codex review (before repairs)
+
+- A saved positive reentry proposal with a current public source and all other fields unknown was refused at submission (409). PRD §8 allows a legitimate contact **or** source. Check the proposal's eligible source at submission and publication without requiring unrelated fields.
+- A dual-role reviewer entered the first listing's public contact and rent, a separate editor proposed reentry acceptance and submitted, and the same reviewer successfully published (200). Apply the recorded independence rule to the exact submitted values, including ordinary listing fields, and verify that a separate reviewer can still decide.
+- First-draft save, withdrawal and discard were reproduced with success messages referring to a published listing that does not exist. The return message has the same wording by inspection. The overview also says listings are unbuilt and labels interactions available when both channels are off. Make those states accurate without changing the channel settings.
+- Independently passed: 221/221 syntax files, Prisma schema validation, 787 focused tests across first listing, provider drafts, publication, draft lifecycle, workspace scope, hosted mailbox, migrations and rehearsal, 22 enrollment/hosted-service/upgrade checks, and seven Chrome checks across first listing, publication review and draft lifecycle. Zero failed or skipped in those suites. Database-backed checks used local PGlite. No real PostgreSQL run.
+
+### What changed
+
+**Recording a program.**
+- An **organization-wide** provider manager of an active, fictional organization records a program (name, category) and its Arizona location: city, AZ, optional Arizona ZIP code. Pages: **Add a program to …** on `/provider` and on the program overview, at `/provider/organizations/:id/programs/new`.
+- No address or exact coordinates are collected. Public coordinates come from the stored demonstration reference point for the ZIP code or city (GENERALIZED); for an unlisted place they stay unknown.
+- The new program-location is PARTICIPATING with inquiries and applications off, and has no listing version.
+- Program-scoped managers, editors, reviewers, other organizations and the outside listener are refused (403). Duplicate names are refused, and simultaneous duplicates record one program.
+
+**Organization-wide enrollment.** Enrollment now offers organization-wide manager, listing editor and intake roles per fictional organization (`organizationChoiceKey`), under the existing grant rules. This is in both the local demo and the hosted composition (`readEnrollmentChoices`).
+
+**First listing.**
+- A listing editor for the program starts the location's **first listing**: a provider-managed DRAFT with no base version, empty, with every unknown Not yet confirmed. It is allowed only while the location was never published.
+- It uses the existing save, submit, withdraw, discard and review pages, with first-listing wording.
+- Submission needs:
+  - a supported accepts or accepts-with-conditions proposal;
+  - a legitimate contact or current source, including qualifying support for a policy proposal;
+  - evidence for each stated detail, other than policies with their own qualifying support;
+  - the attestation;
+  - the editor's whole-listing confirmation, which is required here.
+
+**Review and publication.**
+- The queue marks first listings, and the detail shows who recorded the program and location.
+- A different designated reviewer publishes version 1 in one transaction: the six checks, the confirmed reentry value and its wording, reviewed evidence and the decision. Nothing is superseded.
+- The clock starts at the submission, from the provider's confirmation. A confirmation older than 60 days blocks publication; the listing can only be returned.
+- The program's or location's recorder can't decide it; neither can the submitter or a proposer.
+- Participation, inquiries and applications are unchanged.
+
+**Visibility and the revision path.** Before publication, the catalog, Arizona search, distance search, comparison and the direct profile (404) don't show the location. After publication they do. From then on, only the existing revision workflow applies.
+
+**Rehearsal.** In new rehearsal folders, the Canyon Path manager and editor are organization-wide.
+
+**Migration** `20261220120000_first_listing_publication` (additive; see the decisions file).
+
+Changed paths (all unstaged):
+- **Code:** `prisma/schema.prisma`, the new migration folder, `src/services.js`, `src/auth/professional-enrollment.js`, `src/hosted/services.js`, `src/provider/program-setup.js` (new), `listing-drafts.js`, `listing-submissions.js`, `listing-review.js`, `listing-snapshot.js`, `workspaces.js`, `src/routes/provider.js`, `scripts/lib/rehearsal-prepare.js`.
+- **Views:** `views/provider/program-new.ejs` (new), `choose`, `overview`, `listing`, `draft`, `draft-lifecycle`, `review`, `reviews`.
+- **Tests:** `test/provider-first-listing.test.js`, `test/provider-first-listing-fixture.js` and `test/browser/provider-first-listing.test.js` (new). Updated: `test/migration-constraints.test.js`, `test/provider-listing-drafts.test.js`, `test/rehearsal.test.js`, `test/hosted-mailbox.test.js`, `test/prior-revision.js`.
+- **Docs:** `docs/DECISIONS.md`, this file.
+
+Existing tests changed, and why:
+- **Two draft-index cases** (`migration-constraints`, `provider-listing-drafts`) inserted a base-less second draft on a published location. The new guard now refuses that earlier, so they name the base to keep testing the one-open-draft index.
+- **"A discarded version with no base version"** is now accepted, because a first draft has none. A case still refuses a discarded draft carrying publication data.
+- **Fixed lists:** the mailbox test's allowed invitation scopes now include ORGANIZATION; the prior-revision upgrade's list of later migrations includes the new one.
+- **Rehearsal roles:** they are now organization-wide.
+
+### Checks actually run (PowerShell host, Git Bash, PGlite and Chrome)
+
+| Command | Result |
+| --- | --- |
+| `node --test test/provider-first-listing.test.js` | 12 passed, 0 failed |
+| `node --test test/browser/provider-first-listing.test.js` | 1 passed (keyboard: manager records the program → participant 5-mile search finds nothing, profile 404 → editor drafts, is refused without the whole-listing confirmation, submits → reviewer at 390 px is refused without checks, publishes → participant search finds it; profile shows unknowns and channels off; no page errors) |
+| `node --test test/migration-constraints.test.js` | all passed (new "first-time provider listings" group: 21 cases) |
+| `npm run check` | syntax 217/217; schema valid; 1,511 tests: 1,506 passed, 2 failed, 3 skipped (PostgreSQL-only races). Both failures were the fixed lists above. |
+| `node --test test/hosted-mailbox.test.js test/prior-revision-upgrade.test.js` (after the list updates) | 13 passed, 0 failed |
+| `node --test test/browser/provider-*.test.js test/browser/local-rehearsal.test.js` | 16 passed, 0 failed (existing revision, review, lifecycle, reentry and wait journeys, plus the rehearsal preparation with organization-wide people) |
+
+The full `npm run check` was not repeated after the two list fixes; only those two files were rerun.
+
+### Limits (actual, not assumed)
+
+- **Engine:** PGlite only, with one connection. The "simultaneous" duplicate-program, double-start and two-reviewer cases show serialized outcomes, not real contention. No real PostgreSQL or Neon run.
+- **Recording is fictional only.** Recording a program doesn't verify the organization. The provider is already verified (PRD §8 checks are deferred).
+- **Enrollment choices load at startup.** A program recorded later gets no program-scoped enrollment choice until restart; organization-wide roles cover it at once.
+- **Reference points:** coordinates use the hand-entered demonstration reference points. A city outside that list (for example Golden Valley) has unknown distance.
+- **Provider channel settings** remain off for a newly recorded location. After the repair the overview shows both settings and marks interactions unavailable.
+- **Earlier rehearsal folders** keep program-scoped people and can't record a program; use a new folder.
+- **Not performed:** Amber's own rehearsal of these steps, real tablet or device review, and screen-reader review.
+
+### Exact rehearsal steps (local, fictional; nothing leaves 127.0.0.1)
+
+Use a **new** folder so the manager and editor are organization-wide. Use the [presenter guide](LOCAL_REHEARSAL.md) for profiles, sign-in and the authenticator.
+
+1. **Start the rehearsal.** In PowerShell in the project folder, run `npm run demo:rehearse -- --data .rehearsal\first-listing` and wait for **Ready.**
+   - Credentials are in `.rehearsal\first-listing\private\credentials.txt`; open it off the projector.
+   - Authenticator codes: `npm run demo:rehearse -- --code manager --data .rehearsal\first-listing` (also `editor`, `reviewer`).
+2. **Manager records the program** (new Chrome profile "SR Canyon Path manager"):
+   1. Sign in at <http://127.0.0.1:3100/professional/sign-in> with the manager's email, password and code. **Choose a program** opens.
+   2. Choose **Add a program to Canyon Path**, then **Add program** with nothing entered. The summary lists the name, type, city and confirmation; nothing is recorded.
+   3. Enter **Program name** `Canyon Path North Residence (fictional)`, **Sober living**, **City or town** `Kingman`, **ZIP code** `86401`. Tick **I confirm this program is operated by Canyon Path Housing Collective (fictional) and is located in Arizona**, then **Add program**.
+   4. The notice says it "is recorded for Canyon Path. It is not published", inquiries and applications are off, and distance uses ZIP 86401's reference point.
+3. **Participant finds nothing yet** (SR Participant): **Find housing**, ZIP `86401`, **Within 5 miles**, **Search programs**. "No published programs match all of your criteria".
+4. **Editor drafts and submits** (SR Canyon Path editor):
+   1. Sign in. **Choose a program** lists both programs. Choose **Canyon Path North Residence (fictional)**, then **Listing responsibilities**, then **Start the first listing for Kingman, AZ**, then **Start the first listing**.
+   2. Fill in **Program overview** `A shared sober-living residence in Kingman for people returning from incarceration (fictional).` and **Public phone number** `928-555-0142`.
+   3. Recurring cost: **Confirmed**, `165`, **Per week**, **Per person**. Leave **Upfront costs** Not yet confirmed.
+   4. Reentry: **Accepts people returning from incarceration**, **Provider confirmation**, `Letter from the program office about reentry acceptance (fictional)`, and today's date as YYYY-MM-DD.
+   5. **Save draft**. "Draft saved".
+   6. Under each **Support for:** group (Program overview, Public phone number, Mandatory recurring housing cost), choose **Provider confirmation**, describe it and enter today's date.
+   7. Tick **I confirm these changes are accurate…** and choose **Submit for review**. It is refused: "A first listing needs it".
+   8. Read the exact version shown, tick **I confirm the whole listing, exactly as shown above…** and **Submit for review**. "First listing (draft 1) submitted for review with your whole-listing confirmation".
+5. **Reviewer publishes** (SR SteadRoute reviewer):
+   1. Sign in, then **Publication review**. Under Waiting for review: **Canyon Path North Residence (fictional) · Kingman, AZ · draft 1**, marked "First listing · nothing published for this location yet".
+   2. The page **Review a first listing** shows "Program recorded: By Fictional Canyon Path Manager", the empty starting point, and the clock basis "the provider's whole-listing confirmation when it was submitted".
+   3. **Approve publication** with nothing ticked is refused.
+   4. Tick all six checks and choose **Approve publication**. "Version 1 is published for Canyon Path North Residence (fictional), its first listing."
+6. **Participant finds it** (SR Participant):
+   1. Repeat the 5-mile search from `86401`. It appears.
+   2. **View program**: reentry acceptance "Accepts people returning from incarceration", **$165 a week**, upfront and the other details "Not yet confirmed", and questions and applications "Not available".
+
+After this, the editor's account covers two programs, so its sign-in opens **Choose a program**. The H7 walkthrough continues from there with **Canyon Path Residence**.
+
+### Next task
+
+Owner checkpoint, then personal rehearsal of the steps above. Real PostgreSQL verification remains pending across slices.
 
 ## DOC review decisions on participant questions (December 10, ready for review)
 

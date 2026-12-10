@@ -1,6 +1,7 @@
 import { StaffProblem, changed, denied, idPattern, reasonText, stateOf } from "../staff/common.js";
 import { createRunner } from "../staff/transaction.js";
-import { draftPage, draftSummary, locationFor, saveDraft, startDraft } from "./listing-drafts.js";
+import { draftPage, draftSummary, everPublished, locationFor, saveDraft, startDraft } from "./listing-drafts.js";
+import { recordProgram, setupOrganization, setupOrganizations } from "./program-setup.js";
 import { discardDraft, lifecyclePanel, withdrawSubmission } from "./listing-lifecycle.js";
 import { publish, requestChanges, reviewDetail, reviewQueue, submissionPanel, submitDraft } from "./listing-submissions.js";
 import {
@@ -75,12 +76,15 @@ export function createProviderWorkspaces({ db, passwordOnlyAccount, requireWorks
   async function locations(tx, program, now) {
     const rows = await tx.programLocation.findMany({
       where: { programId: program.id }, orderBy: { id: "asc" },
-      select: { id: true, participationStatus: true, location: { select: { city: true, state: true } } },
+      select: { id: true, participationStatus: true, inquiriesEnabled: true, applicationsEnabled: true, location: { select: { city: true, state: true } } },
     });
     const result = [];
     for (const row of rows) {
       const interactions = await providerInteractions(tx, row.id, now);
+      // The two channels are shown as they are set (questions, applications); interactions are open only when one of them is
+      // on as well as the derived conditions. Nothing here changes a setting.
       result.push({ id: row.id, city: row.location.city, state: row.location.state, participation: row.participationStatus,
+        questions: row.inquiriesEnabled, applications: row.applicationsEnabled,
         available: interactions.available, blockers: interactions.blockers.map((key) => PARTICIPATION_BLOCKERS[key]), representatives: interactions.representatives });
     }
     return result;
@@ -99,9 +103,12 @@ export function createProviderWorkspaces({ db, passwordOnlyAccount, requireWorks
     // restoration page for a designated reviewer.
     async destinations(token) {
       return read(token, async (tx, actor, now) => {
-        const programs = await programsFor(tx, await providerGrants(tx, actor.id, now));
+        const grants = await providerGrants(tx, actor.id, now);
+        const programs = await programsFor(tx, grants);
         return {
           programs: programs.map((p) => ({ id: p.id, name: p.name, organization: p.organization, roles: p.roles.map((r) => PROVIDER_ROLE_LABELS[r]) })),
+          // Organizations this account may record a new program for (an organization-wide provider manager only).
+          organizations: await setupOrganizations(tx, grants),
           restorations: isReviewer(actor),
         };
       });
@@ -109,9 +116,11 @@ export function createProviderWorkspaces({ db, passwordOnlyAccount, requireWorks
 
     async overview(token, programId) {
       return read(token, async (tx, actor, now) => {
-        const { program, roles } = await context(tx, actor, now, programId);
+        const { program, roles, grants } = await context(tx, actor, now, programId);
         const where = await locations(tx, program, now);
-        return { ...header(program, roles, actor), locations: where, manager: roles.includes(MANAGER) };
+        // An organization-wide manager of this program's organization may record another program for it.
+        const addProgram = (await setupOrganizations(tx, grants)).find((o) => o.id === program.organizationId) ?? null;
+        return { ...header(program, roles, actor), locations: where, manager: roles.includes(MANAGER), addProgram };
       });
     },
 
@@ -133,6 +142,8 @@ export function createProviderWorkspaces({ db, passwordOnlyAccount, requireWorks
           const confirmed = version?.lastValidConfirmationAt ?? null;
           listings.push({
             id: row.id, city: row.location.city, state: row.location.state, draft: await draftSummary(tx, row.id),
+            // Nothing published now and nothing ever published: an editor can start the location's first listing.
+            neverPublished: !version && !(await everPublished(tx, row.id)),
             published: version && { number: version.versionNumber, providerManaged: version.listingType === "PROVIDER_MANAGED", confirmedAt: confirmed,
               requestAt: confirmed && new Date(+confirmed + 30 * DAY_MS), unpublishAt: confirmed && new Date(+confirmed + 60 * DAY_MS) },
           });
@@ -210,10 +221,29 @@ export function createProviderWorkspaces({ db, passwordOnlyAccount, requireWorks
 
     // Starts the single draft from the published version. Authority is rechecked inside the transaction that
     // creates it; the published version, participation and public pages are not touched.
-    async startDraft({ token, programId, locationId }) {
+    // `kind` is "first" when the page offered a location's first listing, which starts with no base version and only while
+    // nothing was ever published for the location; anything else starts a revision draft from the published version.
+    async startDraft({ token, programId, locationId, kind }) {
       return atomic(token, async (tx, actor, now) => {
         const { program } = await context(tx, actor, now, programId, EDITOR);
-        return startDraft(tx, actor, await locationFor(tx, program, locationId), now);
+        return startDraft(tx, actor, await locationFor(tx, program, locationId), now, kind === "first" ? "first" : "revision");
+      });
+    },
+
+    // Recording a new program and its Arizona location: an organization-wide provider manager of an active, fictional
+    // organization only. The URL names a candidate organization; the actor's current verified authority over it is read
+    // again inside the transaction that writes. Nothing is published, and no channel is turned on.
+    async programSetup(token, organizationId) {
+      return read(token, async (tx, actor, now) => {
+        const organization = await setupOrganization(tx, await providerGrants(tx, actor.id, now), organizationId);
+        return { organization, name: actor.displayName };
+      });
+    },
+
+    async recordProgram({ token, organizationId, body }) {
+      return atomic(token, async (tx, actor, now) => {
+        const organization = await setupOrganization(tx, await providerGrants(tx, actor.id, now), organizationId);
+        return { ...await recordProgram(tx, actor, organization, body, now), organization: organization.name };
       });
     },
 

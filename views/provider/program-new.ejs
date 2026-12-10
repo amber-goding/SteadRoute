@@ -1,0 +1,93 @@
+<%- include("../partials/top") %>
+<%
+  const errors = locals.problem && problem.kind === "invalid" ? problem.fields : {};
+  const order = ["name", "category", "city", "postalCode", "confirm"];
+  const errorList = order.filter((field) => errors[field]);
+  const anchor = (field) => (field === "category" ? "category-TRANSITIONAL_HOUSING" : field);
+  const describedBy = (...ids) => ids.filter(Boolean).join(" ");
+  const action = "/provider/organizations/" + organization.id + "/programs/new";
+%>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1>Add a program</h1>
+  <p class="lede"><strong><%= organization.name %></strong> · Organization-wide provider manager · Signed in as <%= name %></p>
+
+  <% if (locals.problem) { %>
+  <div class="error-summary" role="alert" tabindex="-1" autofocus aria-labelledby="program-error-title">
+    <% if (problem.kind === "changed") { %>
+      <h2 class="error-summary__title" id="program-error-title">Nothing was recorded</h2>
+      <p><%= problem.message %></p>
+    <% } else { %>
+      <h2 class="error-summary__title" id="program-error-title">There is a problem with this program</h2>
+      <p>Nothing was recorded. Your entries are still in the form.</p>
+      <ul class="error-summary__list">
+        <% for (const field of errorList) { %><li><a href="#<%= anchor(field) %>"><%= errors[field] %></a></li><% } %>
+      </ul>
+    <% } %>
+  </div>
+  <% } %>
+
+  <div class="notice">
+    <p><strong>Fictional demonstration.</strong> Recording a program doesn't publish anything. Participants can't find it in search or open its profile until a listing editor drafts its first listing and a designated reviewer, who didn't record it, publishes it. Inquiries and applications stay off.</p>
+  </div>
+
+  <form method="post" action="<%= action %>" novalidate>
+    <input type="hidden" name="csrf" value="<%= formToken("program-new", organization.id) %>">
+
+    <% { const bad = errors.name; %>
+    <div class="field<%= bad ? " field--error" : "" %>">
+      <label class="field__label" for="name">Program name</label>
+      <p class="field__hint" id="name-hint">As participants should see it. One line, up to <%= limits.name %> characters. Each program in this organization has its own name.</p>
+      <% if (bad) { %><p class="field__error" id="name-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+      <input class="input input--long" id="name" name="name" type="text" autocomplete="off" maxlength="<%= limits.name + 40 %>" value="<%= typed.name %>" aria-describedby="<%= describedBy("name-hint", bad && "name-error") %>"<%- bad ? ' aria-invalid="true"' : "" %>>
+    </div>
+    <% } %>
+
+    <% { const bad = errors.category; %>
+    <fieldset class="filter-group<%= bad ? " field--error" : "" %>"<% if (bad) { %> aria-describedby="category-error"<% } %>>
+      <legend class="filter-group__legend">Program type</legend>
+      <% if (bad) { %><p class="field__error" id="category-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+      <% for (const [key, label] of Object.entries(categories)) { %>
+      <div class="field field--check">
+        <input class="checkbox" type="radio" id="category-<%= key %>" name="category" value="<%= key %>"<%= typed.category === key ? " checked" : "" %><%- bad ? ' aria-invalid="true"' : "" %>>
+        <label class="checkbox-label" for="category-<%= key %>"><%= label %></label>
+      </div>
+      <% } %>
+    </fieldset>
+    <% } %>
+
+    <fieldset class="filter-group">
+      <legend class="filter-group__legend">Arizona location</legend>
+      <p class="field__hint" id="location-hint">The city or town and, if you know it, the ZIP code. Don't enter a street address: SteadRoute shows only the city, and a stored reference point for the city or ZIP code is used for approximate distance. Listings are in Arizona only.</p>
+      <% { const bad = errors.city; %>
+      <div class="field<%= bad ? " field--error" : "" %>">
+        <label class="field__label" for="city">City or town</label>
+        <% if (bad) { %><p class="field__error" id="city-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+        <input class="input" id="city" name="city" type="text" autocomplete="off" maxlength="<%= limits.city + 40 %>" value="<%= typed.city %>" aria-describedby="<%= describedBy("location-hint", bad && "city-error") %>"<%- bad ? ' aria-invalid="true"' : "" %>>
+      </div>
+      <% } %>
+      <p class="field__label">State: Arizona (AZ)</p>
+      <% { const bad = errors.postalCode; %>
+      <div class="field<%= bad ? " field--error" : "" %>">
+        <label class="field__label" for="postalCode">ZIP code (optional)</label>
+        <p class="field__hint" id="postalCode-hint">Five digits, for example 86401. Leave blank if you don't know it.</p>
+        <% if (bad) { %><p class="field__error" id="postalCode-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+        <input class="input" id="postalCode" name="postalCode" type="text" inputmode="numeric" autocomplete="off" maxlength="20" value="<%= typed.postalCode %>" aria-describedby="<%= describedBy("postalCode-hint", bad && "postalCode-error") %>"<%- bad ? ' aria-invalid="true"' : "" %>>
+      </div>
+      <% } %>
+    </fieldset>
+
+    <% { const bad = errors.confirm; %>
+    <div class="field field--check<%= bad ? " field--error" : "" %>">
+      <input class="checkbox" type="checkbox" id="confirm" name="confirm" value="yes"<%= typed.confirm ? " checked" : "" %> aria-describedby="<%= describedBy("confirm-hint", bad && "confirm-error") %>"<%- bad ? ' aria-invalid="true"' : "" %>>
+      <label class="checkbox-label" for="confirm">I confirm this program is operated by <%= organization.legalName %> and is located in Arizona</label>
+      <p class="field__hint" id="confirm-hint">You're recorded as the person who added it. A designated reviewer who didn't record it confirms the program's identity, location and type before its first listing is published.</p>
+      <% if (bad) { %><p class="field__error" id="confirm-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+    </div>
+    <% } %>
+
+    <div class="form-actions"><button class="button button--primary" type="submit">Add program</button></div>
+  </form>
+  <p><a class="action-link" href="/provider">Back to your programs</a></p>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

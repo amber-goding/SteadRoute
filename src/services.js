@@ -29,7 +29,11 @@ export const facilityChoiceKey = (role, facilityId) => role + "-" + facilityId;
 // then supervisor and COIII per facility, then the three provider roles per program. Every key names one scope by its
 // ID. A facility's label also gives its code, its agency's name and its agency's unique code, so facilities with the
 // same name and code in agencies with the same display name still read differently to the person choosing.
-export function enrollmentChoices({ agencies = [], facilities, programs }) {
+// After the programs come the organization-wide provider roles for each organization, keyed by role and organization ID:
+// an organization-wide assignment covers every program of the organization, including one its manager records later, and
+// only an organization-wide manager can record a new program (src/provider/program-setup.js).
+export const organizationChoiceKey = (role, organizationId) => `${role}-organization-${organizationId}`;
+export function enrollmentChoices({ agencies = [], facilities, programs, organizations = [] }) {
   const agenciesById = new Map(agencies.map((agency) => [agency.id, agency]));
   const choices = [];
   for (const role of ["DESIGNATED_REVIEWER", "SENSITIVE_QUESTION_REVIEWER"]) {
@@ -48,6 +52,13 @@ export function enrollmentChoices({ agencies = [], facilities, programs }) {
     for (const role of ["PROVIDER_MANAGER", "LISTING_EDITOR", "INTAKE_STAFF"]) choices.push({
       key: role + "-" + program.id, role, label: role.replaceAll("_", " ").toLowerCase() + " · " + program.name,
       scopeType: "PROGRAM", scopeId: program.id, organizationId: program.organizationId,
+    });
+  }
+  for (const organization of organizations) {
+    for (const role of ["PROVIDER_MANAGER", "LISTING_EDITOR", "INTAKE_STAFF"]) choices.push({
+      key: organizationChoiceKey(role, organization.id), role,
+      label: `${role.replaceAll("_", " ").toLowerCase()} · whole organization · ${organization.legalName}`,
+      scopeType: "ORGANIZATION", scopeId: organization.id, organizationId: organization.id,
     });
   }
   // A repeated key would make one scope unreachable by key. Refuse rather than let the first match win.

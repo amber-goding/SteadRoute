@@ -49,13 +49,31 @@ export async function locationFor(tx, program, locationId) {
 export const publishedOf = (tx, programLocationId) => tx.listingVersion.findFirst({ where: { programLocationId, status: "PUBLISHED" }, select: PUBLISHED_SELECT });
 export const openOf = (tx, programLocationId) => tx.listingVersion.findFirst({ where: { programLocationId, status: { in: ["DRAFT", "IN_REVIEW"] } }, select: SELECT });
 
+// ---- First listings ---------------------------------------------------------------------------------------------
+//
+// A program-location that has never had a published version gets its FIRST listing through the same draft, submission
+// and review workflow, as a DRAFT version with no base version. Its values start from an empty listing: no overview, no
+// contact details and every cost Not yet confirmed (never zero), with no facts, sources or confirmed values. A detail the
+// editor leaves out stays Not yet confirmed when it is published. Once any version was published (or superseded or
+// unpublished), a location only ever gets revision drafts copied from the published version; the database refuses a
+// first-listing draft for it (migration 20261220120000).
+export const EMPTY_VALUES = Object.freeze(editableValues({}));
+export const isFirstListing = (version) => Boolean(version) && !version.baseVersionId;
+const EVER_PUBLISHED = ["PUBLISHED", "SUPERSEDED", "UNPUBLISHED"];
+export const everPublished = async (tx, programLocationId) => (await tx.listingVersion.count({ where: { programLocationId, status: { in: EVER_PUBLISHED } } })) > 0;
+// The values a draft's changes are measured against: its base version's, or an empty listing for a first listing.
+export async function baseValuesOf(tx, draft) {
+  if (!draft.baseVersionId) return EMPTY_VALUES;
+  return editableValues(await tx.listingVersion.findUnique({ where: { id: draft.baseVersionId }, select: SELECT }));
+}
+
 // What the listing page shows for each location: whether a draft is open.
 export async function draftSummary(tx, programLocationId) {
   const open = await openOf(tx, programLocationId);
   if (!open) return null;
   const latest = await tx.listingSubmission.findFirst({ where: { listingVersionId: open.id }, orderBy: { submittedRevision: "desc" }, select: { outcome: true } });
   return {
-    status: open.status, number: open.versionNumber, lastEditedAt: open.lastEditedAt, lastEditedBy: open.lastEditedBy?.displayName ?? null,
+    status: open.status, number: open.versionNumber, first: isFirstListing(open), lastEditedAt: open.lastEditedAt, lastEditedBy: open.lastEditedBy?.displayName ?? null,
     changesRequested: open.status === "DRAFT" && latest?.outcome === "CHANGES_REQUESTED",
     withdrawn: open.status === "DRAFT" && latest?.outcome === "WITHDRAWN",
   };
@@ -68,10 +86,12 @@ export async function draftPage(tx, location, now) {
   const open = await openOf(tx, location.id);
   // A version in review is shown read-only: its proposed changes can be read but not edited.
   const draft = open ?? null;
+  // With nothing published and nothing ever published, the location's first listing can be started.
+  const neverPublished = !published && !(await everPublished(tx, location.id));
   const result = {
     location, inReview: open?.status === "IN_REVIEW",
     published: published && { number: published.versionNumber, providerManaged: published.listingType === "PROVIDER_MANAGED", confirmedAt: published.lastValidConfirmationAt, reviewedAt: published.reviewedAt },
-    draft: null, fields: [], values: null, canStart: !open && Boolean(published),
+    draft: null, fields: [], values: null, canStart: !open && Boolean(published), canStartFirst: !open && neverPublished, first: open ? isFirstListing(open) : neverPublished,
   };
   if (!draft) return result;
 
@@ -79,7 +99,8 @@ export async function draftPage(tx, location, now) {
   const edits = await tx.listingDraftEdit.findMany({ where: { listingVersionId: draft.id }, select: { fieldKey: true, editedAt: true, editor: { select: { displayName: true } } } });
   const editFor = new Map(edits.map((e) => [e.fieldKey, e]));
   const saved = editableValues(draft);
-  const from = base ? editableValues(base) : saved;
+  // A first listing's details are measured against an empty listing: everything the editor entered is a proposed value.
+  const from = base ? editableValues(base) : EMPTY_VALUES;
   const differing = new Set(changedGroups(from, saved));
   // The reentry value is proposed, never edited in place: the last confirmed value the draft carries, the current
   // proposal (its editor, time and support) and what would be published if it were confirmed.
@@ -101,7 +122,7 @@ export async function draftPage(tx, location, now) {
   result.draft = {
     id: draft.id, status: draft.status, number: draft.versionNumber, revision: draft.revision, startedBy: draft.createdBy?.displayName ?? null, startedAt: draft.createdAt,
     lastEditedBy: draft.lastEditedBy?.displayName ?? null, lastEditedAt: draft.lastEditedAt,
-    baseNumber: base?.versionNumber ?? null,
+    baseNumber: base?.versionNumber ?? null, first: isFirstListing(draft),
     // The published version moved on after this draft started (a later review step handles that).
     publishedMovedTo: published && draft.baseVersionId && published.id !== draft.baseVersionId ? published.versionNumber : null,
     changedCount: differing.size + (reentry.proposal ? 1 : 0) + waits.filter((w) => w.proposal).length,
@@ -116,7 +137,10 @@ const rowData = ({ id, listingVersionId, createdAt, updatedAt, ...rest }, draftI
 
 // Starts the one draft for a program-location from its published version, copying its content, facts and
 // provenance. A second start, however simultaneous, is refused by the open-draft index and reported as a conflict.
-export async function startDraft(tx, actor, location, now) {
+// `kind` is what the editor's page offered: "first" starts a location's first listing (startFirstDraft); anything else
+// starts a revision draft from the published version, as before.
+export async function startDraft(tx, actor, location, now, kind = "revision") {
+  if (kind === "first") return startFirstDraft(tx, actor, location, now);
   const open = await openOf(tx, location.id);
   if (open) throw changed(open.status === "DRAFT" ? "A draft for this listing already exists. Open it to continue." : "This listing already has changes in review.");
   const base = await publishedOf(tx, location.id);
@@ -139,6 +163,27 @@ export async function startDraft(tx, actor, location, now) {
     if (data.length) await tx[delegate].createMany({ data });
   }
   return { number: (_max.versionNumber ?? 0) + 1 };
+}
+
+// Starts a location's first listing: a provider-managed DRAFT with no base version and empty values, nothing copied. Only
+// while the location has never been published; otherwise the page that offered it is stale, and the existing revision
+// workflow applies. Nothing about the location, its participation or its channels is touched.
+export async function startFirstDraft(tx, actor, location, now) {
+  const open = await openOf(tx, location.id);
+  if (open) throw changed(open.status === "DRAFT" ? "A draft for this listing already exists. Open it to continue." : "This listing already has changes in review.");
+  if (await everPublished(tx, location.id)) {
+    throw changed("This location already has a published listing, so a first listing can't be started. Start a draft from the published version instead.");
+  }
+  const { _max } = await tx.listingVersion.aggregate({ where: { programLocationId: location.id }, _max: { versionNumber: true } });
+  const number = (_max.versionNumber ?? 0) + 1;
+  await tx.listingVersion.create({
+    data: {
+      programLocationId: location.id, versionNumber: number, listingType: "PROVIDER_MANAGED", status: "DRAFT", intakeStatus: "UNKNOWN",
+      ...columnsFrom(EMPTY_VALUES), baseVersionId: null, revision: 1, createdById: actor.id, createdAt: now, lastEditedById: actor.id, lastEditedAt: now,
+    },
+    select: { id: true },
+  });
+  return { number, first: true };
 }
 
 // Saves the editor's values to the open draft. The draft's revision is a compare-and-set token: a save made from
@@ -173,10 +218,9 @@ export async function saveDraft(tx, actor, location, now, { draftId, revision, b
   const current = editableValues(draft);
   const edited = changedGroups(current, values);
   const reentryEdited = reentry.present && !reentry.unchanged;
-  if (!edited.length && !reentryEdited && !waitSections.edited.length) return { unchanged: true, number: draft.versionNumber, revision: draft.revision };
+  if (!edited.length && !reentryEdited && !waitSections.edited.length) return { unchanged: true, number: draft.versionNumber, revision: draft.revision, first: isFirstListing(draft) };
 
-  const base = draft.baseVersionId ? await tx.listingVersion.findUnique({ where: { id: draft.baseVersionId }, select: SELECT }) : null;
-  const baseValues = base ? editableValues(base) : current;
+  const baseValues = await baseValuesOf(tx, draft);
   const next = draft.revision + 1;
   const { count } = await tx.listingVersion.updateMany({
     where: { id: draft.id, status: "DRAFT", revision: draft.revision },
@@ -201,7 +245,7 @@ export async function saveDraft(tx, actor, location, now, { draftId, revision, b
   if (reentryEdited) await saveProposal(tx, actor, draft, proposal, reentry, now, next);
   await saveWaitProposals(tx, actor, draft, waitSections.parsed, waitSections.edited, now, next);
   return {
-    unchanged: false, number: draft.versionNumber, revision: next,
+    unchanged: false, number: draft.versionNumber, revision: next, first: isFirstListing(draft),
     groups: [...edited, ...(reentryEdited ? [REENTRY_GROUP] : []), ...waitSections.edited.map((def) => def.group)].map((key) => GROUP_LABELS[key]),
   };
 }

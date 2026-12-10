@@ -1,16 +1,21 @@
-<% /* locations: [{ city, state, participation, available, blockers, representatives }] */ %>
+<% /* locations: [{ city, state, participation, questions, applications, available, blockers, representatives }] */ %>
 <% if (!locations.length) { %><p>This program has no location record yet.</p><% } else { %>
 <ul class="staff-list">
-  <% for (const place of locations) { %>
+  <% for (const place of locations) { const channelOpen = place.questions || place.applications; const open = place.available && channelOpen; %>
   <li class="staff-row">
     <h3 class="staff-row__name"><%= place.city %>, <%= place.state %></h3>
     <p class="staff-row__meta">
       Provider interactions:
-      <% if (place.available) { %><span class="status status--active">Available</span><% } else { %><span class="status status--suspended">Not available</span><% } %>
+      <% if (open) { %><span class="status status--active">Available</span><% } else { %><span class="status status--suspended">Not available</span><% } %>
     </p>
-    <% if (!place.available) { %>
+    <dl class="staff-facts">
+      <dt>Questions through SteadRoute</dt><dd><%= place.questions ? "On" : "Off" %></dd>
+      <dt>Applications through SteadRoute</dt><dd><%= place.applications ? "On" : "Off" %></dd>
+    </dl>
+    <% if (!open) { %>
     <ul>
       <% for (const reason of place.blockers) { %><li><%= reason %></li><% } %>
+      <% if (!channelOpen) { %><li>Questions and applications are both off for this location.</li><% } %>
     </ul>
     <% } %>
   </li>

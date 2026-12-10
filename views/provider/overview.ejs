@@ -2,9 +2,10 @@
 <section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
   <h1>Program workspace</h1>
   <p class="lede"><strong><%= program.name %></strong> · <%= program.organization %> · Signed in as <%= name %></p>
+  <% if (locals.notice) { %><p class="notice" role="status" tabindex="-1" autofocus><%= notice %></p><% } %>
   <p>Your roles for this program: <%= roles.join(", ") %></p>
   <div class="notice">
-    <p><strong>Fictional demonstration.</strong> Listing, form, inquiry and application workflows are not built yet. Each responsibility below is separate: a role shows only what it covers.</p>
+    <p><strong>Fictional demonstration.</strong> Listing drafts and their publication review work here. Forms, delivered inquiries, applications and offers are not built yet. Each responsibility below is separate: a role shows only what it covers.</p>
   </div>
   <%- include("nav", { current: "overview" }) %>
   <h2>Participation</h2>
@@ -18,6 +19,9 @@
     <% if (sections.intake) { %><li class="staff-row"><a class="action-link" href="/provider/programs/<%= program.id %>/intake">Intake responsibilities</a><p class="reference">Permitted inquiries and delivered applications.</p></li><% } %>
     <% if (sections.colleagues) { %><li class="staff-row"><a class="action-link" href="/provider/programs/<%= program.id %>/colleagues">Colleague access</a><p class="reference">Invite scoped colleagues and suspend access.</p></li><% } %>
   </ul>
+  <% if (locals.addProgram) { %>
+  <p><a class="action-link" href="/provider/organizations/<%= addProgram.id %>/programs/new">Add another program to <%= addProgram.name %></a></p>
+  <% } %>
   <p><a class="action-link" href="/professional">Return to professional workspace</a></p>
   <%- include("../professional/session-controls") %>
 </section>

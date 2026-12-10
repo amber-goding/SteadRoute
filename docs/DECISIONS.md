@@ -297,3 +297,60 @@ Amber subsequently approved the corrected plan. Both entries share one fictional
 - **Flag for the correction slice: a decided question still blocks a new question to the same program.** The one-active-question index from the consent slice covers submitted rows, including returned and rejected ones. Until correction and reconsideration exist, a participant can't ask that program again. The next slice should decide how a returned question reopens as a draft and whether a rejected one frees the slot.
 - **Wireframe 12 layout.** The page has the same sections (approved content, consent and authority, review clock, decision) in one provisional column rather than two. Detailed styling waits for the Wayfinder pass.
 - **Migrations** `20261219120000_inquiry_review_outcomes` (three status values only) and `20261219120100_inquiry_review_decisions` (additive). Tables now 49. Checked on PGlite only.
+
+## First-time provider listing publication - December 10, 2026
+
+- Source: Amber's bounded prompt for first-time provider listing publication (PRD sections 8–10, AC11, wireframe 15). These implementation choices are recorded for owner review; none changes an approved PRD requirement. Provider verification, applications, AI drafting and deployment are deferred.
+- **Only an organization-wide provider manager records a new program (assumption).** "An authorized manager … in their own organization" was read as a manager whose current, verified assignment covers the whole organization. A program-scoped manager's authority is one program, and a program they recorded would fall outside it. The organization must be active and fictional. Program-scoped managers, editors, intake staff, reviewers and administrators are refused on every read and write.
+- **Enrollment now offers organization-wide provider roles.** For each fictional organization there are organization-wide manager, listing editor and intake choices (key `<ROLE>-organization-<id>`). They use the existing rules: a designated reviewer approves a manager; for an editor or intake role, a reviewer verifies and an organization-wide manager of that organization grants. Enrollment choices are still read once at startup, so a program recorded later has no program-scoped choice until a restart. Organization-wide roles cover it at once.
+- **What recording creates.** A program (name, category), a public location (city, state AZ, optional Arizona ZIP code) and their program-location, with `created_by_id` on the program and the program-location (additive). No street address, exact coordinates or confidential detail is collected.
+  - Public coordinates come from the stored, approximate demonstration reference point for the ZIP code, or failing that the city (GENERALIZED). Otherwise they stay unknown, so the place never matches a distance search.
+  - A listed ZIP code recorded for a different city is refused.
+  - No listing version is created. Participants can't find the program in search, comparison or a direct profile link.
+- **Participation status for a new program-location (assumption).** PARTICIPATING with inquiries and applications off, the same as the seeded Desert Crossing listing. RESEARCH_ONLY would label it a reviewed research listing, and PAUSED would say it had paused. Nothing in this slice turns a channel on.
+- **First listing = a DRAFT with no base version.** It is provider-managed and starts empty: no overview, no contact details, every cost Not yet confirmed (never zero), and no facts, sources or confirmed values. It uses the existing draft, save, submit, withdraw, discard and review workflow. Its changes are everything it states, measured against an empty listing. A detail left out stays Not yet confirmed when published.
+  - Allowed only while the location has never had a PUBLISHED, SUPERSEDED or UNPUBLISHED version. A new database trigger refuses a base-less open version otherwise. A location that was ever published keeps the revision workflow.
+  - The editor's page states which kind of draft it offers ("first" or a revision), so a stale page can't start the other kind.
+  - A discarded first draft frees the slot. The next one starts empty and gets the next version number, so it publishes as version 2, not 1.
+- **Before a first listing can be submitted (PRD section 8 minimums):**
+  - a supported reentry acceptance proposal of accepts or accepts with conditions;
+  - at least one stated detail, which needs source evidence, so a contact or source exists;
+  - evidence for every stated detail;
+  - the accuracy attestation;
+  - the editor's confirmation of the whole listing on the exact read-only snapshot, which is required here (assumption).
+  The reviewer still confirms identity, Arizona location, category, reentry acceptance, contact or source, and the changes and evidence, as before.
+- **Freshness clock (assumption).** A first listing has no earlier confirmation to carry forward, so its only valid confirmation is the provider's whole-listing confirmation at submission. The clock starts at the submission, never at the publication click. A first listing whose confirmation has passed 60 days can't be published, only returned. Database CHECKs require the whole-listing confirmation on a base-less submission and, at publication, basis PROVIDER_ATTESTATION dated at the submission.
+- **Reviewer independence (assumption, added).** As before, nobody decides a submission they made or a value they proposed. In addition, nobody decides a first listing for a program or location they recorded: that person supplied the identity, location and category the reviewer confirms. This is enforced in the service and in the submission guard trigger.
+- **Publication.** Version 1 is published in one Serializable transaction:
+  - the six checks, with their observed values;
+  - the reentry proposal confirmed with the deciding reviewer and time, and its public wording;
+  - each evidence record marked reviewed;
+  - the submission decided, with its clock basis.
+  Nothing is superseded. The trigger refuses a base-less publication if any other version of the location was ever published; with the one-published index, two first publications can't both succeed. Participation, inquiries and applications are unchanged.
+- **Rehearsal people (changed).** In new rehearsal folders the Canyon Path manager and listing editor are organization-wide for Canyon Path Housing Collective (fictional), so the manager can record a program and the editor can draft it. Their scope still covers Canyon Path Residence, so the existing walkthrough is unchanged. Folders prepared earlier keep program-scoped people.
+- **Migration** `20261220120000_first_listing_publication` (additive):
+  - `programs.created_by_id` and `program_locations.created_by_id`;
+  - `listing_submissions.base_version_id` made nullable;
+  - two submission CHECKs;
+  - the discarded-version CHECK relaxed to allow no base;
+  - the first-listing trigger on `listing_versions`;
+  - a replacement submission guard (base comparison with IS DISTINCT FROM, the recorder rule, the never-published rule).
+  Tables still 49. Checked on PGlite only.
+
+## First-time listing review repairs - December 10, 2026
+
+- Source: Codex's three review findings on first-time provider listing publication (docs/BUILD_STATUS.md), repaired in Amber's bounded prompt. These implementation choices and assumptions are recorded for owner review; none changes an approved PRD requirement.
+- **A proposal's current support counts as a source (PRD section 8: contact OR source).** The "legitimate contact or source" minimum is now met by a public phone, a public website, a source evidence record, or a proposal in the draft whose support still qualifies as of the check. Proposals are reentry acceptance and waiting periods.
+  - It is judged the same way at submission and again at publication, so support that ages past 60 days stops counting.
+  - A first listing with only a supported "accepts" proposal can therefore be submitted and published.
+  - Assumption: any eligible support type counts, including a provider confirmation, exactly as an evidence record of that type already counts for this minimum. Restricting it to public sources would make the proposal rule stricter than the evidence rule. The support stays private: it isn't added as a public source record.
+- **Nobody decides a submission containing a value they entered.** The submitted field groups' recorded editors (`listing_draft_edits`: overview, public phone, public website, rent and upfront costs) can neither publish nor return it.
+  - This is in addition to the existing rules for the submitter, the proposers of reentry and waiting-period values, and a first listing's recorders.
+  - It applies to revision drafts as well as first listings.
+  - The record names the latest editor of each submitted value. Someone whose earlier entry a colleague replaced is no longer that value's editor.
+  - Enforced in the service and by the submission guard. Edit records now change only while their draft is editable, so the record of who entered what can't be rewritten once it is in review.
+- **Accurate first-listing states.**
+  - The save, withdrawal, discard and return confirmations say participants can't find the location until it is published, instead of referring to a published version.
+  - The program overview shows "Questions through SteadRoute" and "Applications through SteadRoute" as set. "Provider interactions" reads Available only when at least one is on, as well as the existing representation and participation conditions. Otherwise it says both are off.
+  - No channel setting changed. The derived interaction rule used by the inquiry flow is unchanged.
+- **Migration** `20261220120100_first_listing_review_repairs` (additive): the `listing_draft_edits` lock trigger and a replacement submission guard with the entered-values rule. Checked on PGlite only.

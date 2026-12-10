@@ -7,9 +7,12 @@
   const days = (date) => new Date(+date + 60 * 24 * 60 * 60 * 1000);
   const label = (key) => checkLabels[key];
   const action = "/provider/reviews/" + versionId;
+  // A location's first listing: no base version; its details are measured against an empty listing.
+  const firstListing = Boolean(locals.first);
+  const baseName = firstListing ? "Before this listing (nothing published)" : "Base version " + (base ? base.number : "(unknown)");
 %>
 <section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
-  <h1>Review listing changes</h1>
+  <h1><%= firstListing ? "Review a first listing" : "Review listing changes" %></h1>
   <p class="lede"><strong><%= place.program %></strong> · <%= place.organization %> · <%= place.city %>, <%= place.state %> · Draft <%= version.number %> · Signed in as <%= name %></p>
   <p><a class="action-link" href="/provider/reviews">Back to publication review</a></p>
 
@@ -34,28 +37,35 @@
   <% } else if (!pending) { %>
   <div class="notice"><p><strong>This submission is no longer waiting for review.</strong> Its outcome is recorded below. Nothing on this page can change it.</p></div>
   <% } else if (own) { %>
-  <div class="notice"><p><strong><%= ownReason === "proposal" ? "You proposed the reentry acceptance in these changes." : ownReason === "waits" ? "You proposed a waiting-period value in these changes." : "You submitted these changes." %></strong> You can read them here, but another designated reviewer must decide them.<%= ownReason === "proposal" || ownReason === "waits" ? " A proposal is confirmed only by someone who did not propose it." : "" %></p></div>
+  <div class="notice"><p><strong><%= ownReason === "proposal" ? "You proposed the reentry acceptance in these changes." : ownReason === "waits" ? "You proposed a waiting-period value in these changes." : ownReason === "edits" ? "You entered values in these changes." : ownReason === "recorded" ? "You recorded this program or its location." : "You submitted these changes." %></strong> You can read them here, but another designated reviewer must decide them.<%= ownReason === "proposal" || ownReason === "waits" ? " A proposal is confirmed only by someone who did not propose it." : ownReason === "edits" ? " Nobody confirms values they entered." : "" %></p></div>
   <% } %>
 
   <h2>Submission</h2>
   <dl class="staff-facts">
     <dt>Listing</dt><dd><%= version.providerManaged ? "Provider-managed listing" : "Reviewed research listing" %>. Publishing does not change this label.</dd>
     <dt>Submitted</dt><dd><%= submission.submittedBy %>, a verified listing editor when they submitted, on <%= formatTime(submission.submittedAt) %> at draft revision <%= submission.revision %>. They attested the changes are accurate<%= submission.wholeListing ? " and confirmed the whole listing" : "" %>.</dd>
+    <% if (firstListing) { %>
+    <dt>Base version</dt><dd>None. This is the location's first listing: nothing has ever been published for it, and participants can't find it until it is published.</dd>
+    <dt>Program recorded</dt><dd><%= recorded.program.by ? "By " + recorded.program.by : "No recorder is stored" %><% if (recorded.program.at) { %> on <%= formatTime(recorded.program.at) %><% } %>. Its identity, Arizona location and type are the checks below; whoever recorded the program or its location can't decide this listing.</dd>
+    <dt>Location recorded</dt><dd><%= recorded.location.by ? "By " + recorded.location.by : "No recorder is stored" %><% if (recorded.location.at) { %> on <%= formatTime(recorded.location.at) %><% } %>.</dd>
+    <% } else { %>
     <dt>Base version</dt><dd>Version <%= base.number %> (published when the draft started), last confirmed <%= base.confirmedAt ? formatDay(base.confirmedAt) : "never" %>.</dd>
+    <% } %>
     <dt>Published now</dt><dd><% if (!current) { %>Nothing is published for this location.<% } else { %>Version <%= current.number %>, last confirmed <%= formatDay(current.confirmedAt) %>; it leaves search after <%= formatDay(current.expiresAt) %> without a valid confirmation.<% } %></dd>
     <dt>Participation</dt><dd><%= participation.status === "PARTICIPATING" ? "Participating" : participation.status === "PAUSED" ? "Paused" : "Research only" %>. Inquiries <%= participation.inquiries ? "on" : "off" %>, applications <%= participation.applications ? "on" : "off" %>. Publication leaves all of this unchanged.</dd>
   </dl>
   <% if (pending && baseMoved) { %><div class="notice"><p><strong>The published listing changed after these changes were submitted.</strong> They can't be published. You can return them with a reason.</p></div><% } %>
+  <% if (locals.firstExpired) { %><div class="notice" id="first-expired"><p><strong>This first listing can't be published.</strong> <%= firstExpiredMessage %></p></div><% } %>
   <% if (pending && overdue) { %><div class="notice"><p><strong>The published listing is past its 60-day freshness date.</strong> Reinstatement of an overdue listing needs checks that are not built yet, so these changes can't be published. You can return them with a reason.</p></div><% } %>
 
   <% if (!closed) { %>
-  <h2>Proposed changes</h2>
+  <h2><%= firstListing ? "What this first listing states" : "Proposed changes" %></h2>
   <ul class="staff-list">
     <% for (const item of fields) { %>
     <li class="staff-row" id="change-<%= item.key %>">
       <h3 class="staff-row__name"><%= item.label %></h3>
       <dl class="staff-facts">
-        <dt>Base version <%= base.number %></dt><dd><% for (const line of item.base) { %><%= line %><br><% } %></dd>
+        <dt><%= baseName %></dt><dd><% for (const line of item.base) { %><%= line %><br><% } %></dd>
         <dt>Proposed</dt><dd><% for (const line of item.proposed) { %><%= line %><br><% } %></dd>
         <dt>Proposed by</dt><dd><%= item.proposer ?? "Unknown" %><% if (item.proposedAt) { %> on <%= formatTime(item.proposedAt) %><% } %></dd>
         <dt>Evidence for this value</dt><dd>
@@ -71,7 +81,7 @@
     <li class="staff-row" id="change-reentryAcceptance">
       <h3 class="staff-row__name"><%= reentry.label %></h3>
       <dl class="staff-facts">
-        <dt>Last confirmed value, base version <%= base.number %><span class="visually-hidden"> (confirmed by a designated reviewer)</span></dt>
+        <dt><%= firstListing ? "Last confirmed value" : "Last confirmed value, base version " + base.number %><span class="visually-hidden"> (confirmed by a designated reviewer)</span></dt>
         <dd>
           <% if (reentry.previous.stage === "NONE") { %>Not yet confirmed. No reviewer has confirmed a value for this listing.
           <% } else { %><%= reentry.previous.label %><% if (reentry.previous.conditions) { %><br>Conditions: <%= reentry.previous.conditions %><% } %><br>Confirmed by <%= reentry.previous.by %> on <%= formatTime(reentry.previous.at) %><% if (reentry.previous.support) { %><br>Support: <%= supportText(reentry.previous.support) %><% } %><% } %>
@@ -99,7 +109,7 @@
     <li class="staff-row" id="change-<%= wait.key %>">
       <h3 class="staff-row__name"><%= wait.label %></h3>
       <dl class="staff-facts">
-        <dt>Last confirmed value, base version <%= base.number %><span class="visually-hidden"> (confirmed by a designated reviewer)</span></dt>
+        <dt><%= firstListing ? "Last confirmed value" : "Last confirmed value, base version " + base.number %><span class="visually-hidden"> (confirmed by a designated reviewer)</span></dt>
         <dd>
           <% for (const line of lines(wait.previous)) { %><%= line %><br><% } %>
           <% if (wait.previous.stage === "CONFIRMED") { %>Confirmed by <%= wait.previous.by %> on <%= formatTime(wait.previous.at) %><% if (wait.previous.support) { %><br>Support: <%= supportText(wait.previous.support) %><% } %>
@@ -130,10 +140,13 @@
     </li>
     <% } %>
   </ul>
+  <% if (firstListing) { %>
+  <p class="reference">Not entered, so participants see "Not yet confirmed": <%= unchangedLabels.length ? unchangedLabels.join(", ") : "nothing" %>. The other policies, services, accessibility, assistance and facts are not in a first listing yet and stay "Not yet confirmed".</p>
+  <% } else { %>
   <p class="reference">Carried over unchanged: <%= unchangedLabels.length ? unchangedLabels.join(", ") : "nothing" %>. The other policies, services, accessibility, assistance and facts are carried over unchanged and are not editable in a draft.</p>
-
   <h2>Evidence carried over from the base version</h2>
-  <% if (!copied.length) { %><p>No copied evidence applies.</p><% } else { %>
+  <% } %>
+  <% if (firstListing) { %><% } else if (!copied.length) { %><p>No copied evidence applies.</p><% } else { %>
   <ul class="staff-list">
     <% for (const row of copied) { %>
     <li class="staff-row"><strong><%= row.field %></strong> · <%= row.sourceType === "PROVIDER_CONFIRMATION" ? "Provider confirmation" : row.sourceType === "PUBLIC_WEBPAGE" ? "Public web page" : row.sourceType === "PUBLIC_DOCUMENT" ? "Public document" : "Reviewer contact" %><% if (row.title) { %> · <%= row.title %><% } %><% if (row.url) { %> · <span class="reference-text"><%= row.url %></span><% } %><% if (row.date) { %> · dated <%= formatDay(row.date) %><% } %><% if (row.recordedBy) { %> · recorded by <%= row.recordedBy %><% } %>
@@ -192,13 +205,19 @@
     <% } %>
 
     <h3>What publication does to the freshness clock</h3>
-    <% if (plan) { %>
+    <% if (plan && firstListing) { %>
+    <p>The last valid confirmation is <strong><%= formatDay(plan.at) %></strong>, from <%= basisLabels[plan.basis] %>. It leaves search after <%= formatDay(days(plan.at)) %> without a newer valid confirmation. Review time and the publication click do not start or renew it.</p>
+    <% } else if (plan) { %>
     <p>Without a whole-listing review, the last valid confirmation is <strong><%= formatDay(plan.at) %></strong>, from <%= basisLabels[plan.basis] %>. It leaves search after <%= formatDay(days(plan.at)) %>. Review time and the publication click do not renew it.</p>
     <% for (const note of plan.notes) { %><p class="reference"><%= note %></p><% } %>
     <% if (planWithWhole) { %><p>With the optional whole-listing review, it becomes <strong><%= formatDay(planWithWhole.at) %></strong> (this decision).</p><% } %>
     <% } %>
     <div class="form-actions"><button class="button button--primary" type="submit">Approve publication</button></div>
+    <% if (firstListing) { %>
+    <p class="reference">Publishing makes draft <%= version.number %> this location's first published listing, exactly as shown here, so participants can find it in search, compare it and open its profile. It does not turn on inquiries or applications or change participation.</p>
+    <% } else { %>
     <p class="reference">Publishing replaces version <%= current ? current.number : "" %> with draft <%= version.number %> exactly as shown here. It does not change participation or inquiry and application settings, and it never turns a research listing into a participating provider.</p>
+    <% } %>
   </form>
   <% } else { %>
   <ul class="staff-list">

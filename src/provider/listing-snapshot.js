@@ -189,7 +189,7 @@ export async function listingSnapshot(tx, versionId, now = new Date()) {
     section("aid", "Financial assistance in the reviewed listing", AID_TOPICS.map((t) => typed(AID_LABELS[t], fmt.aidFactValue(t, listing.aid[t]), listing.aid[t].state))),
     section("provenance", "Version and provenance", [
       row("This version", `${STATUS[version.status] ?? version.status}, version ${version.versionNumber}, revision ${version.revision}`),
-      row("Based on", version.baseVersion ? `Version ${version.baseVersion.versionNumber}, last valid confirmation ${fmt.date(version.baseVersion.lastValidConfirmationAt)}` : "No base version"),
+      row("Based on", version.baseVersion ? `Version ${version.baseVersion.versionNumber}, last valid confirmation ${fmt.date(version.baseVersion.lastValidConfirmationAt)}` : "None. This is the location's first listing: nothing was published before it"),
     ]),
   ];
 
