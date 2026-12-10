@@ -1,5 +1,7 @@
 # Local three-workspace rehearsal: presenter guide
 
+**For a quick look around on Windows**, double-click `Open SteadRoute Preview.cmd` in the project folder. Use the bar at the top of Chrome to move between Participant, Provider, DOC workstation and Reviewer. The preview opens a separate fictional rehearsal, signs in offscreen as you first open each workspace, and keeps your place as you switch. Close its Overview window to end the preview. The full walkthrough below uses its own rehearsal data and lets you demonstrate sign-in and activation yourself.
+
 Deployment plan step H7. A fictional rehearsal of the hosted demonstration on this computer only: the web entry (participant, provider, reviewer) and the DOC workstation entry share one isolated, fictional database. Nothing is deployed, emailed or sent outside `127.0.0.1`. It does not show real PostgreSQL, Railway, HTTPS, a real DOC device or network, tablet delivery, or real email.
 
 | | Address |
