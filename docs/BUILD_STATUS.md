@@ -4,11 +4,9 @@ Updated December 10, 2026.
 
 ## Current handoff
 
-**Final Codex review — ready to commit first-time provider listings on `codex/provider-first-listing`.** All three repairs verified. The presenter switcher is a separate change on this branch and awaits its own review. See [verification](#codex-re-review-after-repairs).
+**First-time provider listings are committed as `9e17fc2` on `codex/provider-first-listing`.** See [verification](#codex-re-review-after-repairs).
 
-**Local presenter workspace switcher (Claude, December 10): implemented, unstaged, awaiting review.**
-- Same branch, on top of the uncommitted first-listing slice below. Its paths are separate and listed in [its section](#local-presenter-workspace-switcher-december-10-ready-for-review).
-- Nothing in the application, authentication or role permissions changed.
+**Local presenter workspace switcher — Codex re-review complete, ready to commit on `codex/provider-first-listing`.** Both fixes verified. Independently reran both switcher test files, 15/15 passed with zero skipped, plus syntax checks for the three switcher scripts. Chrome used isolated contexts and a substituted launcher. Amber's own Chrome profile handoff remains unverified. See [the repair](#switcher-repair-claude-december-10-the-two-codex-findings).
 
 **First-time provider listing publication (Claude, December 10): implemented, repaired and reviewed, still unstaged.**
 - Writer: Claude (Opus 5.5). Branch `codex/provider-first-listing`, from `2e048a7`.
@@ -69,6 +67,54 @@ Amber extended that exception to the one server-designated fictional administrat
 ## Local presenter workspace switcher (December 10, ready for review)
 
 Prompt: a local presenter workspace switcher for the rehearsal, following docs/LOCAL_REHEARSAL.md.
+
+### Switcher repair (Claude, December 10): the two Codex findings
+
+1. **The selected Chrome data folder is used everywhere.** One choice now decides where profiles are read and where every window opens. When `--chrome-data <folder>` is given:
+   - the profile list is read from that folder;
+   - the switcher window is opened with `--user-data-dir=<folder>` (`presenterWindowArgs`);
+   - every workspace button is opened with the same flag (`launchArgs(folder, address, chromeData)`).
+
+   A profile folder name such as "Profile 3" therefore always means the profile from that same list. Without the option, Chrome's standard folder is read and the flag is left out: that is where Chrome looks by default. The command's start-up moved to `scripts/lib/presenter-switcher-command.js` (`parseSwitcherArguments`, `startSwitcher`) so its window launch can be tested with a recorded launcher. `scripts/switcher.js` keeps only output, signals and `stop`. The command now prints which Chrome data folder it uses.
+2. **Malformed requests are refused, and the switcher keeps running.**
+   - **Request targets:** read without `new URL()`. Only an origin-form path (`/…`, printable ASCII, not `//…`) is accepted. Absolute, authority, asterisk and malformed targets get 400. A request Node can't parse at all gets a 400 from the server's `clientError` handler.
+   - **Tokens:** compared as bytes, with the byte lengths checked first. A value with the same text length but different byte length (non-ASCII) is unequal instead of throwing. Broken percent escapes decode leniently and are refused (403).
+   - **Bodies:** over 512 bytes get 413 without being read further. A body cut off mid-request ends only that connection.
+   - **Everything else:** request and response errors, and any failure inside the handler, become a refusal for that request.
+   - **Unchanged:** the Host, Origin, Sec-Fetch-Site and loopback checks, the four profiles, and the DOC entry's own workstation grant gate.
+
+Changed paths (unstaged; none in the committed first-listing slice):
+- `scripts/lib/presenter-switcher.js`;
+- `scripts/lib/presenter-switcher-command.js` (new);
+- `scripts/switcher.js`;
+- `test/presenter-switcher.test.js`;
+- `docs/LOCAL_REHEARSAL.md` (one sentence on `--chrome-data`);
+- this file.
+
+New regressions in `test/presenter-switcher.test.js`:
+- **Selected folder:** for a selected folder, the switcher window and each of the four workspace launches name that folder and their own profile in it. The window uses its "SR Presenter" profile, or the folder's last-used profile when it has none. The DOC button still opens the DOC entry.
+- **Malformed requests (in process):** every malformed request below gets its refusal (or a closed connection), nothing is launched, and the page and a real button still work afterwards.
+  - **Targets:** absolute; broken absolute (`http://[/`); asterisk; double-slash; a control character; non-HTTP bytes.
+  - **Tokens:** non-ASCII of the same length; broken escapes; a repeated token.
+  - **Bodies:** an oversized body; a body cut off mid-request.
+- **Malformed requests (the command):** the same requests sent to `scripts/switcher.js` running as a separate process. It stays running (an uncaught failure would end it), still serves the page, and stops cleanly on `stop`.
+
+| Command | Result |
+| --- | --- |
+| `node --test --test-concurrency=1 test/presenter-switcher.test.js test/browser/presenter-switcher.test.js` | 15 passed (14 unit and command, 1 Chrome), 0 failed, 0 skipped |
+| `node scripts/check-syntax.js` | 222/222 |
+| Manual: installed Chrome, headless, `launchArgs("Profile 7", <address>, <temporary folder>)` | Exit 0. The address loaded, and Chrome created `Profile 7` inside the selected folder, so the flag names the folder Chrome uses |
+
+Limits:
+- The regressions don't fail-test the old code: it was replaced in place, and the old failure (an exception escaping the request handler) was established by reading the code, not reproduced here.
+- Opening a window in an already running Chrome with a non-standard data folder wasn't exercised. Chrome treats each data folder as a separate browser, so such a folder opens its own Chrome window.
+- Amber's own use with her profiles is still not performed.
+
+### Initial Codex review of the presenter switcher (before repairs)
+
+- `node --test --test-concurrency=1 test/presenter-switcher.test.js test/browser/presenter-switcher.test.js` passed 13/13 with zero skipped. The browser check uses separate contexts and a substituted launcher. Real Chrome profile handoff was not independently exercised.
+- `--chrome-data` must use the same profile root for discovery and both launches, or be removed as a supported option. The current CLI test uses `--no-open` and does not cover the launch arguments for a custom root.
+- Handle malformed request targets and tokens with a refusal that keeps the switcher running. Preserve the existing loopback and workstation boundaries.
 
 ### What it is
 

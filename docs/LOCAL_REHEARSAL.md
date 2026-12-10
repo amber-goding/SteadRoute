@@ -38,6 +38,35 @@ To stop, press **Ctrl+C**, or type `stop` and press Enter. Wait for **Stopped. T
 
    Use one profile per person. Cookies on `127.0.0.1` are shared by both ports within a profile.
 
+## Workspace switcher (optional)
+
+The switcher is a small local page with four one-click buttons: **Participant**, **Provider**, **DOC workstation** and **Publication reviewer**. Each button opens that workspace in its own Chrome profile from step 3 above, so the sign-ins stay separate.
+- **Active session:** the button reuses it.
+- **Ended session:** the application's normal sign-in page appears.
+- **DOC workstation:** it still opens only in the browser holding the approved workstation grant. Any other browser gets **DOC workstation required**.
+
+The switcher stores and shows no credentials and reads nothing in the rehearsal's `private` folder. It changes nothing in the application, and works only while a rehearsal is running on this computer.
+
+**One-time setup.** The four Chrome profiles from step 3, with exactly those names: **SR Participant**, **SR Canyon Path editor**, **SR DOC workstation** and **SR SteadRoute reviewer**. Optionally, create a fifth profile named **SR Presenter**; the switcher window opens there, otherwise in Chrome's last-used profile. The switcher never creates or changes a profile. A missing name is shown next to its button.
+
+**Open it** in a second PowerShell window, after the rehearsal says **Ready.**:
+
+```powershell
+npm run demo:switcher
+```
+
+A small window shows the four buttons. For a rehearsal folder other than `.rehearsal\main`, add `-- --data .rehearsal\<folder>`. If Chrome isn't installed in the standard place, add `-- --chrome "<path to chrome.exe>"`. If you keep the rehearsal profiles in a separate Chrome data folder, add `-- --chrome-data "<that folder>"`. The switcher then reads the profiles there and opens its own window and every workspace in that same folder. To stop, press **Ctrl+C** or type `stop`. The rehearsal keeps running.
+
+| Button | Chrome profile | Opens |
+| --- | --- | --- |
+| Participant | SR Participant | **My workspace**, or **Participant access** if C is signed out |
+| Participant sign-in (Saguaro) | SR Participant | Saguaro's sign-in page (use it when C is signed out) |
+| Provider | SR Canyon Path editor | The program workspace, or the professional sign-in |
+| DOC workstation | SR DOC workstation | The facility work queue, the DOC sign-in, or **DOC workstation required** without the grant |
+| Publication reviewer | SR SteadRoute reviewer | **Publication review**, or the professional sign-in |
+
+Authorize the DOC profile as usual (step 2 below) before using its button. The switcher can't authorize a browser and doesn't try.
+
 ## Before each demo, offscreen (within 2 hours of it)
 
 1. Start the rehearsal and wait for **Ready.** Optionally, in a second window, run `npm run demo:smoke` and expect **All 12 checks passed.** It changes nothing.
