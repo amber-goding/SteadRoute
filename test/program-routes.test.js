@@ -110,8 +110,8 @@ describe("program profiles", () => {
     assert.equal(factRow(html, "Last confirmed"), "Nov 19, 2026, by the provider A listing stays in search for 60 days after its last valid confirmation unless it is confirmed again.");
     assert.match(html, /Source evidence for this version \(1 record\)/);
     assert.equal(factRow(html, "Reviewed value"), "$910 per calendar month");
-    assert.equal(factRow(html, "Questions"), "Not available. The question channel in SteadRoute is off for this program.");
-    assert.equal(factRow(html, "Applications"), "Not available. The application channel in SteadRoute is off for this program. The program reports waitlist only, not open intake.");
+    assert.equal(factRow(html, "Questions"), "Not available. This program doesn't take questions through SteadRoute right now.");
+    assert.equal(factRow(html, "Applications"), "Not available. This program doesn't take applications through SteadRoute right now. The program reports waitlist only, not open intake.");
     assert.match(html, /Reporting does not depend on whether this program takes questions or applications\./);
     assert.doesNotMatch(html, /<button[^>]*disabled/, "no inert controls for workflows that are not built");
 
@@ -119,7 +119,7 @@ describe("program profiles", () => {
     assert.match(factRow(research.html, "Listing type"), /That does not mean the program verified them, agreed to participate or accepts contact through SteadRoute\./);
     assert.equal(factRow(research.html, "Review date"), "Reviewed Nov 19, 2026");
     assert.match(factRow(research.html, "Last confirmed"), /^Nov 19, 2026, by a SteadRoute review of its sources/);
-    assert.match(factRow(research.html, "Applications"), /research listing has no participating provider/);
+    assert.equal(factRow(research.html, "Applications"), "Not available. This is a reviewed research listing. The program doesn't take questions or applications through SteadRoute.");
     assert.match(research.html, /Reporting does not depend on whether this program takes questions or applications\./, "reporting is explained for a listing without questions too");
   });
 
@@ -385,8 +385,8 @@ describe("questions, applications and intake wording on the page", () => {
       assert.equal(headerIntake(html), label, `${intake}: header`);
       assert.equal(factRow(html, "Intake status"), label, `${intake}: overview`);
       const row = factRow(html, "Applications");
-      assert.ok(row.startsWith(`The application channel in SteadRoute is on for this program. ${sentence}`), `${intake}: ${row}`);
-      assert.match(row, /only if their facility allows applications and their COIII has turned on applications for them\. This permission is separate from questions\./);
+      assert.ok(row.startsWith(`This program takes applications through SteadRoute. ${sentence}`), `${intake}: ${row}`);
+      assert.match(row, /To apply, your facility must allow applications and your COIII must turn them on for you\. This is separate from questions\./);
       if (intake !== "ACCEPTING_APPLICATIONS") {
         assert.doesNotMatch(row, /accepts applications|is accepting applications|can receive applications/, `${intake}: never described as accepting`);
         assert.doesNotMatch(html, /does not mean a bed is available/, `${intake}: the bed caveat belongs to accepting intake only`);
@@ -395,23 +395,25 @@ describe("questions, applications and intake wording on the page", () => {
     }
     // With the channel off, the same intake wording appears and no permission step does.
     const off = await canyonPage({ applications: false, intake: "NOT_ACCEPTING" });
-    assert.equal(factRow(off, "Applications"), "Not available. The application channel in SteadRoute is off for this program. The program reports it is not accepting applications right now.");
-    assert.doesNotMatch(off, /their COIII has turned on/);
+    assert.equal(factRow(off, "Applications"), "Not available. This program doesn't take applications through SteadRoute right now. The program reports it is not accepting applications right now.");
+    assert.doesNotMatch(off, /your COIII must turn them on/);
   });
 
   it("explains question and application permissions independently", async () => {
     const questionsOnly = await canyonPage({ inquiries: true, applications: false });
-    assert.equal(factRow(questionsOnly, "Questions"), "The question channel in SteadRoute is on for this program. A participant can ask a question only if their facility allows questions and their COIII has turned on questions for them. This permission is separate from applications.");
-    assert.match(factRow(questionsOnly, "Applications"), /^Not available\. The application channel in SteadRoute is off for this program\./);
+    assert.equal(factRow(questionsOnly, "Questions"), "This program takes questions through SteadRoute. To ask one, your facility must allow questions and your COIII must turn them on for you. This is separate from applications.");
+    assert.match(factRow(questionsOnly, "Applications"), /^Not available\. This program doesn't take applications through SteadRoute right now\./);
     assert.doesNotMatch(factRow(questionsOnly, "Applications"), /COIII/);
 
     const applicationsOnly = await canyonPage({ inquiries: false, applications: true });
-    assert.equal(factRow(applicationsOnly, "Questions"), "Not available. The question channel in SteadRoute is off for this program.");
-    assert.match(factRow(applicationsOnly, "Applications"), /their COIII has turned on applications for them\. This permission is separate from questions\.$/);
+    assert.equal(factRow(applicationsOnly, "Questions"), "Not available. This program doesn't take questions through SteadRoute right now.");
+    assert.match(factRow(applicationsOnly, "Applications"), /your COIII must turn them on for you\. This is separate from questions\.$/);
 
     for (const html of [questionsOnly, applicationsOnly, await canyonPage({})]) {
       assert.match(html, REPORTING, "reporting reads the same whichever channels are on");
-      assert.match(html, /Sign-in, questions and applications are not built yet/);
+      assert.match(html, /Starting an application isn&#39;t available in SteadRoute yet\./);
+      // The in-memory demonstration composes no question drafts, so no question control appears.
+      assert.doesNotMatch(html, /\/participant\/questions\//);
     }
   });
 });

@@ -300,8 +300,7 @@ describe("participant saved programs", () => {
     let workspace = await (await w.request("/participant", { cookie })).text();
     assert.match(workspace, /<h2 id="saved-programs" tabindex="-1">Saved programs<\/h2>/);
     assert.match(workspace, /You haven't saved any programs yet/);
-    assert.match(workspace, /resets when the server restarts/);
-    assert.match(workspace, /Fictional demo shortlist/);
+    assert.match(workspace, /Fictional demo account\. Saved programs are kept in memory and reset when the server restarts\./);
 
     for (const id of [pl.canyon, pl.riverbend]) {
       const { html } = await w.search(cookie);

@@ -27,6 +27,12 @@ export function date(value) {
   return value ? DATE_FORMAT.format(value) : "Not recorded";
 }
 
+// Date and time with the Arizona zone named, for saved-draft times.
+const DATE_TIME_FORMAT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Phoenix", timeZoneName: "short" });
+export function dateTime(value) {
+  return value ? DATE_TIME_FORMAT.format(value) : "Not recorded";
+}
+
 export function distance(miles) {
   if (miles < 0.5) return "Less than 1 mile";
   const rounded = Math.round(miles);

@@ -702,7 +702,8 @@ describe("public isolation", () => {
     assert.equal((await catalog.listPublished()).some((r) => r.programLocationId === LOCATION), false, "a draft edit is not a confirmation");
     assert.equal(await catalog.getProfile(LOCATION), null);
     const location = await w.db.programLocation.findUnique({ where: { id: LOCATION } });
-    assert.deepEqual([location.participationStatus, location.inquiriesEnabled, location.applicationsEnabled], ["PARTICIPATING", false, false]);
+    // The seed's fictional question setting for Canyon is unchanged by the draft.
+    assert.deepEqual([location.participationStatus, location.inquiriesEnabled, location.applicationsEnabled], ["PARTICIPATING", true, false]);
   });
 });
 

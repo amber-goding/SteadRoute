@@ -529,7 +529,8 @@ it("derives active verified representation in any provider role and pauses provi
   assert.equal((await state()).available, true);
   await w.db.programLocation.update({ where: { id: ids.programLocations.canyon }, data: { participationStatus: "PAUSED" } });
   assert.deepEqual((await state()).blockers, ["participation-paused"]);
-  await w.db.programLocation.update({ where: { id: ids.programLocations.canyon }, data: { participationStatus: "RESEARCH_ONLY" } });
+  // A research-only location has its question and application settings off (database CHECK).
+  await w.db.programLocation.update({ where: { id: ids.programLocations.canyon }, data: { participationStatus: "RESEARCH_ONLY", inquiriesEnabled: false } });
   assert.deepEqual((await state()).blockers, ["not-participating"]);
   assert.equal(await interactions(w, "00000000-0000-4000-8000-00000000ffff"), null);
   const representatives = await w.db.$transaction((tx) => programRepresentatives(tx, { id: CANYON, organizationId: ids.organizations.canyon }, w.now()));

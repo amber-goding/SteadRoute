@@ -143,9 +143,16 @@ export const INTAKE_SENTENCES = Object.freeze({
 //   application channel;
 // - participant permissions: a facility and the participant's COIII enable
 //   questions and applications separately (PRD sections 3 and 12).
-// None of it can be started yet because sign-in is not built. Reporting a
-// concern about a detail never depends on any of these.
-export function interactionAvailability(profile) {
+// A signed-in participant's own question draft and whether they can start one
+// are added by the program page (src/participant/inquiry-drafts.js), not here.
+// `questionProblem` is the program's effective question availability from the
+// database (null when questions can be taken; "no-representative" when the
+// question setting is on but no verified representative can receive them), so
+// the wording never offers questions the program can't receive. Without it (the
+// in-memory demonstration) the channel settings alone decide.
+// Applications can't be started yet. Reporting a concern about a detail never
+// depends on any of these.
+export function interactionAvailability(profile, { questionProblem = null } = {}) {
   const { participation, listing } = profile;
   const research = participation.status === "RESEARCH_ONLY" || listing.listingType === "RESEARCH";
   const paused = participation.status === "PAUSED";
@@ -154,35 +161,38 @@ export function interactionAvailability(profile) {
   let questions;
   let applications;
   if (research) {
-    const text = "Not available. This reviewed research listing has no participating provider in SteadRoute, so nothing can be sent to it through SteadRoute.";
+    const text = "Not available. This is a reviewed research listing. The program doesn't take questions or applications through SteadRoute.";
     questions = { channelOn: false, text, permission: null };
     applications = { channelOn: false, text, permission: null };
   } else if (paused) {
-    const text = "Not available right now. This program's participation in SteadRoute is paused, so new questions and applications are on hold. Its information stays available for research.";
+    const text = "Not available right now. This program has paused new questions and applications in SteadRoute. Its information stays available for research.";
     questions = { channelOn: false, text, permission: null };
     applications = { channelOn: false, text, permission: null };
   } else {
     questions = participation.inquiriesEnabled
       ? {
           channelOn: true,
-          text: "The question channel in SteadRoute is on for this program.",
-          permission: "A participant can ask a question only if their facility allows questions and their COIII has turned on questions for them. This permission is separate from applications.",
+          text: "This program takes questions through SteadRoute.",
+          permission: "To ask one, your facility must allow questions and your COIII must turn them on for you. This is separate from applications.",
         }
-      : { channelOn: false, text: "Not available. The question channel in SteadRoute is off for this program.", permission: null };
+      : { channelOn: false, text: "Not available. This program doesn't take questions through SteadRoute right now.", permission: null };
+    if (questions.channelOn && questionProblem) {
+      questions = { channelOn: false, text: "Not available right now. No one at this program can receive questions through SteadRoute at the moment.", permission: null };
+    }
     applications = participation.applicationsEnabled
       ? {
           channelOn: true,
-          text: `The application channel in SteadRoute is on for this program. ${intake}`,
-          permission: "A participant can start an application only if their facility allows applications and their COIII has turned on applications for them. This permission is separate from questions.",
+          text: `This program takes applications through SteadRoute. ${intake}`,
+          permission: "To apply, your facility must allow applications and your COIII must turn them on for you. This is separate from questions.",
         }
-      : { channelOn: false, text: `Not available. The application channel in SteadRoute is off for this program. ${intake}`, permission: null };
+      : { channelOn: false, text: `Not available. This program doesn't take applications through SteadRoute right now. ${intake}`, permission: null };
   }
 
   return Object.freeze({
     questions: Object.freeze(questions),
     applications: Object.freeze(applications),
-    buildNote: "Sign-in, questions and applications are not built yet in this development build, so nothing can be started or sent from this page.",
+    buildNote: "Starting an application isn't available in SteadRoute yet.",
     reporting:
-      "If a detail looks wrong or out of date, signed-in participants and staff will be able to report it to SteadRoute reviewers by naming the detail and the reason. Reporting does not depend on whether this program takes questions or applications. It is not built yet in this development build.",
+      "If a detail looks wrong or out of date, you'll be able to report it to SteadRoute reviewers by naming the detail and the reason. Reporting does not depend on whether this program takes questions or applications. Reporting isn't available yet.",
   });
 }

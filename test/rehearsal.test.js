@@ -432,7 +432,7 @@ describe("local rehearsal: one process, two hosted entries, one fictional databa
 
     // The read-only smoke check passes against both entries and changes nothing; swapping the entries fails it.
     const counts = async () => JSON.stringify(await Promise.all(["account", "accessAssignment", "professionalSession", "professionalChallenge", "participantSession",
-      "participantSignInAttempt", "workstationGrant", "presenterSession", "demoOutboxMessage", "listingVersion", "participantSavedProgram"].map((model) => db[model].count())));
+      "participantSignInAttempt", "workstationGrant", "presenterSession", "demoOutboxMessage", "listingVersion", "participantSavedProgram", "participantInquiryDraft"].map((model) => db[model].count())));
     const before = await counts();
     const smoke = await runSmoke(first.urls);
     assert.deepEqual(smoke.filter((r) => !r.ok), [], "every smoke check passes");

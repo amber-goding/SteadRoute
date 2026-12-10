@@ -21,8 +21,9 @@ import { EMPLOYMENT_LABELS, ENTRY_DEF, SHIFT_DEFS, SUPPORT_DEFS } from "../catal
 import { FAMILY_LABELS, HOUSEHOLD_TOPICS, SUPPORT_TOPICS } from "../catalog/family.js";
 import { readComparisonIds } from "../catalog/comparison.js";
 import { readSavedAction } from "../participant/saved-programs.js";
+import { NO_INQUIRY_DRAFTS } from "../participant/inquiry-drafts.js";
 
-export function programRouter({ catalog, placeIndex, saved }) {
+export function programRouter({ catalog, placeIndex, saved, inquiries = NO_INQUIRY_DRAFTS }) {
   const router = Router();
 
   async function renderProfile(req, res, applied, outcome = null) {
@@ -49,6 +50,7 @@ export function programRouter({ catalog, placeIndex, saved }) {
       res.status(404).render("program-unavailable", { ...shared, pageTitle: "Program not available" });
       return;
     }
+    const ask = await inquiries.forProfile(req, profile);
     res.status(outcome?.status ?? 200).render("program", {
       ...shared,
       pageTitle: `${profile.listing.programName}: Program profile`,
@@ -56,7 +58,10 @@ export function programRouter({ catalog, placeIndex, saved }) {
       listing: profile.listing,
       cost: recurringCostSummary(profile.listing.recurringCost),
       upfront: upfrontCostSummary(profile.listing.upfrontCost),
-      availability: interactionAvailability(profile),
+      availability: interactionAvailability(profile, { questionProblem: ask?.program ?? null }),
+      // The program's effective question availability and the signed-in participant's question draft for this program,
+      // or whether one can be started (null without question drafts, as in the in-memory demonstration).
+      ask,
       sections: PROFILE_SECTIONS,
       factTopics: FACT_TOPICS,
       factKeysFor,

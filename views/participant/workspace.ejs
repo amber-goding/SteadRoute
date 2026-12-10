@@ -1,20 +1,48 @@
 <%- include("../partials/top") %>
 <section class="measure">
   <h1>My workspace</h1>
-  <p>Signed in through <strong><%= facility.name %></strong>.</p>
-  <% if (isDemo) { %><p>Fictional demo account.</p><% } %>
+  <p>Signed in through <strong><%= facility.name %></strong>.<% if (isDemo) { %> Fictional demo account. Saved programs are kept in memory and reset when the server restarts.<% } %></p>
 </section>
+<% if (questions) { %>
+<section class="measure questions" aria-labelledby="questions">
+  <h2 id="questions" tabindex="-1">My questions</h2>
+<% if (questions.notice) { %>
+  <p class="saved-notice saved-notice--<%= questions.notice.kind %>" id="question-status" role="<%= questions.notice.kind === "error" ? "alert" : "status" %>" tabindex="-1"><%= questions.notice.message %></p>
+<% } %>
+<% if (questions.entries.length === 0) { %>
+  <p>You don't have any question drafts. To start one, choose Ask a question on a program's page.</p>
+<% } else { %>
+  <p class="results__note">Drafts are private and have not been sent. Sending questions isn't available yet.</p>
+  <ul class="saved-list">
+<% questions.entries.forEach((entry, index) => { %>
+    <li class="saved-list__item question-entry">
+      <div class="question-entry__head">
+<% if (entry.available) { %>
+        <h3 class="saved-list__title"><a href="/participant/questions/<%= entry.id %>"><%= entry.listing.programName %> · <%= entry.topic %></a></h3>
+<% } else { %>
+        <h3 class="saved-list__title"><a href="/participant/questions/<%= entry.id %>">Question draft <%= index + 1 %> · <%= entry.topic %></a></h3>
+<% } %>
+        <p class="badge">Draft · Not sent</p>
+      </div>
+<% if (entry.available) { %>
+      <p class="result-card__meta"><%= entry.listing.organizationName %> · <%= entry.listing.city %>, <%= entry.listing.state %></p>
+<% } else { %>
+      <p class="results__note">This program isn't available right now, so its details can't be shown. You can open the draft to read or discard it.</p>
+<% } %>
+      <p class="results__note">Only you can see this draft. Last saved <%= fmt.dateTime(entry.lastEditedAt) %>.</p>
+    </li>
+<% }) %>
+  </ul>
+<% } %>
+</section>
+<% } %>
 <% if (saved) { %>
 <section class="measure saved-programs" aria-labelledby="saved-programs">
   <h2 id="saved-programs" tabindex="-1">Saved programs</h2>
 <% if (saved.notice) { %>
   <p class="saved-notice saved-notice--<%= saved.notice.kind %>" id="saved-status" role="<%= saved.notice.kind === "error" ? "alert" : "status" %>" tabindex="-1"><%= saved.notice.message %></p>
 <% } %>
-<% if (isDemo) { %>
-  <p class="results__note">Fictional demo shortlist. In this demonstration it is kept in memory, so it resets when the server restarts. Saving a program keeps only a reference to it. It does not contact the provider or start an inquiry or application.</p>
-<% } else { %>
-  <p class="results__note">Saving a program keeps only a reference to it. It does not contact the provider or start an inquiry or application. Your search filters are not saved.</p>
-<% } %>
+  <p class="results__note">Saving a program keeps only a reference to it. It doesn't contact the program, and your search filters aren't saved.</p>
 <% if (shortlist.length === 0) { %>
   <p>You haven't saved any programs yet. Choose Save on a search result or a program page, and your shortlist will appear here.</p>
   <p><a class="button button--secondary" href="/search">Find housing</a></p>
@@ -29,7 +57,7 @@
 <% if (entry.listing.listingType === "RESEARCH") { %>
       <p class="results__note">Available for research. This provider does not receive inquiries or applications through SteadRoute.</p>
 <% } else { %>
-      <p class="results__note">Available for research. Saving a program does not start an inquiry or application.</p>
+      <p class="results__note">Available for research. Open it to see whether it takes questions through SteadRoute.</p>
 <% } %>
 <% } else { %>
       <h3 class="saved-list__title">Saved program no longer available</h3>

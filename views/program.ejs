@@ -35,9 +35,9 @@
 <% } %>
 <%- include("partials/saved-control", { id: listing.programLocationId, name: listing.programName, action: `/programs/${listing.programLocationId}` }) %>
 <% if (!saved.signedIn) { %>
-        <p class="results__note">Saving needs a participant sign-in. Your filters are not kept while you sign in. Saving a program does not contact the provider or start an inquiry or application.</p>
+        <p class="results__note">Saving needs a participant sign-in. Your filters aren't kept while you sign in.</p>
 <% } else { %>
-        <p class="results__note">Saving keeps only a reference to this program in your shortlist. It does not contact the provider or start an inquiry or application.</p>
+        <p class="results__note">Saving keeps only a reference to this program in your shortlist. It doesn't contact the program.</p>
 <% } %>
       </div>
 <% } %>
@@ -173,6 +173,23 @@
           <div class="profile-facts__row"><dt><%= label %></dt><dd><%= channel.text %><% if (channel.permission) { %> <span class="profile-facts__detail"><%= channel.permission %></span><% } %></dd></div>
 <% } %>
         </dl>
+<% if (locals.ask) { %>
+        <div class="profile-ask" data-question-action>
+<% if (!ask.signedIn) { %>
+<% if (availability.questions.channelOn) { %>
+          <p><a class="button button--secondary" href="/participant">Sign in to ask a question</a></p>
+<% } %>
+<% } else if (ask.draft) { %>
+          <p><a class="button button--primary" href="<%= ask.draftUrl %>">Continue your question draft<span class="visually-hidden">: <%= listing.programName %></span></a></p>
+          <p class="profile-section__note measure">Only you can see this draft. It has not been sent. Last saved <%= fmt.dateTime(ask.draft.lastEditedAt) %>.</p>
+<% } else if (ask.canStart) { %>
+          <p><a class="button button--primary" href="<%= ask.newUrl %>">Ask a question<span class="visually-hidden">: <%= listing.programName %></span></a></p>
+          <p class="profile-section__note measure">Your question is saved as a private draft that only you can see. Sending questions isn't available yet.</p>
+<% } else if (availability.questions.channelOn) { %>
+          <p class="profile-section__note measure"><%= ask.reason %> Drafts you already saved stay in <a href="/participant#questions">your workspace</a>.</p>
+<% } %>
+        </div>
+<% } %>
         <p class="profile-section__note measure"><%= availability.buildNote %></p>
       </section>
 

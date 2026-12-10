@@ -4,13 +4,16 @@ import { actionToken, readCookie } from "../auth/browser-tokens.js";
 import { WARNING_MS } from "../auth/participant-auth.js";
 import { participantCookies } from "../auth/participant-cookies.js";
 import { readSavedAction } from "../participant/saved-programs.js";
+import { NO_INQUIRY_DRAFTS } from "../participant/inquiry-drafts.js";
 import { clientIp } from "../client-ip.js";
 
 const readForm = express.urlencoded({ extended: false, limit: "2kb", parameterLimit: 4 });
 const readAccessForm = express.urlencoded({ extended: false, limit: "4kb", parameterLimit: 5 });
+// Question drafts: up to 1,000 characters of question text (up to 12 encoded bytes each), a topic, revision and token.
+const readQuestionForm = express.urlencoded({ extended: false, limit: "32kb", parameterLimit: 6 });
 const signInUrl = (id) => `/participant/sign-in/${id}`;
 
-export function participantRouter(auth, config, enrollment, saved) {
+export function participantRouter(auth, config, enrollment, saved, inquiries = NO_INQUIRY_DRAFTS) {
   const router = Router();
   const { session: sessionCookie, login: loginCookie, options: cookieOptions, sessionToken } = participantCookies(config);
 
@@ -118,14 +121,16 @@ export function participantRouter(auth, config, enrollment, saved) {
 
   // The workspace, with the saved programs read for this request. After a
   // removal the shortlist shown is read back from the store with the outcome.
-  async function renderWorkspace(req, res, { status = 200, outcome = null } = {}) {
+  // `endedMessage` replaces the signed-out wording when the session ends just
+  // before this page, so it stays true about a change that already succeeded.
+  async function renderWorkspace(req, res, { status = 200, outcome = null, questionNotice = null, endedMessage = null } = {}) {
     const token = sessionToken(req);
     const session = await auth.readSession(token);
     if (!session) {
       if (token) res.clearCookie(sessionCookie, cookieOptions);
       return renderEntry(res, {
         status: token ? 401 : 200,
-        message: token ? "Your session ended. Sign in again to continue." : null,
+        message: token ? endedMessage ?? "Your session ended. Sign in again to continue." : null,
       });
     }
     const warningMessage = session.absoluteFirst
@@ -137,6 +142,7 @@ export function participantRouter(auth, config, enrollment, saved) {
       continueToken: actionToken("continue", token), signOutToken: actionToken("sign-out", token),
       saved: viewer?.signedIn ? viewer : null,
       shortlist: viewer?.signedIn ? await saved.shortlist(viewer) : [],
+      questions: inquiries.enabled ? { entries: await inquiries.workspace(session), notice: questionNotice } : null,
       scripts: ["/assets/js/participant-session.js"],
     });
   }
@@ -155,6 +161,31 @@ export function participantRouter(auth, config, enrollment, saved) {
     }
     return renderWorkspace(req, res, { status: outcome.status, outcome });
   });
+
+  if (inquiries.enabled) {
+    // Private question drafts. Every handler starts from the session cookie; the service decides what to show. The
+    // question text is only ever in a POST body.
+    const respond = (req, res) => async (result) => {
+      if (result.kind === "signed-out") {
+        if (sessionToken(req)) res.clearCookie(sessionCookie, cookieOptions);
+        return renderEntry(res, { status: result.status, message: result.message });
+      }
+      // A draft that is not this participant's open draft looks exactly like one that does not exist.
+      if (result.kind === "not-found") return res.status(404).render("errors/not-found", { pageTitle: "Page not found" });
+      if (result.kind === "program-unavailable") {
+        return res.status(404).render("program-unavailable", { pageTitle: "Program not available", fromComparison: false, appliedQuery: null });
+      }
+      if (result.kind === "redirect") return res.redirect(303, result.location);
+      if (result.kind === "workspace") return renderWorkspace(req, res, { status: result.status, questionNotice: result.notice, endedMessage: result.endedMessage ?? null });
+      return res.status(result.status).render(result.view, result.locals);
+    };
+    router.get("/questions/new/:programLocationId", async (req, res) => respond(req, res)(await inquiries.newForm(req, req.params.programLocationId)));
+    router.post("/questions/new/:programLocationId", readQuestionForm, async (req, res) => respond(req, res)(await inquiries.create(req, req.params.programLocationId, req.body)));
+    router.get("/questions/:draftId", async (req, res) => respond(req, res)(await inquiries.show(req, req.params.draftId)));
+    router.post("/questions/:draftId", readQuestionForm, async (req, res) => respond(req, res)(await inquiries.save(req, req.params.draftId, req.body)));
+    router.get("/questions/:draftId/discard", async (req, res) => respond(req, res)(await inquiries.discardForm(req, req.params.draftId)));
+    router.post("/questions/:draftId/discard", readForm, async (req, res) => respond(req, res)(await inquiries.discard(req, req.params.draftId, req.body)));
+  }
 
   const sessionAction = (action) => async (req, res) => {
     const token = sessionToken(req);

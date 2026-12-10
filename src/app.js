@@ -13,6 +13,7 @@ import { staffRouter } from "./routes/staff.js";
 import { participantAccessRouter } from "./routes/participant-access.js";
 import { providerRouter } from "./routes/provider.js";
 import { NO_SAVED_PROGRAMS } from "./participant/saved-programs.js";
+import { NO_INQUIRY_DRAFTS } from "./participant/inquiry-drafts.js";
 import { isLocalBrowser } from "./auth/browser-tokens.js";
 import { closedAreasRouter } from "./routes/closed-areas.js";
 import { professionalCookiesFor } from "./routes/professional.js";
@@ -31,7 +32,7 @@ import * as fmt from "./catalog/format.js";
 // address's presenter-authorized workstation grant service (src/hosted/workstation.js).
 // `presenterMailbox` is the hosted web address's presenter console over the
 // simulated outbox (src/hosted/presenter.js).
-export function createApp({ config, logger, checkDatabase, checkHosted, catalog, placeIndex = createPlaceIndex(), participantAuth, participantEnrollment, savedPrograms, professionalAuth, professionalEnrollment, staffWorkspaces, providerWorkspaces, workstationGrants, presenterMailbox, approvedDemoWorkstation = false, extraRoutes } = {}) {
+export function createApp({ config, logger, checkDatabase, checkHosted, catalog, placeIndex = createPlaceIndex(), participantAuth, participantEnrollment, savedPrograms, inquiryDrafts, professionalAuth, professionalEnrollment, staffWorkspaces, providerWorkspaces, workstationGrants, presenterMailbox, approvedDemoWorkstation = false, extraRoutes } = {}) {
   if (!config || !logger || !checkDatabase || !catalog || typeof catalog.now !== "function" || typeof catalog.getProfile !== "function") {
     throw new Error("createApp requires config, logger, checkDatabase and a catalog with a clock (catalog.now) and profile lookup (catalog.getProfile).");
   }
@@ -115,11 +116,13 @@ export function createApp({ config, logger, checkDatabase, checkHosted, catalog,
 
   // Saved programs need participant sign-in. Without it the pages show no save controls.
   const saved = participantAuth && savedPrograms ? savedPrograms : NO_SAVED_PROGRAMS;
+  // Private question drafts need participant sign-in and the database store (never the in-memory demonstration).
+  const inquiries = participantAuth && inquiryDrafts ? inquiryDrafts : NO_INQUIRY_DRAFTS;
   app.use(searchRouter({ catalog, placeIndex, saved }));
-  app.use(programRouter({ catalog, placeIndex, saved }));
+  app.use(programRouter({ catalog, placeIndex, saved, inquiries }));
   app.use(compareRouter({ catalog, placeIndex, saved }));
   app.use(healthRouter({ checkDatabase, checkHosted: hostedSurface ? checkHosted : undefined }));
-  if (participantAuth) app.use("/participant", participantRouter(participantAuth, config, participantEnrollment, saved));
+  if (participantAuth) app.use("/participant", participantRouter(participantAuth, config, participantEnrollment, saved, inquiries));
   // The hosted web address mounts authenticator sign-in and the provider and reviewer workspaces only with the hosted
   // composition's web rules (professionalAuth.refusesAccounts): DOC-only accounts are refused before any authenticator
   // challenge, and the workspaces refuse password-only sessions. Otherwise /professional stays closed, because a plain

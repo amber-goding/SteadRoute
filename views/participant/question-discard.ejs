@@ -1,0 +1,34 @@
+<%- include("../partials/top") %>
+<div class="measure question-page">
+  <p class="question-page__back"><a class="action-link" href="<%= backUrl %>">Back to the draft</a></p>
+  <h1>Discard this question draft?</h1>
+  <div class="question-program">
+<% if (program) { %>
+    <p class="question-program__name"><%= program.programName %></p>
+    <p class="question-program__meta"><%= program.organizationName %> · <%= program.city %>, <%= program.state %><% if (program.isFictional) { %> · Fictional demonstration program<% } %></p>
+<% } else { %>
+    <p class="question-program__name">Program no longer available</p>
+<% } %>
+  </div>
+<% if (notice) { %>
+  <p class="saved-notice saved-notice--<%= notice.kind %>" id="question-status" role="<%= notice.kind === "error" ? "alert" : "status" %>" tabindex="-1"><%= notice.message %></p>
+<% } %>
+  <p class="question-private"><strong>Only you can see this draft.</strong> It was never sent. Once discarded, it leaves your workspace and can't be reopened.</p>
+  <dl class="profile-facts">
+    <div class="profile-facts__row"><dt>Topic</dt><dd><%= topicLabel(draft.topic) %></dd></div>
+    <div class="profile-facts__row"><dt>Question</dt><dd class="question-text"><%= draft.question %></dd></div>
+    <div class="profile-facts__row"><dt>Last saved</dt><dd><%= fmt.dateTime(draft.lastEditedAt) %></dd></div>
+  </dl>
+  <form method="post" action="/participant/questions/<%= draft.id %>/discard#question-status">
+    <input type="hidden" name="csrf" value="<%= csrf %>">
+    <input type="hidden" name="revision" value="<%= draft.revision %>">
+    <div class="form-actions">
+      <button class="button button--primary" type="submit" name="confirm" value="discard">Discard draft</button>
+      <a class="button button--secondary" href="<%= backUrl %>">Keep draft</a>
+    </div>
+  </form>
+  <section class="question-session" data-participant-session data-session-expiry-url="/participant" data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" aria-label="Session">
+    <p role="status" data-session-warning data-warning-message="Your session is about to end."><% if (expiresIn <= warningMs) { %>Your session is about to end.<% } %></p>
+  </section>
+</div>
+<%- include("../partials/bottom") %>

@@ -23,7 +23,7 @@ function identity(account) {
 // password reset (which delete or update these rows) waits for the change or
 // is ordered before it, and the check cannot go stale before the write.
 // Accounts and profiles are locked first, the order enrollment and reset use.
-async function liveSession(tx, { tokenHash, accountId, now }) {
+export async function liveSession(tx, { tokenHash, accountId, now }) {
   await tx.$queryRaw`
     SELECT account.id
     FROM accounts AS account

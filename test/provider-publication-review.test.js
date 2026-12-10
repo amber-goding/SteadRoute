@@ -337,7 +337,7 @@ describe("the reviewer's queue and detail", () => {
     assert.match(detail, /Evidence carried over from the base version/);
     assert.match(detail, /evidence for the old value does not support the new one|Evidence for the old value does not support the new one/i);
     assert.match(detail, /Not yet confirmed<\/h2>/);
-    assert.match(detail, /Inquiries off, applications off\. Publication leaves all of this unchanged/);
+    assert.match(detail, /Inquiries on, applications off\. Publication leaves all of this unchanged/);
     for (const label of ["Program and organization identity", "Arizona location", "Program category", "Reentry acceptance", "Legitimate contact or source details"]) assert.ok(detail.includes(label), label);
     assert.match(detail, /Bullhead City, AZ/);
     assert.match(detail, /Review history/);

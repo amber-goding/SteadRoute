@@ -4,11 +4,184 @@ Updated December 9, 2026.
 
 ## Current handoff
 
+**Final Codex review — ready to commit on `codex/participant-inquiry-drafts`.** Verified the final session check for inquiry forms and the signed-out wording after completed writes. Independently ran `node --test test/inquiry-drafts.test.js test/catalog-profile.test.js test/program-routes.test.js test/browser/inquiry-drafts.test.js` in PowerShell: 52 passed, zero skipped (local PGlite and Chrome). Expiry used a controlled clock. Real PostgreSQL contention remains unverified.
+
+**Codex re-review — hold for one shared-device privacy fix.** All three prior repairs checked; `node --test test/inquiry-drafts.test.js test/catalog-profile.test.js test/program-routes.test.js test/browser/inquiry-drafts.test.js` passed 51/51 on PGlite and Chrome. A separate controlled service check returned a live session on entry and null on the pre-render check: both opening and confirming discard still returned a 200 draft view with the earlier session timer. Treat that final expired session as signed out on every inquiry form render. Lock timing was simulated; real PostgreSQL was not exercised.
+
+**Codex review — hold the inquiry-draft checkpoint.** Independently ran `node --test test/inquiry-drafts.test.js test/program-routes.test.js test/browser/inquiry-drafts.test.js` in PowerShell: 31 passed, zero skipped (PGlite and Chrome). Repair stale form revisions after validation errors, expiry decisions across database waits/retries, and program-profile question availability when the last representative loses authority. These findings are from code inspection. No real PostgreSQL run.
+
+**Review repair (Claude, December 9): all three findings repaired, unstaged, awaiting Codex re-review.** See [the repair](#review-repair-claude-december-9-the-three-codex-findings) at the top of the inquiry-drafts section.
+
+**Follow-up repair (Claude, December 9): final session check before rendering. Unstaged, awaiting Codex review.** See [the follow-up](#follow-up-repair-claude-december-9-final-session-check-before-rendering).
+
+Active writer: Claude (Opus 5.5), participant inquiry drafts only, on branch `codex/participant-inquiry-drafts` from `f1c1f0b`. **H7 is committed as `f1c1f0b`** ("Add local three-workspace rehearsal and smoke checks"), which supersedes the H7 "ready for personal rehearsal" state and branch name below. **Participant inquiry drafts are implemented, unstaged and awaiting Codex review** ([next section](#participant-inquiry-drafts-december-9-ready-for-review)). Amber's personal rehearsal and real PostgreSQL verification are still pending, and H8 is not started. The earlier handoff text follows unchanged.
+
 Active writer: Claude (Opus 5.5), H7 only (local three-workspace rehearsal). It stopped before H8 (provisioning and the hosted rehearsal). Reviewer: Codex. Amber runs Git. Branch `codex/local-three-workspace-rehearsal`, from `c266c3a`. **H7 and its review repair (overview consistency, physical destinations, lock) are reviewed and ready for personal rehearsal** (next section). It adds no real PostgreSQL evidence. Amber's personal rehearsal with [the presenter guide](LOCAL_REHEARSAL.md) is still pending. The H6 handoff that follows is kept as written; its branch was `codex/hosted-participant-activation`. H6 was active writer Claude (Opus 5.5), H6 only (hosted participant activation and reset console), which stopped before the smoke script and runbook (H7). **H5 is committed as `384388e`** ("Add hosted presenter mailbox for fictional enrollment and recovery"), which supersedes the H5 section's "ready for checkpoint" state and its branch name. **H6 and its issuance-timing repair are reviewed and ready for checkpoint.** They were then committed as `c266c3a` ("Add hosted participant activation and password reset console"). The committed copy of this file still had a placeholder in the repair's `npm run check` row (1421 pass, 2 skipped, 0 fail of 1423); this unstaged edit fills it. **H4 is committed as `abafb4b`** ("Add guarded initialization for the hosted fictional demo"), which supersedes the H4 section's "ready for checkpoint, still unstaged" state. **H3 is committed as `c0be1a3`**. `outputs/` is unrelated and untouched, and the owner's `.env` was not opened or changed. Real PostgreSQL verification of H0 through H6 is still pending. The H2 section's "ready for checkpoint" state is superseded by `a8eb016`, and the H1 section's by `b866261`. The waiting-period slice is committed as `4ea8d5c`; the "unstaged" and "awaiting review" wording in its section below is superseded. Earlier checkpoints are committed: reentry acceptance editing `e848619`, draft withdrawal and discard `23751dc`, publication review `abc148d`, provider listing drafts `7daced8`, provider workspaces and scoped colleague access `4b72233`, participant saved programs `a908c31`, participant inquiry and application permission management `1969dc4`, scoped staff workspaces `b0fa8fd`, professional enrollment and recovery `8c9d764`, and professional MFA with fictional DOC workstation sign-in merged in `c900664`. Amber selected Wayfinder and deferred styling.
 
 Amber approved a password-only exception for fictional DOC staff at the simulated facility workstation. Real DOC access policy, managed devices and network controls require agency approval. See [the access decision](DECISIONS.md#doc-facing-capstone-access---december-4-2026).
 
 Amber extended that exception to the one server-designated fictional administrator in the local enrollment demo, so invitations, approval and resets can be tested without an authenticator. See [the decision](DECISIONS.md#designated-demo-administrator-password-only-exception---december-4-2026).
+
+## Participant inquiry drafts (December 9, ready for review)
+
+### Follow-up repair (Claude, December 9): final session check before rendering
+
+Unstaged, awaiting Codex review.
+
+**Defect (confirmed).** Before rendering, the question service read the session again. If it had ended, the service fell back to the session from the start of the request. A session that ended between the request's start and its page still got the draft page. That page held the saved or entered question text and a live session timer.
+
+**Repair**
+- **One final check** (`view` in `src/participant/inquiry-drafts.js`). Every question page goes through it: opening a draft (editable or read-only), the new-question page, validation and verification errors, conflicts, unchanged saves, refused starts, the discard confirmation and its error pages.
+  - It reads the session after any write. If the session has ended, it returns the signed-out response: the participant entry page, 401, with the session cookie cleared and no draft text, entered text or timer.
+  - Each caller must name that response's wording. A page without one throws.
+- **Accurate wording** for what already happened:
+  - **Opening a page:** "Your session ended. Sign in again to continue."
+  - **Nothing written** (errors, conflicts, refused starts): "Your session ended, so nothing was saved. Your last saved draft is kept…"
+  - **Already saved** (no changes, or the same start sent again): "Your session ended. Your draft is saved, and only you can see it…"
+  - **Save or start that succeeded:** "Your draft was saved, then your session ended. Only you can see it, and it has not been sent…"
+  - **Discard refused:** "Your session ended, so the draft was not discarded…"
+  - **Discard that succeeded:** "Your draft was discarded, then your session ended…"
+  - **Unconfirmed failure:** "Your session ended, and we couldn't confirm your last change…"
+- **Workspace pages.** Discard success, a save on a discarded draft and the failure page all go to the workspace. The workspace's own session check (`renderWorkspace` in `src/routes/participant.js`) now uses the wording the service passes as `endedMessage`.
+
+**New test** (`test/inquiry-drafts.test.js`, now 15 cases): "checks the session again just before every question page…"
+- **Setup.** A second instance wraps only the inquiry service's auth and store, using new `wrapAuth` and `wrapStore` options in `test/inquiry-fixture.js`. The wrapper moves the auth fixture clock past the two-hour limit at a chosen moment: right after the entry check found the session live, or right after a chosen store call returned.
+- **20 cases, each with a new session.**
+  - **Ended right after the entry check:** open draft, new-question page, start with an error, unverified start, save with an error, unverified save, save without a revision, discard confirmation, unconfirmed discard, and opening or saving a draft whose listing is hidden.
+  - **Ended after the store answered:** older-page conflict, unchanged save, start when a different draft exists, the same start sent again, stale discard, and successful save, start and discard.
+- **Each response** is 401 on the signed-out page with the expected wording. It contains neither the saved nor the submitted question text. It has no form, saved-draft block or session timer (`data-participant-session`, `data-expires-in`), and it clears the cookie.
+- **Database after each case.** The draft is unchanged, except where the write succeeded; there the save, the new draft or the discard is kept.
+- **Mutation check (manual, then reverted).** I restored the old fallback in `view`, and separately dropped `endedMessage` from the router. Each made this test fail ("open a draft" and "discard that succeeded"). Both files were restored and compared byte for byte.
+
+**Commands actually run for this follow-up (December 9, final code)**
+
+| Command | Shell | Engine | Result |
+| --- | --- | --- | --- |
+| `node --test test/inquiry-drafts.test.js test/program-routes.test.js test/catalog-profile.test.js` | Git Bash | PGlite | **49 pass, 0 fail, 0 skipped** |
+| `node --test test/browser/inquiry-drafts.test.js test/browser/profile.test.js test/browser/participant-access.test.js` | Git Bash | PGlite, Chrome | **24 pass, 0 fail, 0 skipped** |
+| `npm run check` | Git Bash | PGlite | syntax 205/205; schema valid; **1448 pass, 2 skipped (the two PostgreSQL-only H4 races), 0 fail** of 1450 |
+
+**Limits**
+- **Small window remaining.** The session ending is driven by the fixture clock at fixed points. A session can still end in the gap between the final check and the response being sent; the page then shows a timer that the browser script expires.
+- **Not run.** Real PostgreSQL, Edge, Firefox, screen readers, and Amber's walkthrough. The other browser suites were not rerun.
+
+### Review repair (Claude, December 9): the three Codex findings
+
+Unstaged, awaiting Codex re-review. The slice text after this repair is kept as first written; where it differs, this repair supersedes it.
+
+1. **Stale-edit protection through validation errors. Confirmed and repaired.** When a save failed validation or form verification, the page was rebuilt from the *current* draft, so its hidden revision jumped to the newest one. An older page that hit an error and retried would then silently overwrite newer text saved from another page.
+   - **Repair.** The re-shown form keeps the revision it was submitted with (`formRevision` in `src/participant/inquiry-drafts.js` and `views/participant/question.ejs`). The retry then reaches the existing conflict view ("This draft was changed on another page…", with the saved draft shown), and only Save draft from that view replaces the newer text.
+   - **No usable revision.** A form that arrives with none is shown beside the saved draft, so its next save replaces only text the participant has seen.
+2. **Expiry decided before lock waits. Confirmed and repaired.** The service read the clocks once, when the request arrived, and passed them into the store. A start, save or discard that waited for a lock, or retried after a serialization failure, still judged the session and the listing at that earlier time.
+   - **Repair** (`src/participant/inquiry-store.js`). The store now receives the clocks themselves. On every attempt it first takes all its locks:
+     - a transaction advisory lock for starts by one participant for one program;
+     - the session row, `FOR NO KEY UPDATE`;
+     - the account and facility share locks in `liveSession`;
+     - the draft row `FOR UPDATE`;
+     - the program and capability share locks.
+
+     It then reads both clocks afresh and decides at that reading: the session's idle and absolute limits for all three actions, plus listing freshness (day 60) and provider representation for start, and freshness for save. The writes use that same reading.
+   - **Writes cannot wait after the decision.** The session and draft rows are already locked for update, and simultaneous starts queue on the advisory lock instead of on the unique index. A retry starts over with new readings.
+   - **An action that expires while waiting returns "session ended"** and leaves both the draft and the session's activity time unchanged.
+3. **Profile question availability ignored representation. Confirmed and repaired.**
+   - **The bug.** The profile's wording ("This program takes questions through SteadRoute.") and its signed-out **Sign in to ask a question** action read only the question setting. They kept offering questions after the last verified representative lost authority. Only the signed-in Ask a question action checked effective availability.
+   - **Repair.** `forProfile` now returns the program's effective availability (the same `programProblem` the store enforces) for signed-out and signed-in visitors. `interactionAvailability(profile, { questionProblem })` words the Questions row from it: "Not available right now. No one at this program can receive questions through SteadRoute at the moment." Neither action is shown when it applies.
+   - **Saved drafts stay reachable.** A participant's existing draft still shows **Continue your question draft**, opens, saves and says why it can't be sent. Restoring a representative reopens questions with no extra step.
+   - **In-memory demo unchanged.** It has no representation data, so the channel setting alone still decides there.
+
+**New tests** (`test/inquiry-drafts.test.js`, now 14 cases)
+- **Two pages.** One page saves newer text. The older page submits a blank edit, then an over-long one, then an unverified form, and each error page keeps revision 1. It corrects the text and retries, gets the 409 conflict with the newer text shown and still stored, and replaces it only by saving from the conflict page. A form with no revision is shown beside the saved draft.
+- **Expiry during a wait** (controlled fixture clocks; a labeled client wrapper moves the clock when a chosen lock query runs, standing in for a wait, because PGlite has one connection).
+  - **Session expiry.** The session passes its idle limit while a save or discard waits on the draft lock, and while a start waits on its last (capability) lock. Each returns "session ended".
+  - **Retries.** A simulated serialization failure after the decision, with the clock moved past expiry, makes the retry for both save and start refuse with a fresh reading. The first attempt's writes were rolled back.
+  - **Listing and representation.** The listing passes day 60 during a save or start wait, and the last Desert Crossing representative's authority ends during a start wait. Each is refused.
+  - **After every refusal** the draft (text, revision, time), the session's activity time and the draft count are unchanged.
+  - **Control.** A wait that ends inside the limits saves, stamped with the post-wait reading.
+- **Lost representation.** Every Canyon provider assignment ends while the question setting stays on.
+  - Signed out, there is no "takes questions" wording and no sign-in action.
+  - Signed in with a draft, the wording matches and **Continue your question draft** remains. The draft opens with the reason, saves and stays in the workspace.
+  - Signed in without a draft, there is no Ask a question, and a direct request is refused with 403.
+  - Restoring the assignments reopens questions.
+- **Mutation check (manual, then reverted).** Undoing each fix separately (the form's kept revision, the session recheck after the save's locks, the availability passed to the profile wording) made the corresponding new test fail. The files were restored and compared byte for byte.
+
+**Commands actually run for this repair (December 9, final code)**
+
+| Command | Shell | Engine | Result |
+| --- | --- | --- | --- |
+| `node --test test/inquiry-drafts.test.js test/program-routes.test.js test/catalog-profile.test.js` | Git Bash | PGlite | **48 pass, 0 fail, 0 skipped** |
+| `node --test test/browser/inquiry-drafts.test.js test/browser/profile.test.js` | Git Bash | PGlite, Chrome | **19 pass, 0 fail, 0 skipped** |
+| `npm run check` | Git Bash | PGlite | syntax 205/205; schema valid; **1447 pass, 2 skipped (the two PostgreSQL-only H4 races), 0 fail** of 1449 |
+
+**Limits of this repair**
+- **No real lock contention.** PGlite serializes transactions, so waits and serialization failures are simulated by the labeled wrapper. Real PostgreSQL has not run the advisory lock, the session `FOR NO KEY UPDATE` or the deadlock and retry behavior.
+- **Assumption.** Taking the session row lock first means two simultaneous writes from one session queue behind each other rather than deadlocking. This has not been observed on a real server.
+- **Not rerun.** The other browser suites from the first slice run (saved-programs, participant-access, comparison, pages, local-rehearsal, hosted-participant-access). The full `npm run check` above covers their non-browser counterparts.
+- **Not run.** Edge, Firefox, screen readers, Neon, and Amber's walkthrough.
+
+**Outcome.** From an eligible program profile, a signed-in participant chooses a topic, writes a question and saves it as a private draft. They reopen, edit or discard it from My workspace. Nothing is sent. The draft page and the workspace entry name the exact program and location and say "Only you can see this draft." The choices and assumptions awaiting owner review are recorded in [the decisions file](DECISIONS.md#participant-inquiry-drafts---december-9-2026). Writer: Claude (Opus 5.5). Branch `codex/participant-inquiry-drafts`, from `f1c1f0b`. All changes are unstaged. Nothing was provisioned, deployed, sent, contacted, staged or committed.
+
+**What was built**
+- **Data.** New table `participant_inquiry_drafts`, from additive migration `20261217120000_participant_inquiry_drafts`. Tables now 44.
+  - CHECKs: the question is 1–1,000 characters, trimmed, with no control characters other than line feed and tab; revision ≥ 1; discard status and discard time are set together; times are ordered.
+  - A partial unique index allows one open draft per participant and program.
+  - Triggers: participant accounts only; the participant, program and creation time never change; every update advances the revision by exactly one; a discarded draft never changes again.
+- **Store** (`src/participant/inquiry-store.js`). Start, save and discard each run in one Serializable transaction. It re-reads the live session (the shared `liveSession`, now exported), the draft by ID *and* session account, the program (published, current, provider-managed, participating, question setting on, active verified representative via `providerInteractions`) and the effective question permission (`loadSubmissionPermissions`), with share locks.
+  - Saves and discards are compare-and-set on the revision.
+  - An explicit save restarts the session's idle clock.
+- **Service and routes** (`src/participant/inquiry-drafts.js`, `src/routes/participant.js`).
+  - Pages: `GET/POST /participant/questions/new/:programLocationId`, `GET/POST /participant/questions/:draftId` and `GET/POST /participant/questions/:draftId/discard`.
+  - Each form carries a token bound to the session, the action and the exact program or draft.
+  - Another participant's draft, a discarded draft and an unknown ID are all the same 404.
+  - Question text travels only in POST bodies.
+  - Composed in `src/services.js`, so the standard database entry, the hosted fictional demo and the local rehearsal all have drafts. The in-memory demo has none.
+- **Existing drafts after a change (PRD §12).** A permission change, a transfer, or the program pausing or closing questions stops *new* questions, at the action. The saved draft stays listed, opens, edits and discards, and its page says why it can't be sent. While its listing is not shown (unpublished or past day 60), the draft hides the program name and location and can be read and discarded only. It becomes editable again when the listing returns.
+- **Screens.** Plain wording replaces the earlier jargon ("question channel"), the stale "Sign-in, questions and applications are not built yet" note and the "not built yet" reporting text.
+  - **Program profile:** *Ask a question*, *Continue your question draft*, *Sign in to ask a question*, or the reason a new question can't start, which also says saved drafts stay in the workspace.
+  - **Question page** (`views/participant/question.ejs`): topic, question with a privacy hint, error summary, saved-versus-entered conflict view, *Last saved* time (MST), session clock.
+  - **Discard confirmation** (`views/participant/question-discard.ejs`).
+  - **My workspace:** a new **My questions** section before Saved programs, each entry marked "Draft · Not sent".
+  - **Demo copy merged.** The workspace's two demo sentences became one. Saving notes no longer repeat "does not contact the provider or start an inquiry or application". The footer drops its "fictional" sentence when the hosted fictional banner already says it. Fictional labels on programs and facilities are unchanged. So are the source, freshness and privacy disclosures. The landing page was not touched.
+- **Seed.** Fictional Canyon Path's question setting is on. Applications stay off and Desert Crossing stays closed. Test expectations that read Canyon's setting were updated, as was the migration list in the prior-revision upgrade test.
+
+**Commands actually run (December 9, final code)**
+
+| Command | Shell | Engine | Result |
+| --- | --- | --- | --- |
+| `node --test test/inquiry-drafts.test.js` | Git Bash | PGlite | **11 pass, 0 fail** |
+| `node --test test/browser/inquiry-drafts.test.js` | Git Bash | PGlite, Chrome | **3 pass, 0 fail** (390 px with JavaScript on and off, 1280 px; keyboard only) |
+| `npm run check` | Git Bash | PGlite | syntax 205/205; schema valid; **1444 pass, 2 skipped (the two PostgreSQL-only H4 races), 0 fail** of 1446 |
+| `node --test test/rehearsal.test.js test/program-routes.test.js test/inquiry-drafts.test.js`, after two small edits made while the full check was running | Git Bash | PGlite | **40 pass, 0 fail** |
+| `node --test` on the browser files `inquiry-drafts`, `profile`, `saved-programs`, `participant-access`, `comparison`, `pages`, `local-rehearsal`, `hosted-participant-access` | Git Bash | PGlite, Chrome | **43 pass, 0 fail** |
+
+**What the tests cover** (`test/inquiry-drafts.test.js`, `test/browser/inquiry-drafts.test.js`, shared world in `test/inquiry-fixture.js`)
+- **Journey.** Profile → new question → field errors (nothing saved) → save → workspace entry → reopen → edit → repeated save ("no changes") → older-page conflict (nothing written) → discard confirmation → stale and unconfirmed discards refused → discard → gone everywhere → a new draft starts empty.
+- **Persistence.** Across sign-out and sign-in and a second application instance. Eight simultaneous starts create one draft.
+- **Nothing else is written.** A save changes the row count of no table but drafts. The session's activity time equals the save time.
+- **Isolation.** Another participant cannot list, open, save or discard a draft, even replaying the owner's form; nothing is shown and nothing changes. A token for another draft or action is refused. Store calls with a mismatched session or account write nothing. Malformed and unknown IDs are 404s. Signed out, nothing is shown and changes are 401s.
+- **Ineligible programs.** Research listing, question setting off, paused, no active verified representative and past day 60, each on the profile, the page and a direct POST. The program closing between page and save is also covered.
+- **Permission changes after saving.** COIII permission off, facility setting off, and a transfer (no permission yet at the new facility). New questions are refused, while the saved draft stays listed, editable and explained.
+- **Session.** An expired session or suspended account at the save writes nothing, shows no success and doesn't echo the text.
+- **Hidden listing.** A minimal workspace entry, a read-only page without program details, a refused save, then editable again.
+- **Privacy.** No URL or log line contains question text.
+- **Demo mode.** The in-memory demo shows no question controls.
+- **Browser.** Keyboard only: Tab, arrow keys and Enter, with no horizontal overflow and no page errors. Focus lands on the error summary and its link leads to the field. Focus then lands on the saved and discarded notices, which are announced as status messages. Screenshots are in `test-results/browser/question-*.png`.
+
+**Short walkthrough** (local rehearsal; not run by hand for this slice. The automated journeys above cover the same steps with Participant A.)
+1. Start a new rehearsal folder so Canyon Path takes questions: `npm run demo:rehearse -- --data .rehearsal/questions`.
+2. Activate **Participant C** as in [the presenter guide](LOCAL_REHEARSAL.md), then sign in. Open **Canyon Path Residence**, then **Questions and applications**. It says "Your COIII needs to turn on questions for you before you can start one." (The rehearsal grants no question permission.)
+3. On the DOC entry, as the Saguaro supervisor, choose **Authorize permission management** for the Saguaro COIII. As the COIII, open **Participant permissions · Saguaro**, find Participant C and turn on **New inquiries**, with a reason.
+4. As Participant C, reload Canyon Path and choose **Ask a question**. The page names "Canyon Path Residence" and "Canyon Path · Bullhead City, AZ" and says "Only you can see this draft." Choose **Employment rules**, write a question and choose **Save draft**: "Draft saved. Only you can see it. It has not been sent."
+5. Open **Participant access**. **My questions** lists "Canyon Path Residence · Employment rules", marked **Draft · Not sent**. Open it, change the text and save.
+6. Optional: as the COIII, turn New inquiries off. The draft stays editable and explains why it can't be sent, and Ask a question no longer appears on other programs.
+7. Choose **Discard draft**, then confirm. The workspace says "Draft discarded. It is no longer in your workspace."
+
+**Limitations and not run**
+- **Not built.** Sending, conversations, consent, review, delivery, provider receipt and responses. Automatic background saving. Participant-approved staff assistance on drafts. The retention purge: discarded text and 90-day-old drafts are kept until it exists.
+- **Not run.** Real PostgreSQL or Neon (PGlite serializes the concurrency cases). Edge and Firefox. Amber's personal rehearsal. Screen-reader testing.
+- **Older rehearsal folders.** A folder created before this change keeps Canyon closed to questions; use a new folder.
+- **Left alone.** `.env`, `outputs/` and the landing previews (`docs/design-concepts/first-week.html`, `landing-options.html`).
+
+**Next task.** Codex review of the follow-up and re-review of the repair above. Then the owner decisions recorded in DECISIONS.md: the topic list, discard retention, and one open draft per program. Then the next inquiry step: participant consent and submission to facility review (BUILD_PLAN milestone 6).
 
 ## H7 Local three-workspace rehearsal (December 9, ready for personal rehearsal)
 

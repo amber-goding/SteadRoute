@@ -46,7 +46,7 @@ describe("program profile records", () => {
     assert.deepEqual(canyon.facts.EMPLOYMENT, { state: "CONFIRMED", statement: "Work may begin immediately" });
     assert.deepEqual(canyon.facts.TRANSPORTATION, { state: "CONDITIONAL", statement: "Rides to appointments by arrangement with staff" });
     assert.equal(canyon.externalReferences.website, "https://canyon-path.fictional-demo.example");
-    assert.deepEqual(canyon.participation, { status: "PARTICIPATING", inquiriesEnabled: false, applicationsEnabled: false });
+    assert.deepEqual(canyon.participation, { status: "PARTICIPATING", inquiriesEnabled: true, applicationsEnabled: false });
     for (const id of Object.values(pl)) assert.equal((await demo.getProfile(id)).listing.programLocationId, id);
   });
 
@@ -236,7 +236,7 @@ describe("questions, applications and reporting", () => {
     for (const channel of [research.questions, research.applications]) {
       assert.equal(channel.channelOn, false);
       assert.equal(channel.permission, null, "no participant permission step for a listing nothing can be sent to");
-      assert.match(channel.text, /research listing has no participating provider/);
+      assert.equal(channel.text, "Not available. This is a reviewed research listing. The program doesn't take questions or applications through SteadRoute.");
     }
   });
 
@@ -251,33 +251,33 @@ describe("questions, applications and reporting", () => {
     for (const [intakeStatus, sentence] of Object.entries(expected)) {
       const on = applications(intakeStatus);
       assert.equal(on.channelOn, true);
-      assert.equal(on.text, `The application channel in SteadRoute is on for this program. ${sentence}`, intakeStatus);
+      assert.equal(on.text, `This program takes applications through SteadRoute. ${sentence}`, intakeStatus);
       const off = applications(intakeStatus, false);
       assert.equal(off.channelOn, false);
-      assert.equal(off.text, `Not available. The application channel in SteadRoute is off for this program. ${sentence}`, intakeStatus);
+      assert.equal(off.text, `Not available. This program doesn't take applications through SteadRoute right now. ${sentence}`, intakeStatus);
       if (intakeStatus !== "ACCEPTING_APPLICATIONS") {
         for (const text of [on.text, off.text]) assert.doesNotMatch(text, /accepts applications|is accepting applications|bed is available/, `${intakeStatus} is never described as accepting`);
       }
     }
-    assert.equal(INTAKE_SENTENCES.UNKNOWN, applications("SOMETHING_NEW").text.split(" program. ")[1], "an unrecognized status reads as unknown, not as accepting");
+    assert.equal(INTAKE_SENTENCES.UNKNOWN, applications("SOMETHING_NEW").text.split(" through SteadRoute. ")[1], "an unrecognized status reads as unknown, not as accepting");
   });
 
   it("explains question and application permissions independently, only where that channel is on", () => {
     const closed = interactionAvailability(base());
-    assert.equal(closed.questions.text, "Not available. The question channel in SteadRoute is off for this program.");
+    assert.equal(closed.questions.text, "Not available. This program doesn't take questions through SteadRoute right now.");
     assert.equal(closed.questions.permission, null);
     assert.equal(closed.applications.permission, null);
 
     const questionsOnly = interactionAvailability(base({ participation: { inquiriesEnabled: true } }));
     assert.equal(questionsOnly.questions.channelOn, true);
-    assert.match(questionsOnly.questions.permission, /facility allows questions and their COIII has turned on questions for them\. This permission is separate from applications\./);
+    assert.equal(questionsOnly.questions.permission, "To ask one, your facility must allow questions and your COIII must turn them on for you. This is separate from applications.");
     assert.equal(questionsOnly.applications.channelOn, false);
     assert.equal(questionsOnly.applications.permission, null);
 
     const applicationsOnly = interactionAvailability(base({ participation: { applicationsEnabled: true } }));
     assert.equal(applicationsOnly.questions.permission, null);
-    assert.match(applicationsOnly.applications.permission, /facility allows applications and their COIII has turned on applications for them\. This permission is separate from questions\./);
-    assert.doesNotMatch(applicationsOnly.applications.permission, /questions for them/, "each permission names only its own channel");
+    assert.equal(applicationsOnly.applications.permission, "To apply, your facility must allow applications and your COIII must turn them on for you. This is separate from questions.");
+    assert.doesNotMatch(applicationsOnly.applications.permission, /allow questions/, "each permission names only its own channel");
 
     const paused = interactionAvailability(base({ participation: { status: "PAUSED", inquiriesEnabled: true, applicationsEnabled: true } }));
     assert.equal(paused.questions.channelOn, false);
@@ -289,7 +289,7 @@ describe("questions, applications and reporting", () => {
     assert.equal(mismatched.applications.channelOn, false);
   });
 
-  it("keeps reporting independent of whether questions are available, and says nothing is built yet", async () => {
+  it("keeps reporting independent of whether questions are available, and says what isn't available yet", async () => {
     const all = [
       ...(await Promise.all(Object.values(pl).map(async (id) => interactionAvailability(await demo.getProfile(id))))),
       interactionAvailability(base({ participation: { inquiriesEnabled: true, applicationsEnabled: true } })),
@@ -299,8 +299,8 @@ describe("questions, applications and reporting", () => {
     ];
     assert.equal(new Set(all.map((a) => a.reporting)).size, 1, "the same reporting route for every program");
     assert.match(all[0].reporting, /does not depend on whether this program takes questions or applications/);
-    assert.match(all[0].reporting, /not built yet/);
-    for (const a of all) assert.match(a.buildNote, /not built yet/);
+    assert.match(all[0].reporting, /Reporting isn't available yet\./);
+    for (const a of all) assert.equal(a.buildNote, "Starting an application isn't available in SteadRoute yet.");
   });
 });
 

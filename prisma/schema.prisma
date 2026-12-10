@@ -473,6 +473,7 @@ model Account {
   capabilityDelegationsGranted CapabilityDelegation[]  @relation("DelegationGrantor")
   capabilityDelegationsRevoked CapabilityDelegation[]  @relation("DelegationRevoker")
   savedPrograms          ParticipantSavedProgram[]
+  inquiryDrafts          ParticipantInquiryDraft[]
   listingVersionsCreated ListingVersion[]              @relation("ListingCreatedBy")
   listingVersionsReview  ListingVersion[]              @relation("ListingReviewedBy")
   listingVersionsPublish ListingVersion[]              @relation("ListingPublishedBy")
@@ -972,6 +973,66 @@ model ParticipantSavedProgram {
   @@map("participant_saved_programs")
 }
 
+/// The controlled topics a participant chooses for a question to a program
+/// (PRD section 13, topic-and-question form). The labels live in
+/// src/participant/inquiry-drafts.js.
+enum InquiryTopic {
+  ELIGIBILITY
+  COSTS
+  EMPLOYMENT
+  DAILY_RULES
+  SERVICES
+  TRANSPORTATION
+  APPLYING
+  OTHER
+}
+
+/// DRAFT is open and editable by its participant. DISCARDED is the
+/// participant's cancellation of a never-sent draft; it is never shown or
+/// reopened (PRD section 15: canceled never-submitted drafts are retained 30
+/// days after cancellation; the purge job is not built yet).
+enum InquiryDraftStatus {
+  DRAFT
+  DISCARDED
+}
+
+/// PRD sections 13 and 23 (editable messages): a participant's private,
+/// unsent question to one program-location. It is a draft only: it creates no
+/// conversation, consent, review case, queue task, delivery or provider
+/// notification, and no staff or provider page reads it. The participant is the
+/// internal stable account ID, so a draft follows a facility transfer.
+/// `last_edited_at` is the last deliberate edit (creation or a saved change),
+/// the starting event of the 90-day unsubmitted-draft retention clock.
+/// `revision` is the compare-and-set token: a save or discard from an older page
+/// writes nothing.
+/// CHECK: the question is 1 to 1000 characters after trimming and the stored
+///        text has no surrounding whitespace; revision >= 1; a DISCARDED draft
+///        has discarded_at and a DRAFT has none; times are ordered.
+/// Partial unique index: one open draft per participant and program-location.
+/// Triggers: the account must be a participant account; the participant and
+///        program never change; a discarded draft never changes again; rows are
+///        never deleted here (retention purge is a later, separate job).
+model ParticipantInquiryDraft {
+  id                String             @id @default(uuid(7)) @db.Uuid
+  accountId         String             @map("account_id") @db.Uuid
+  programLocationId String             @map("program_location_id") @db.Uuid
+  topic             InquiryTopic
+  question          String             @db.VarChar(1000)
+  status            InquiryDraftStatus @default(DRAFT)
+  revision          Int                @default(1)
+  createdAt         DateTime           @map("created_at") @db.Timestamptz(3)
+  lastEditedAt      DateTime           @map("last_edited_at") @db.Timestamptz(3)
+  discardedAt       DateTime?          @map("discarded_at") @db.Timestamptz(3)
+
+  account         Account         @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  programLocation ProgramLocation @relation(fields: [programLocationId], references: [id], onDelete: Restrict)
+
+  @@unique([accountId, programLocationId], map: "participant_inquiry_drafts_one_open", where: raw("status = 'DRAFT'"))
+  @@index([accountId, lastEditedAt])
+  @@index([programLocationId])
+  @@map("participant_inquiry_drafts")
+}
+
 model Organization {
   id               String             @id @default(uuid(7)) @db.Uuid
   legalName        String             @map("legal_name") @db.VarChar(200)
@@ -1067,6 +1128,7 @@ model ProgramLocation {
   location        Location         @relation(fields: [locationId], references: [id], onDelete: Restrict)
   listingVersions ListingVersion[]
   savedBy         ParticipantSavedProgram[]
+  inquiryDrafts   ParticipantInquiryDraft[]
 
   @@unique([programId, locationId])
   @@index([locationId])

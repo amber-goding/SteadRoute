@@ -1,0 +1,131 @@
+<%- include("../partials/top") %>
+<%
+  // mode: "new" (empty form), "edit" (a saved draft), "blocked" (a new question can't be started here),
+  // "unavailable" (a saved draft whose program isn't shown now: read and discard only).
+  const editable = mode === "new" || mode === "edit";
+  const action = mode === "edit" ? `/participant/questions/${draft.id}` : program ? `/participant/questions/new/${program.programLocationId}` : null;
+  const fieldError = (field) => errors.find((error) => error.field === field);
+  const topicError = fieldError("topic");
+  const questionError = fieldError("question");
+  const heading = mode === "new" || mode === "blocked" ? "Ask a question" : "Your question draft";
+%>
+<div class="measure question-page">
+  <p class="question-page__back">
+<% if (mode === "new" || mode === "blocked") { %>
+    <a class="action-link" href="/programs/<%= program.programLocationId %>#questions">Back to <%= program.programName %></a>
+<% } else { %>
+    <a class="action-link" href="/participant#questions">Back to my workspace</a>
+<% } %>
+  </p>
+  <h1><%= heading %></h1>
+<% if (program) { %>
+  <div class="question-program">
+    <p class="question-program__name"><%= program.programName %></p>
+    <p class="question-program__meta"><%= program.organizationName %> · <%= program.city %>, <%= program.state %><% if (program.isFictional) { %> · Fictional demonstration program<% } %></p>
+  </div>
+<% } else { %>
+  <div class="question-program">
+    <p class="question-program__name">Program no longer available</p>
+    <p class="question-program__meta">This program isn't available right now, so its details can't be shown. If it becomes available again, you can edit this draft.</p>
+  </div>
+<% } %>
+<% if (mode !== "blocked") { %>
+  <p class="question-private"><strong>Only you can see this draft.</strong> It is not sent to the program or to staff.</p>
+<% } %>
+<% if (notice) { %>
+  <p class="saved-notice saved-notice--<%= notice.kind %>" id="question-status" role="<%= notice.kind === "error" ? "alert" : "status" %>" tabindex="-1"><%= notice.message %></p>
+<% } %>
+<% if (errors.length) { %>
+  <div class="error-summary" tabindex="-1" autofocus aria-labelledby="error-summary-title">
+    <h2 class="error-summary__title" id="error-summary-title">There is a problem with your question</h2>
+    <ul class="error-summary__list">
+<% for (const error of errors) { %>
+      <li><a href="#<%= error.field %>"><%= error.message %></a></li>
+<% } %>
+    </ul>
+    <p class="error-summary__note">Nothing was saved.</p>
+  </div>
+<% } %>
+<% if (conflict) { %>
+  <section class="question-saved" aria-labelledby="saved-version">
+    <h2 id="saved-version" class="question-saved__title">Your saved draft</h2>
+    <dl class="profile-facts profile-facts--compact">
+      <div class="profile-facts__row"><dt>Topic</dt><dd><%= topicLabel(conflict.topic) %></dd></div>
+      <div class="profile-facts__row"><dt>Question</dt><dd class="question-text"><%= conflict.question %></dd></div>
+      <div class="profile-facts__row"><dt>Last saved</dt><dd><%= fmt.dateTime(conflict.lastEditedAt) %></dd></div>
+    </dl>
+  </section>
+<% } %>
+<% if (editable) { %>
+  <form class="question-form" method="post" action="<%= action %>#question-status" novalidate>
+    <input type="hidden" name="csrf" value="<%= csrf %>">
+<% if (mode === "edit") { %>
+    <input type="hidden" name="revision" value="<%= formRevision ?? draft.revision %>">
+<% } %>
+    <div class="field<%= topicError ? " field--error" : "" %>">
+      <label class="field__label" for="topic">Topic</label>
+<% if (topicError) { %>
+      <p class="field__error" id="topic-error"><span class="visually-hidden">Error: </span><%= topicError.message %></p>
+<% } %>
+      <select class="select" id="topic" name="topic"<%- topicError ? ' aria-invalid="true" aria-describedby="topic-error"' : "" %>>
+        <option value=""<%= values.topic === "" ? " selected" : "" %>>Choose a topic</option>
+<% for (const topic of topics) { %>
+        <option value="<%= topic.value %>"<%= values.topic === topic.value ? " selected" : "" %>><%= topic.label %></option>
+<% } %>
+      </select>
+    </div>
+    <div class="field<%= questionError ? " field--error" : "" %>">
+      <label class="field__label" for="question">Your question</label>
+      <p class="field__hint" id="question-hint">Up to <%= questionMax.toLocaleString("en-US") %> characters. Leave out your DOC number, health details and information about your case.</p>
+<% if (questionError) { %>
+      <p class="field__error" id="question-error"><span class="visually-hidden">Error: </span><%= questionError.message %></p>
+<% } %>
+      <textarea class="input" id="question" name="question" rows="8" aria-describedby="question-hint<%= questionError ? " question-error" : "" %>"<%- questionError ? ' aria-invalid="true"' : "" %>><%= values.question %></textarea>
+    </div>
+    <div class="form-actions">
+      <button class="button button--primary" type="submit">Save draft</button>
+<% if (mode === "edit") { %>
+      <a class="button button--secondary" href="<%= discardUrl %>">Discard draft</a>
+<% } %>
+    </div>
+  </form>
+<% if (mode === "edit") { %>
+  <p class="results__note">Last saved <%= fmt.dateTime(draft.lastEditedAt) %>.</p>
+<% } %>
+<% if (startNote) { %>
+  <p class="question-page__note"><%= startNote %></p>
+<% } else if (mode === "new") { %>
+  <p class="question-page__note">Saving keeps your question as a private draft. Sending questions isn't available in SteadRoute yet.</p>
+<% } %>
+<% } else if (mode === "blocked") { %>
+  <p class="question-page__note"><%= reason %></p>
+<% if (unsaved) { %>
+  <div class="field">
+    <label class="field__label" for="unsaved">Your unsaved text</label>
+    <p class="field__hint" id="unsaved-hint">Copy it if you want to keep it. It was not saved.</p>
+    <textarea class="input" id="unsaved" rows="6" readonly aria-describedby="unsaved-hint"><%= unsaved.question %></textarea>
+  </div>
+<% } %>
+  <p>Drafts you already saved stay in <a href="/participant#questions">your workspace</a>.</p>
+<% } else { %>
+  <dl class="profile-facts">
+    <div class="profile-facts__row"><dt>Topic</dt><dd><%= topicLabel(values.topic) %></dd></div>
+    <div class="profile-facts__row"><dt>Question</dt><dd class="question-text"><%= values.question %></dd></div>
+    <div class="profile-facts__row"><dt>Last saved</dt><dd><%= fmt.dateTime(draft.lastEditedAt) %></dd></div>
+  </dl>
+<% if (unsaved) { %>
+  <div class="field">
+    <label class="field__label" for="unsaved">Your unsaved text</label>
+    <p class="field__hint" id="unsaved-hint">Copy it if you want to keep it. It was not saved.</p>
+    <textarea class="input" id="unsaved" rows="6" readonly aria-describedby="unsaved-hint"><%= unsaved.question %></textarea>
+  </div>
+<% } %>
+  <p><a class="button button--secondary" href="<%= discardUrl %>">Discard draft</a></p>
+<% } %>
+  <section class="question-session" data-participant-session data-session-expiry-url="/participant" data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" aria-label="Session">
+    <p class="results__note">Your session ends after five minutes without activity or after two hours. Saving your draft counts as activity.</p>
+    <p role="status" data-session-warning data-warning-message="<%= warningMessage %>"><% if (expiresIn <= warningMs) { %><%= warningMessage %><% } %></p>
+    <noscript><p>Automatic expiry warnings need JavaScript. The time limits still apply.</p></noscript>
+  </section>
+</div>
+<%- include("../partials/bottom") %>

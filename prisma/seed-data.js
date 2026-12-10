@@ -151,9 +151,12 @@ export const locationConfidentialDetails = [
 ];
 
 // Research-only program-locations cannot enable interactions (database CHECK).
-// Participating ones also stay closed until later milestones build those workflows.
+// Fictional Canyon Path takes questions so participants can save private
+// question drafts for it (nothing is sent: sending is not built). Desert
+// Crossing stays closed to questions, and applications stay off everywhere
+// until that workflow is built.
 export const programLocations = [
-  { id: ids.programLocations.canyon, programId: ids.programs.canyon, locationId: ids.locations.canyon, participationStatus: "PARTICIPATING", inquiriesEnabled: false, applicationsEnabled: false },
+  { id: ids.programLocations.canyon, programId: ids.programs.canyon, locationId: ids.locations.canyon, participationStatus: "PARTICIPATING", inquiriesEnabled: true, applicationsEnabled: false },
   { id: ids.programLocations.riverbend, programId: ids.programs.riverbend, locationId: ids.locations.riverbend, participationStatus: "RESEARCH_ONLY", inquiriesEnabled: false, applicationsEnabled: false },
   { id: ids.programLocations.desert, programId: ids.programs.desert, locationId: ids.locations.desert, participationStatus: "PARTICIPATING", inquiriesEnabled: false, applicationsEnabled: false },
   { id: ids.programLocations.mesa, programId: ids.programs.mesa, locationId: ids.locations.mesa, participationStatus: "RESEARCH_ONLY", inquiriesEnabled: false, applicationsEnabled: false },
