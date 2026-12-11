@@ -10,6 +10,8 @@ import { createParticipantEnrollment } from "./auth/participant-enrollment.js";
 import { createSavedPrograms } from "./participant/saved-programs.js";
 import { createInquiryDrafts } from "./participant/inquiry-drafts.js";
 import { createDatabaseInquiryStore } from "./participant/inquiry-store.js";
+import { createApplicationDrafts } from "./participant/application-drafts.js";
+import { createDatabaseApplicationStore } from "./participant/application-store.js";
 import { createProfessionalAuth } from "./auth/professional-auth.js";
 import { verifiedActor } from "./auth/professional-actor.js";
 import { createProfessionalDatabaseStore } from "./auth/professional-database.js";
@@ -101,6 +103,8 @@ export function createDatabaseServices({ getClient, db = null, clock = () => new
   const savedPrograms = cookies ? createSavedPrograms({ store: participantStore, auth: participantAuth, catalog, cookies, logger }) : null;
   // Private participant question drafts (database only; the in-memory demonstration has none).
   const inquiryDrafts = cookies ? createInquiryDrafts({ store: createDatabaseInquiryStore(getClient), auth: participantAuth, catalog, cookies, logger }) : null;
+  // Private participant application drafts (database only).
+  const applicationDrafts = cookies ? createApplicationDrafts({ store: createDatabaseApplicationStore(getClient), auth: participantAuth, catalog, cookies, logger }) : null;
   const authOptions = exception === "local-demo" ? { isDemo: true, passwordOnlyAccount }
     : exception === "hosted-doc" ? { passwordOnlyAccount, exception }
       : refuseAccount ? { refuseAccount } : {};
@@ -118,5 +122,5 @@ export function createDatabaseServices({ getClient, db = null, clock = () => new
     : null;
   const staffWorkspaces = db ? createStaffWorkspaces({ db, passwordOnlyAccount: workstationRule, requireWorkstationGrant, clock }) : null;
   const providerWorkspaces = db ? createProviderWorkspaces({ db, passwordOnlyAccount: workstationRule, requireWorkstationGrant, clock }) : null;
-  return { catalog, participantStore, participantAuth, participantEnrollment, savedPrograms, inquiryDrafts, professionalAuth, professionalEnrollment, staffWorkspaces, providerWorkspaces };
+  return { catalog, participantStore, participantAuth, participantEnrollment, savedPrograms, inquiryDrafts, applicationDrafts, professionalAuth, professionalEnrollment, staffWorkspaces, providerWorkspaces };
 }

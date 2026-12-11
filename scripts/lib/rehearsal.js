@@ -134,7 +134,9 @@ export function readState(paths) {
     refuse(`The rehearsal's private settings (${paths.secrets}) are missing or unreadable, so this rehearsal cannot continue. Nothing was changed. Start a new rehearsal with --data <new folder>.`);
   }
 }
-const writeState = (paths, state) => writeWhole(paths, paths.secrets, `${JSON.stringify(state, null, 2)}\n`);
+// Replaces the rehearsal's private state whole. Also used by the one-click preview to record which steps of its
+// application example are done (scripts/lib/preview-application.js).
+export const writeState = (paths, state) => writeWhole(paths, paths.secrets, `${JSON.stringify(state, null, 2)}\n`);
 
 // The machine-readable private state of a new rehearsal: three random secrets for the hosted configuration and the H4
 // administrator's passphrase. People's credentials are added as the preparation creates them.
@@ -388,7 +390,9 @@ export async function startRehearsal({ dataDir = DEFAULT_DATA_DIR, webPort = DEF
     logger.info("Local rehearsal ready", { web: urls.web, doc: urls.doc });
 
     let stopping = null;
-    // `db` is returned for the automated tests' read-only checks; the command itself never uses it.
+    // `db` is returned for the automated tests' read-only checks. The rehearsal command never uses it; the one-click
+    // workspace preview reads it and sets the two fictional channel settings of its application example
+    // (scripts/lib/preview-application.js).
     return {
       urls, paths, firstRun, db,
       stop: () => {

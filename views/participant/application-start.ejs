@@ -1,0 +1,47 @@
+<%- include("../partials/top") %>
+<%
+  // mode: "start" (the published form's questions, with Start application) or "blocked" (a new application can't be
+  // started here, with the reason).
+%>
+<div class="measure question-page application-page">
+  <p class="question-page__back"><a class="action-link" href="/programs/<%= program.programLocationId %>#questions">Back to <%= program.programName %></a></p>
+  <h1>Start an application</h1>
+  <div class="question-program">
+    <p class="question-program__name"><%= program.programName %></p>
+    <p class="question-program__meta"><%= program.organizationName %> · <%= program.city %>, <%= program.state %><% if (program.isFictional) { %> · Fictional demonstration program<% } %></p>
+  </div>
+<% if (notice) { %>
+  <p class="saved-notice saved-notice--<%= notice.kind %>" id="application-status" role="<%= notice.kind === "error" ? "alert" : "status" %>" tabindex="-1"><%= notice.message %></p>
+<% } %>
+<% if (mode === "blocked") { %>
+  <p class="question-page__note"><%= reason %></p>
+  <p>Application drafts you already saved stay in <a href="/participant#applications">your workspace</a>.</p>
+<% } else { %>
+  <p class="question-private"><strong>Your application starts as a private draft.</strong> Only you can see it. It is not sent to the program or to staff, and you can save it before every answer is complete.</p>
+  <h2 class="question-section-title" id="form-questions">The program's questions</h2>
+  <p>This is application form version <%= form.number %>, reviewed by SteadRoute before it was published. Your draft stays on this version. If the program publishes a newer version later, your questions and answers don't change.</p>
+  <ol class="application-preview" aria-labelledby="form-questions">
+<% for (const q of form.questions) { %>
+    <li>
+      <span class="application-preview__prompt"><%= q.prompt %></span>
+      <span class="application-preview__meta"><%= q.required ? "Required" : "Optional" %> · <%= q.answerHint %></span>
+    </li>
+<% } %>
+  </ol>
+  <p class="results__note">Leave out your DOC number, health details and information about your case. These questions don't ask for them.</p>
+  <form method="post" action="/participant/applications/new/<%= program.programLocationId %>#application-status">
+    <input type="hidden" name="csrf" value="<%= csrf %>">
+    <input type="hidden" name="form" value="<%= form.id %>">
+    <div class="form-actions">
+      <button class="button button--primary" type="submit">Start application<span class="visually-hidden">: <%= program.programName %></span></button>
+    </div>
+  </form>
+  <p class="question-page__note">Starting saves an empty draft. Your information, documents and the final review come later. Sending applications isn't available in SteadRoute yet.</p>
+<% } %>
+  <section class="question-session" data-participant-session data-session-expiry-url="/participant" data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" aria-label="Session">
+    <p class="results__note">Your session ends after five minutes without activity or after two hours. Starting or saving an application counts as activity.</p>
+    <p role="status" data-session-warning data-warning-message="<%= warningMessage %>"><% if (expiresIn <= warningMs) { %><%= warningMessage %><% } %></p>
+    <noscript><p>Automatic expiry warnings need JavaScript. The time limits still apply.</p></noscript>
+  </section>
+</div>
+<%- include("../partials/bottom") %>

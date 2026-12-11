@@ -482,6 +482,7 @@ model Account {
   capabilityDelegationsRevoked CapabilityDelegation[]  @relation("DelegationRevoker")
   savedPrograms          ParticipantSavedProgram[]
   inquiryDrafts          ParticipantInquiryDraft[]
+  applicationDrafts      ParticipantApplicationDraft[]
   inquiryConsents        ParticipantInquiryConsent[]
   inquiryReviewItems     InquiryReviewItem[]           @relation("InquiryReviewParticipant")
   inquiriesSubmitted     InquiryReviewItem[]           @relation("InquiryReviewSubmitter")
@@ -1375,6 +1376,7 @@ model ProgramLocation {
   inquiryConsents ParticipantInquiryConsent[]
   inquiryReviews  InquiryReviewItem[]
   applicationForms ApplicationFormVersion[]
+  applicationDrafts ParticipantApplicationDraft[]
 
   @@unique([programId, locationId])
   @@index([locationId])
@@ -2115,6 +2117,7 @@ model ApplicationFormVersion {
   questions       ApplicationFormQuestion[]
   authors         ApplicationFormAuthor[]
   submissions     ApplicationFormSubmission[]
+  applicationDrafts ParticipantApplicationDraft[]
 
   @@unique([programLocationId, versionNumber])
   @@unique([programLocationId], name: "oneOpenForm", map: "application_form_versions_one_open_per_program_location", where: raw("status IN ('DRAFT', 'IN_REVIEW')"))
@@ -2149,6 +2152,7 @@ model ApplicationFormQuestion {
   updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   formVersion ApplicationFormVersion @relation(fields: [formVersionId], references: [id], onDelete: Restrict)
+  answers     ParticipantApplicationAnswer[]
 
   @@unique([formVersionId, position])
   @@unique([formVersionId, questionKey])
@@ -2212,4 +2216,65 @@ model ApplicationFormSubmission {
   @@index([outcome, submittedAt])
   @@index([submittedById])
   @@map("application_form_submissions")
+}
+
+/// PRD sections 11, 12 and 23: a participant's private, unsent application to
+/// one program-location, pinned to the exact published form version it was
+/// started on (form_version_id never changes, so a later publication never
+/// replaces its questions or remaps its answers). Only DRAFT exists so far;
+/// consent, documents, submission and withdrawal add statuses later.
+/// Unique: one DRAFT per participant and program-location (partial index; later
+///         active statuses must join it).
+/// Triggers: only a participant account; the form version is PUBLISHED and
+///           belongs to the same program-location when the draft starts; the
+///           participant, program-location, form version and creation time
+///           never change; each change advances the revision by exactly one.
+model ParticipantApplicationDraft {
+  id                String                 @id @default(uuid(7)) @db.Uuid
+  accountId         String                 @map("account_id") @db.Uuid
+  programLocationId String                 @map("program_location_id") @db.Uuid
+  formVersionId     String                 @map("form_version_id") @db.Uuid
+  status            ApplicationDraftStatus @default(DRAFT)
+  revision          Int                    @default(1)
+  createdAt         DateTime               @map("created_at") @db.Timestamptz(3)
+  lastEditedAt      DateTime               @map("last_edited_at") @db.Timestamptz(3)
+
+  account         Account                        @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  programLocation ProgramLocation                @relation(fields: [programLocationId], references: [id], onDelete: Restrict)
+  formVersion     ApplicationFormVersion         @relation(fields: [formVersionId], references: [id], onDelete: Restrict)
+  answers         ParticipantApplicationAnswer[]
+
+  @@unique([accountId, programLocationId], map: "participant_application_drafts_one_active", where: raw("status = 'DRAFT'"))
+  @@index([accountId, lastEditedAt])
+  @@index([programLocationId])
+  @@index([formVersionId])
+  @@map("participant_application_drafts")
+}
+
+/// One saved answer in an application draft, to one question of the draft's own
+/// form version. A blank answer has no row. Short text, single choice and
+/// yes/no/unsure answers use answer_text; number answers use answer_number.
+/// CHECK: exactly one value; text is trimmed, non-blank and one line.
+/// Trigger: the question belongs to the draft's form version, the draft is a
+///          DRAFT, and the value fits the question (a listed choice, Yes/No/
+///          Unsure, or a whole number inside the question's bounds).
+model ParticipantApplicationAnswer {
+  id           String  @id @default(uuid(7)) @db.Uuid
+  draftId      String  @map("draft_id") @db.Uuid
+  questionId   String  @map("question_id") @db.Uuid
+  answerText   String? @map("answer_text") @db.VarChar(300)
+  answerNumber Int?    @map("answer_number")
+
+  draft    ParticipantApplicationDraft @relation(fields: [draftId], references: [id], onDelete: Restrict)
+  question ApplicationFormQuestion     @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  @@unique([draftId, questionId])
+  @@index([questionId])
+  @@map("participant_application_answers")
+}
+
+/// DRAFT: private and editable by its participant. Later slices add the
+/// approved, submitted and closed states.
+enum ApplicationDraftStatus {
+  DRAFT
 }

@@ -1,8 +1,22 @@
 # Build status
 
-Updated December 10, 2026.
+Updated December 11, 2026.
 
 ## Current handoff
+
+**Final Codex review — private application drafts ready to commit on `codex/participant-application-drafts`.** The earlier-launcher upgrade recognizes completed setup from its records and preserves the two channel settings and Participant C's permission when they were turned off. Independently reran the four-launch restart regression (1/1) and `node scripts/workspace-preview.js --check` (passed, including save and resume). No full-suite rerun for this repair. An older setup interrupted before leaving any evidence can still rerun its channel setup once. See [upgrade details](#existing-folder-upgrade-repair-claude-december-11-adopt-the-earlier-launchers-setup).
+
+**Initial Codex review (before preview repairs).** Independently reran the draft, Chrome, migration and upgrade tests: 684 passed, zero failed or skipped on PGlite and Chrome. The one-click preview check passed. The restart issue identified in that review is addressed above.
+
+**Earlier-launcher folders (Claude, December 11): adopted without re-enabling anything, unstaged, awaiting Codex review.** See [the upgrade repair](#existing-folder-upgrade-repair-claude-december-11-adopt-the-earlier-launchers-setup). The extended restart regression and the one-click preview check passed.
+
+**Preview setup repair (Claude, December 11): the application example is prepared once, unstaged, awaiting Codex review.** See [the repair](#preview-setup-repair-claude-december-11-prepare-once-resume-respect-later-changes) at the top of the application drafts section. The restart regression and the one-click preview check passed.
+
+**Participant application drafts (Claude, December 11): implemented and unstaged, awaiting Codex review.**
+- Writer: Claude (Opus 5.5). Branch `codex/participant-application-drafts`, from `5f920a9`.
+- **Reviewed provider application forms are committed as `5f920a9`, and the one-click preview as `98f6dcd`.** That supersedes the "still unstaged" and "ready to commit on `codex/provider-application-forms`" wording below.
+- Details, the exact preview clicks, checks and limits are in [the next section](#participant-application-drafts-december-11-ready-for-review). Decisions and assumptions are in [the decisions file](DECISIONS.md#participant-application-drafts---december-11-2026).
+- Nothing was provisioned, deployed, sent, staged or committed. `outputs/` and the two untracked design-concept previews were left alone. Amber's own `.rehearsal/workspace-preview` was not opened.
 
 **Local one-click workspace preview (Codex).** On Windows, double-click `Open SteadRoute Preview.cmd`. A dedicated Chrome preview adds Overview, Participant, Provider, DOC workstation and Reviewer buttons to each screen. The launcher owns a separate fictional rehearsal, uses ordinary account, authenticator and workstation flows, and keeps each workspace's page and session separate. Closing the Overview window stops that preview. No application-form files were edited.
 - Ran `node scripts/workspace-preview.js --check`: all four sessions opened and switching away from Provider and back preserved the open listing page. Visually verified the live Chrome toolbar and left the provider's Listing responsibilities page open with the Application form link. No real account or hosted infrastructure was used.
@@ -74,6 +88,173 @@ Active writer: Claude (Opus 5.5), H7 only (local three-workspace rehearsal). It 
 Amber approved a password-only exception for fictional DOC staff at the simulated facility workstation. Real DOC access policy, managed devices and network controls require agency approval. See [the access decision](DECISIONS.md#doc-facing-capstone-access---december-4-2026).
 
 Amber extended that exception to the one server-designated fictional administrator in the local enrollment demo, so invitations, approval and resets can be tested without an authenticator. See [the decision](DECISIONS.md#designated-demo-administrator-password-only-exception---december-4-2026).
+
+## Participant application drafts (December 11, ready for review)
+
+Prompt: the fictional participant's private application draft (PRD §§11–12, wireframes 04–07, the form-review and capability decisions). Stopped at save and resume. Common-profile reuse, assistance, documents, final review, consent, submission and delivery are not built.
+
+### Existing-folder upgrade repair (Claude, December 11): adopt the earlier launcher's setup
+
+- **Problem.** A preview prepared by the earlier launcher has no setup record. The previous repair ran every step once more on such a folder, which would turn back on a setting or Participant C's permission that had been turned off on purpose.
+- **Repair** (`scripts/lib/preview-application.js`).
+  - **Adoption.** When a folder has no record, `adoptEarlierSetup` first reads the database (read-only) for the earlier launcher's traces. These are:
+    - C's application permission turned on with the preview's fictional reason;
+    - a Canyon Path form version holding the example's first question;
+    - a Saguaro COIII delegation with that reason.
+  - **What is adopted.** The earlier launcher always ran the steps in order. So a permission or form trace adopts the settings and permission steps, and a delegation trace adopts the settings step. Adopted steps are recorded as done (`adopted` in the record) and never run, so nothing is turned back on.
+  - **The form step is never adopted.** It only adds a form when none exists, and it already leaves an open form it didn't start alone.
+  - **New folders** have no traces, so they adopt nothing and are set up automatically as before.
+  - **The record is written before the first step runs**, even when nothing was adopted. An interrupted setup therefore always has a record and is resumed. It is never mistaken for an earlier launcher's folder.
+  - **Limit.** If an earlier launcher had stopped after the settings step without leaving any trace, the folder can't be told apart from a new one. The settings step then runs once.
+- **Regression** (`test/browser/preview-application.test.js`, extended).
+  - The first launch on a new folder now also checks that nothing is adopted (`adopted: []`).
+  - After the existing third launch, the Saguaro facility setting is also turned off directly. The setup record is then removed from the private state, leaving the earlier launcher's traces in the database.
+  - A fourth launch adopts settings and permission. All three stay off, and no form, permission change or delegation is added. The message names all three, and the record is `{ done: [all three], adopted: ["channels", "permission"] }`.
+
+**Checks actually run** (Git Bash on Windows; PGlite 0.4.3, headless Chrome through playwright-core):
+
+| Command | Result |
+| --- | --- |
+| `node --test test/browser/preview-application.test.js` | 1/1 passed, 0 skipped (about 21 s; four launches) |
+| The same test with adoption temporarily disabled (restored afterward) | Failed as expected: the earlier-launcher folder had all three turned back on (`[true, true, true]` instead of `[false, false, false]`) |
+| `node scripts/workspace-preview.js --check` (`.rehearsal/workspace-preview-check`, already recorded) | Passed every check, including "the participant starts, saves and finds the fictional application draft" |
+
+Nothing else was rerun. Amber's own `.rehearsal/workspace-preview` was not opened. On its next launch it is adopted from its traces (if the earlier launcher prepared it) or set up automatically.
+
+### Preview setup repair (Claude, December 11): prepare once, resume, respect later changes
+
+- **Problem.** The preview re-ran every preparation step at each launch. A setting or permission turned off afterward was turned back on at the next launch.
+- **Repair** (`scripts/lib/preview-application.js`, `scripts/workspace-preview.js`, `scripts/lib/rehearsal.js`).
+  - **Recording.** Each of the three steps (channel settings, Participant C's permission, Canyon Path's form) is recorded in the preview's private state as soon as it finishes (`applicationExample.done` in `private/secrets.json`). A recorded step never runs again.
+  - **Resuming.** An unfinished step isn't recorded, so the next launch resumes it. Each step still adds only what is missing. The form step records the version it starts at once, so a draft or review it left unfinished is completed next time. An open form someone else started is still left alone.
+  - **After setup.** Once every step is recorded, the launch writes nothing. If something the example needs is off, the terminal and Overview say so: "The application example was prepared earlier. Since then, … were turned off or changed. The preview leaves them as they are…". An interrupted setup says it will continue at the next launch.
+  - `previewPreparation` is the one hook both the launcher and the regression use. `writeState` is now exported from the rehearsal module.
+  - A preview prepared before this repair has no record. *Superseded by the existing-folder upgrade repair above:* its setup is now adopted from the earlier launcher's traces and nothing is turned back on.
+- **New regression** (`test/browser/preview-application.test.js`): a new rehearsal folder in the system temporary directory, the real rehearsal and preview browser contexts in headless Chrome, and three launches:
+  1. The editor's sign-in fails (labeled test substitute for that one helper). The settings and permission steps are recorded, the form step isn't, and no form exists.
+  2. The form step resumes and publishes; all three steps are recorded with the form version. Then Canyon Path's application setting is turned off directly (no screen exists), and the Saguaro COIII turns Participant C's application permission off through the ordinary DOC capability page.
+  3. Both stay off. No form, permission change or delegation is added beyond the COIII's own change. The message names both, and the record is unchanged.
+
+**Checks actually run** (Git Bash on Windows; PGlite 0.4.3, headless Chrome through playwright-core):
+
+| Command | Result |
+| --- | --- |
+| `node --test test/browser/preview-application.test.js` | First run: failed only because my count included the seed's existing permission change for Participant A. It now counts Participant C's only. Then 1/1 passed, 0 skipped (about 23 s) |
+| The same test with the preparation temporarily made to ignore recorded progress (restored afterward) | Failed as expected: the third launch found Canyon Path's setting and C's permission back on (`[true, true, true]` instead of `[true, false, false]`) |
+| `node scripts/workspace-preview.js --check`, twice, on the existing `.rehearsal/workspace-preview-check` (prepared before this repair) | Run 1 found every step done, recorded them, and passed every check. Run 2 skipped preparation and passed every check, including "the participant starts, saves and finds the fictional application draft" |
+| `npm run check:syntax` | 237/237 files passed |
+
+Not rerun for this repair: the participant application HTTP and browser tests (no application code changed), the full suite and `test/rehearsal.test.js` (the rehearsal module change is the `export` keyword only). Amber's own `.rehearsal/workspace-preview` was not opened. It gets the one-time record on its next launch.
+
+### What it does
+
+- **Program profile (wireframe 04).** Questions and applications now offers one of:
+  - **Start application**, when the participant may start one;
+  - **Continue your application**, with what is still needed, when a draft exists;
+  - the reason a new one can't be started. Each reason is worded on its own: the participant's permission, the facility setting, the program's setting, no representative, no published form, or a research or paused listing.
+
+  The profile note says a draft can be saved but sending isn't available.
+- **Start page.** `/participant/applications/new/:programLocation` lists the published form's questions: required or optional, and what each answer looks like. Start application saves an empty private draft **pinned to exactly that form version**. If another version was published after the page opened, nothing starts and the page shows the current questions.
+- **Draft page (wireframes 06–07).** `/participant/applications/:id` shows:
+  - status Draft · Not sent, the form version and the last save;
+  - "Only you can see this draft";
+  - **What's still needed**, linking each blank required question to its field, with "N of M questions answered" (no percentage);
+  - the four question types: text input, radio groups with a separate "Not answered yet" option, and a number input with its unit;
+  - **Save draft**;
+  - the later parts of an application, listed as not available yet.
+
+  Validation errors keep every typed answer, focus an error summary whose links lead to each field, and save nothing.
+- **My workspace (wireframe 05).** **My applications** comes before My questions, with the program, status, what is still needed, the form version, the last save and **Continue application**.
+- **Server rules.**
+  - **Starting.** One Serializable transaction re-reads everything at the action:
+    - the session;
+    - the program (shown, provider-managed, participating, its application setting, a representative);
+    - the published form version;
+    - the participant's effective application permission.
+  - **Duplicate starts.** One active draft per participant and program-location, enforced by an advisory lock and a partial unique index.
+  - **Saving.** Each save is a compare-and-set on the draft revision. An older page writes nothing, and shows the saved answers beside its typed ones. An identical save writes nothing. Editing an existing draft never needs the application permission, facility setting, program setting or a currently published form, only a shown listing.
+  - **Database triggers:**
+    - a draft starts on its location's published version;
+    - the version and the participant never change;
+    - each change advances the revision by one;
+    - every answer belongs to a question of the draft's own version and fits it.
+  - **Privacy.** Answers are only in POST bodies, never in URLs or logs. Another participant's draft is a 404. No staff, provider or reviewer page reads the draft tables.
+- **A newer form publication** supersedes the draft's version without touching it. The draft keeps its questions and answers, still saves, and says a newer version exists. New drafts start on the newer version.
+- Decisions and assumptions are in [DECISIONS.md](DECISIONS.md#participant-application-drafts---december-11-2026). One needs the owner: when a superseded version stops being accepted for existing drafts.
+
+### Preview: exact clicks (Open SteadRoute Preview.cmd)
+
+At launch, before the window opens, the terminal prints "Preparing the fictional application example…" and then "The fictional application example is ready." The Overview window repeats that line and these steps:
+
+1. Choose **Participant** (fictional Participant C at Saguaro; signs in automatically).
+2. Choose **Find housing**, then **Search**.
+3. Open **Canyon Path Residence**. Under **Questions and applications**, choose **Start application**.
+4. Read the four questions (version 1), then choose **Start application**.
+5. Answer some questions. For example, choose **Not sure yet** for the move-in window and leave the required city blank. Then choose **Save draft**. "What's still needed" lists question 1.
+6. Choose **Back to my workspace**. The draft is under **My applications**. Choose **Continue application** to resume it.
+
+The preparation runs each step once and records it; later changes are kept (see the repair above). It keeps existing preview data and only adds what is missing:
+- the two fictional application settings;
+- through the ordinary DOC pages, the Saguaro supervisor's authorization of the COIII, then the COIII turning on C's application permission, each with a recorded fictional reason;
+- through the ordinary editor and reviewer pages, Canyon Path's form.
+
+An already published form is reused. An open unpublished one is left alone, and the Overview says how to finish it. Because the COIII can now manage permissions, **DOC workstation** opens the Saguaro queue directly instead of /professional.
+
+### Changed paths (all unstaged)
+
+- New:
+  - `prisma/migrations/20261222120000_participant_application_drafts/migration.sql`
+  - `src/participant/application-answers.js`, `src/participant/application-store.js`, `src/participant/application-drafts.js`
+  - `views/participant/application-start.ejs`, `views/participant/application.ejs`
+  - `scripts/lib/preview-application.js`
+  - `test/application-drafts-fixture.js`, `test/application-drafts.test.js`, `test/browser/application-drafts.test.js`, `test/browser/preview-application.test.js`
+- Changed:
+  - `prisma/schema.prisma`
+  - `src/services.js`, `src/app.js`, `src/routes/participant.js` (shared response handler for question and application pages), `src/routes/programs.js`, `src/catalog/profile.js`
+  - `views/program.ejs`, `views/participant/workspace.ejs`, `public/css/main.css`
+  - `scripts/workspace-preview.js`, `scripts/lib/workspace-browser.js`, `scripts/lib/rehearsal.js` (comment, exported `writeState`)
+  - `test/helpers.js`
+  - `test/migration-constraints.test.js` (tables 53 → 55)
+  - `test/prior-revision.js` (later-migration list)
+  - `docs/DECISIONS.md`, this file
+- Not touched: `outputs/` and the two untracked design-concept previews.
+
+### Checks actually run (Git Bash on Windows; PGlite 0.4.3, Chrome through playwright-core)
+
+| Command | Result |
+| --- | --- |
+| `npx prisma validate`, `npx prisma generate` | Valid; client generated |
+| `npx prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script` | Its statements for the two new tables, indexes and foreign keys match the migration |
+| `node --test test/application-drafts.test.js` | 12/12 passed, 0 skipped. Covers: answer rules; start, partial save and resume after sign-out; validation errors; stale saves; duplicate start; cross-account, signed-out, professional-cookie, provider, reviewer and staff denial; the source-boundary check; a newer publication leaving the draft intact; start rules versus editing; read-only after day 60; session end; database constraints |
+| `node --test test/browser/application-drafts.test.js` | 3/3 passed: the keyboard-only walkthrough at 390px with JavaScript on and off, and at 1280px. Screenshots are in `test-results/browser/application-*.png` |
+| `npm run check` (syntax, `prisma validate`, all `test/*.test.js`) | 1,575 tests: 1,572 passed, 0 failed, 3 skipped (the PostgreSQL-only cases) |
+| Browser files for affected pages: application drafts, inquiry drafts, inquiry submissions, profile, saved programs | First run: 25/27. Two failures were mine: the workspace section reused the `questions` class that `test/browser/inquiry-submissions.test.js` selects, and my test waited on an Enter-key submit incorrectly. After the fixes, the application drafts, inquiry submissions and inquiry drafts files passed 7/7 |
+| `node --test test/application-drafts.test.js test/inquiry-drafts.test.js test/saved-programs.test.js` after those fixes | 58/58 passed |
+| `node scripts/workspace-preview.js --check` (headless Chrome, existing `.rehearsal/workspace-preview-check`) | Run 1 applied the new migration and did the full preparation; editor passed, then COIII failed because /professional had become a chooser (fixed). Runs 2–5: all workspace checks passed, plus "the participant starts, saves and finds the fictional application draft", on both the start and continue paths. A read-only database inspection after run 1 confirmed: one form, published with all three checks; both settings on; C's permission and the delegation, each with the fictional reason |
+
+Not run: the remaining browser files (unchanged areas) and any PostgreSQL suite.
+
+### Limits (actual)
+
+- **PGlite only.** No real PostgreSQL or Neon run. The drift check and two-connection races were not run because no `TEST_DATABASE_URL` is configured. On PGlite, simultaneous starts and saves are serialized by the single connection, not raced.
+- `prisma migrate diff --from-empty --to-schema` produced the tables, indexes and foreign keys. The migration's tables match that output. CHECKs and triggers were added by hand.
+- Not built:
+  - your-information (common profile) copy and review;
+  - staff assistance and editing handoff;
+  - documents;
+  - final review and consent;
+  - submission and delivery;
+  - withdrawal or discarding a draft;
+  - guided migration to a newer form version;
+  - conditional, sensitive and other question types;
+  - autosave;
+  - the retention purge.
+- The preview's channel settings are direct writes, because no management screen exists. Amber's own `.rehearsal/workspace-preview` was not opened. It receives the same additive preparation on its next launch. The full preparation ran on the existing `.rehearsal/workspace-preview-check` folder.
+- No hosted, Railway or real-provider checks. Amber's own browser and real tablet behavior are not verified.
+
+### Next
+
+Codex review of this slice. Then the owner decision on superseded form versions, and the next bounded application step: your-information copy and review, or final review and consent.
 
 ## Provider application forms (December 10, ready for review)
 

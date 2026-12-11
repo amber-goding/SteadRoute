@@ -5,15 +5,18 @@ import { WARNING_MS } from "../auth/participant-auth.js";
 import { participantCookies } from "../auth/participant-cookies.js";
 import { readSavedAction } from "../participant/saved-programs.js";
 import { NO_INQUIRY_DRAFTS, STAGE_LABELS } from "../participant/inquiry-drafts.js";
+import { DRAFT_LABEL, NO_APPLICATION_DRAFTS } from "../participant/application-drafts.js";
 import { clientIp } from "../client-ip.js";
 
 const readForm = express.urlencoded({ extended: false, limit: "2kb", parameterLimit: 4 });
 const readAccessForm = express.urlencoded({ extended: false, limit: "4kb", parameterLimit: 5 });
 // Question drafts: up to 1,000 characters of question text (up to 12 encoded bytes each), a topic, revision and token.
 const readQuestionForm = express.urlencoded({ extended: false, limit: "32kb", parameterLimit: 6 });
+// Application drafts: up to 30 answers of up to 300 characters (up to 12 encoded bytes each), a revision and a token.
+const readApplicationForm = express.urlencoded({ extended: false, limit: "128kb", parameterLimit: 40 });
 const signInUrl = (id) => `/participant/sign-in/${id}`;
 
-export function participantRouter(auth, config, enrollment, saved, inquiries = NO_INQUIRY_DRAFTS) {
+export function participantRouter(auth, config, enrollment, saved, inquiries = NO_INQUIRY_DRAFTS, applications = NO_APPLICATION_DRAFTS) {
   const router = Router();
   const { session: sessionCookie, login: loginCookie, options: cookieOptions, sessionToken } = participantCookies(config);
 
@@ -123,7 +126,7 @@ export function participantRouter(auth, config, enrollment, saved, inquiries = N
   // removal the shortlist shown is read back from the store with the outcome.
   // `endedMessage` replaces the signed-out wording when the session ends just
   // before this page, so it stays true about a change that already succeeded.
-  async function renderWorkspace(req, res, { status = 200, outcome = null, questionNotice = null, endedMessage = null } = {}) {
+  async function renderWorkspace(req, res, { status = 200, outcome = null, questionNotice = null, applicationNotice = null, endedMessage = null } = {}) {
     const token = sessionToken(req);
     const session = await auth.readSession(token);
     if (!session) {
@@ -142,6 +145,7 @@ export function participantRouter(auth, config, enrollment, saved, inquiries = N
       continueToken: actionToken("continue", token), signOutToken: actionToken("sign-out", token),
       saved: viewer?.signedIn ? viewer : null,
       shortlist: viewer?.signedIn ? await saved.shortlist(viewer) : [],
+      applications: applications.enabled ? { entries: await applications.workspace(session), notice: applicationNotice, draftLabel: DRAFT_LABEL } : null,
       questions: inquiries.enabled ? { entries: await inquiries.workspace(session), notice: questionNotice, stageLabels: STAGE_LABELS } : null,
       scripts: ["/assets/js/participant-session.js"],
     });
@@ -162,33 +166,45 @@ export function participantRouter(auth, config, enrollment, saved, inquiries = N
     return renderWorkspace(req, res, { status: outcome.status, outcome });
   });
 
+  // One response for the question and application pages: the service decides what to show. `notice` names which
+  // workspace section a workspace outcome belongs to.
+  const respond = (req, res, notice) => async (result) => {
+    if (result.kind === "signed-out") {
+      if (sessionToken(req)) res.clearCookie(sessionCookie, cookieOptions);
+      return renderEntry(res, { status: result.status, message: result.message });
+    }
+    // A draft that is not this participant's own looks exactly like one that does not exist.
+    if (result.kind === "not-found") return res.status(404).render("errors/not-found", { pageTitle: "Page not found" });
+    if (result.kind === "program-unavailable") {
+      return res.status(404).render("program-unavailable", { pageTitle: "Program not available", fromComparison: false, appliedQuery: null });
+    }
+    if (result.kind === "redirect") return res.redirect(303, result.location);
+    if (result.kind === "workspace") return renderWorkspace(req, res, { status: result.status, [notice]: result.notice, endedMessage: result.endedMessage ?? null });
+    return res.status(result.status).render(result.view, result.locals);
+  };
+
+  if (applications.enabled) {
+    // Private application drafts: start, save and resume. Answers are only ever in a POST body.
+    const reply = (req, res) => respond(req, res, "applicationNotice");
+    router.get("/applications/new/:programLocationId", async (req, res) => reply(req, res)(await applications.newForm(req, req.params.programLocationId)));
+    router.post("/applications/new/:programLocationId", readForm, async (req, res) => reply(req, res)(await applications.create(req, req.params.programLocationId, req.body)));
+    router.get("/applications/:draftId", async (req, res) => reply(req, res)(await applications.show(req, req.params.draftId)));
+    router.post("/applications/:draftId", readApplicationForm, async (req, res) => reply(req, res)(await applications.save(req, req.params.draftId, req.body)));
+  }
+
   if (inquiries.enabled) {
-    // Private question drafts. Every handler starts from the session cookie; the service decides what to show. The
-    // question text is only ever in a POST body.
-    const respond = (req, res) => async (result) => {
-      if (result.kind === "signed-out") {
-        if (sessionToken(req)) res.clearCookie(sessionCookie, cookieOptions);
-        return renderEntry(res, { status: result.status, message: result.message });
-      }
-      // A draft that is not this participant's open draft looks exactly like one that does not exist.
-      if (result.kind === "not-found") return res.status(404).render("errors/not-found", { pageTitle: "Page not found" });
-      if (result.kind === "program-unavailable") {
-        return res.status(404).render("program-unavailable", { pageTitle: "Program not available", fromComparison: false, appliedQuery: null });
-      }
-      if (result.kind === "redirect") return res.redirect(303, result.location);
-      if (result.kind === "workspace") return renderWorkspace(req, res, { status: result.status, questionNotice: result.notice, endedMessage: result.endedMessage ?? null });
-      return res.status(result.status).render(result.view, result.locals);
-    };
-    router.get("/questions/new/:programLocationId", async (req, res) => respond(req, res)(await inquiries.newForm(req, req.params.programLocationId)));
-    router.post("/questions/new/:programLocationId", readQuestionForm, async (req, res) => respond(req, res)(await inquiries.create(req, req.params.programLocationId, req.body)));
-    router.get("/questions/:draftId", async (req, res) => respond(req, res)(await inquiries.show(req, req.params.draftId)));
-    router.post("/questions/:draftId", readQuestionForm, async (req, res) => respond(req, res)(await inquiries.save(req, req.params.draftId, req.body)));
+    // Private question drafts. Every handler starts from the session cookie; the question text is only ever in a POST body.
+    const reply = (req, res) => respond(req, res, "questionNotice");
+    router.get("/questions/new/:programLocationId", async (req, res) => reply(req, res)(await inquiries.newForm(req, req.params.programLocationId)));
+    router.post("/questions/new/:programLocationId", readQuestionForm, async (req, res) => reply(req, res)(await inquiries.create(req, req.params.programLocationId, req.body)));
+    router.get("/questions/:draftId", async (req, res) => reply(req, res)(await inquiries.show(req, req.params.draftId)));
+    router.post("/questions/:draftId", readQuestionForm, async (req, res) => reply(req, res)(await inquiries.save(req, req.params.draftId, req.body)));
     // Final review and explicit approval of the exact saved version; Make changes revokes an unused approval.
-    router.get("/questions/:draftId/review", async (req, res) => respond(req, res)(await inquiries.reviewForm(req, req.params.draftId)));
-    router.post("/questions/:draftId/review", readForm, async (req, res) => respond(req, res)(await inquiries.approve(req, req.params.draftId, req.body)));
-    router.post("/questions/:draftId/changes", readForm, async (req, res) => respond(req, res)(await inquiries.makeChanges(req, req.params.draftId, req.body)));
-    router.get("/questions/:draftId/discard", async (req, res) => respond(req, res)(await inquiries.discardForm(req, req.params.draftId)));
-    router.post("/questions/:draftId/discard", readForm, async (req, res) => respond(req, res)(await inquiries.discard(req, req.params.draftId, req.body)));
+    router.get("/questions/:draftId/review", async (req, res) => reply(req, res)(await inquiries.reviewForm(req, req.params.draftId)));
+    router.post("/questions/:draftId/review", readForm, async (req, res) => reply(req, res)(await inquiries.approve(req, req.params.draftId, req.body)));
+    router.post("/questions/:draftId/changes", readForm, async (req, res) => reply(req, res)(await inquiries.makeChanges(req, req.params.draftId, req.body)));
+    router.get("/questions/:draftId/discard", async (req, res) => reply(req, res)(await inquiries.discardForm(req, req.params.draftId)));
+    router.post("/questions/:draftId/discard", readForm, async (req, res) => reply(req, res)(await inquiries.discard(req, req.params.draftId, req.body)));
   }
 
   const sessionAction = (action) => async (req, res) => {

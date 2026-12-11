@@ -3,6 +3,41 @@
   <h1>My workspace</h1>
   <p>Signed in through <strong><%= facility.name %></strong>.<% if (isDemo) { %> Fictional demo account. Saved programs are kept in memory and reset when the server restarts.<% } %></p>
 </section>
+<% if (applications) { %>
+<section class="measure applications" aria-labelledby="applications">
+  <h2 id="applications" tabindex="-1">My applications</h2>
+<% if (applications.notice) { %>
+  <p class="saved-notice saved-notice--<%= applications.notice.kind %>" id="application-status" role="<%= applications.notice.kind === "error" ? "alert" : "status" %>" tabindex="-1"><%= applications.notice.message %></p>
+<% } %>
+<% if (applications.entries.length === 0) { %>
+  <p>You don't have any application drafts. To start one, choose Start application on a program's page.</p>
+<% } else { %>
+  <p class="results__note">An application draft is private. Only you can see it, and nothing is sent to a program from here. Sending applications isn't available in SteadRoute yet.</p>
+  <ul class="saved-list">
+<% applications.entries.forEach((entry, index) => { %>
+    <li class="saved-list__item question-entry">
+      <div class="question-entry__head">
+<% if (entry.available) { %>
+        <h3 class="saved-list__title"><%= entry.listing.programName %></h3>
+<% } else { %>
+        <h3 class="saved-list__title">Application draft <%= index + 1 %></h3>
+<% } %>
+        <p class="badge"><%= applications.draftLabel %></p>
+      </div>
+<% if (entry.available) { %>
+      <p class="result-card__meta"><%= entry.listing.organizationName %> · <%= entry.listing.city %>, <%= entry.listing.state %></p>
+<% } else { %>
+      <p class="results__note">This program isn't available right now, so its details can't be shown. You can open the draft to read it.</p>
+<% } %>
+      <p class="results__note"><%= entry.progress.text %></p>
+      <p class="results__note">Only you can see this draft. Application form version <%= entry.versionNumber %> · Last saved <%= fmt.dateTime(entry.lastEditedAt) %>.</p>
+      <p><a class="button button--secondary" href="/participant/applications/<%= entry.id %>"><%= entry.available ? "Continue application" : "Open application draft" %><span class="visually-hidden">: <%= entry.available ? entry.listing.programName : `application draft ${index + 1}` %></span></a></p>
+    </li>
+<% }) %>
+  </ul>
+<% } %>
+</section>
+<% } %>
 <% if (questions) { %>
 <section class="measure questions" aria-labelledby="questions">
   <h2 id="questions" tabindex="-1">My questions</h2>

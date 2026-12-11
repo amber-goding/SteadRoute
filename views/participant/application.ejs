@@ -1,0 +1,155 @@
+<%- include("../partials/top") %>
+<%
+  // mode: "edit" (the participant's draft, with the form) or "unavailable" (its program isn't shown now: read only, no
+  // program details). `values` are the form's answers (saved, or as typed on this page); `saved` the saved answers.
+  const errorFor = (anchor) => errors.find((error) => error.field === anchor);
+  const describedBy = (...ids) => ids.filter(Boolean).join(" ");
+%>
+<div class="measure question-page application-page">
+  <p class="question-page__back"><a class="action-link" href="/participant#applications">Back to my workspace</a></p>
+  <h1>Your application</h1>
+<% if (program) { %>
+  <div class="question-program">
+    <p class="question-program__name"><%= program.programName %></p>
+    <p class="question-program__meta"><%= program.organizationName %> · <%= program.city %>, <%= program.state %><% if (program.isFictional) { %> · Fictional demonstration program<% } %></p>
+  </div>
+<% } else { %>
+  <div class="question-program">
+    <p class="question-program__name">Program no longer available</p>
+    <p class="question-program__meta">This program isn't available right now, so its details can't be shown. If it becomes available again, you can edit this draft.</p>
+  </div>
+<% } %>
+  <p class="application-state"><span class="badge"><%= draftLabel %></span> <span class="results__note">Application form version <%= draft.version.versionNumber %> · Last saved <%= fmt.dateTime(draft.lastEditedAt) %></span></p>
+  <p class="question-private"><strong>Only you can see this draft.</strong> It is not sent to the program or to staff. The program can't see it.</p>
+<% if (notice) { %>
+  <p class="saved-notice saved-notice--<%= notice.kind %>" id="application-status" role="<%= notice.kind === "error" ? "alert" : "status" %>" tabindex="-1"><%= notice.message %></p>
+<% } %>
+<% if (errors.length) { %>
+  <div class="error-summary" tabindex="-1" autofocus aria-labelledby="error-summary-title">
+    <h2 class="error-summary__title" id="error-summary-title">There is a problem with your answers</h2>
+    <ul class="error-summary__list">
+<% for (const error of errors) { %>
+      <li><a href="#<%= error.field %>"><%= error.message %></a></li>
+<% } %>
+    </ul>
+    <p class="error-summary__note">Nothing was saved. Your answers are still in the form.</p>
+  </div>
+<% } %>
+<% if (newerVersion) { %>
+  <div class="question-status" id="form-version-note">
+    <h2 class="question-status__title">A newer form version was published</h2>
+    <p>The program published application form version <%= newerVersion %>. Your draft stays on version <%= draft.version.versionNumber %>: its questions and your answers have not changed. Moving a draft to a newer version isn't available in SteadRoute yet.</p>
+  </div>
+<% } %>
+<% if (conflict) { %>
+  <section class="question-saved" aria-labelledby="saved-version">
+    <h2 id="saved-version" class="question-saved__title">Your saved answers</h2>
+    <dl class="profile-facts profile-facts--compact">
+<% for (const item of conflict) { %>
+      <div class="profile-facts__row"><dt><%= item.number %>. <%= item.prompt %></dt><dd class="question-text<%= item.answer === null ? " profile-facts__unknown" : "" %>"><%= item.answer ?? "Not answered" %></dd></div>
+<% } %>
+      <div class="profile-facts__row"><dt>Last saved</dt><dd><%= fmt.dateTime(draft.lastEditedAt) %></dd></div>
+    </dl>
+  </section>
+<% } %>
+  <section class="question-status application-needed" aria-labelledby="still-needed">
+    <h2 class="question-status__title" id="still-needed">What's still needed</h2>
+    <p class="results__note">Based on your last save.</p>
+<% if (missing.length) { %>
+    <p><%= missing.length %> required <%= missing.length === 1 ? "question is" : "questions are" %> still blank:</p>
+    <ul>
+<% for (const item of missing) { %>
+      <li><% if (mode === "edit") { %><a href="#<%= item.anchor %>">Question <%= item.number %>: <%= item.question.prompt %></a><% } else { %>Question <%= item.number %>: <%= item.question.prompt %><% } %></li>
+<% } %>
+    </ul>
+<% } else { %>
+    <p>Every required question has an answer.</p>
+<% } %>
+    <p><%= progress.answered %> of <%= progress.total %> <%= progress.total === 1 ? "question" : "questions" %> answered. You can save before every answer is complete.</p>
+  </section>
+<% if (mode === "edit") { %>
+  <form class="question-form application-form" method="post" action="/participant/applications/<%= draft.id %>#application-status" novalidate>
+    <input type="hidden" name="csrf" value="<%= csrf %>">
+    <input type="hidden" name="revision" value="<%= formRevision ?? draft.revision %>">
+    <h2 class="question-section-title" id="program-questions">Program questions</h2>
+    <p class="field__hint">Leave out your DOC number, health details and information about your case.</p>
+<% for (const q of questions) {
+     const error = errorFor(q.anchor);
+     const hintId = q.helpText ? `${q.anchor}-hint` : null;
+     const formatId = `${q.anchor}-format`;
+     const errorId = error ? `${q.anchor}-error` : null;
+     const label = `${q.number}. ${q.prompt}`;
+     const need = q.required ? "Required" : "Optional";
+     const value = values[q.id] ?? ""; %>
+<% if (q.questionType === "SHORT_TEXT" || q.questionType === "NUMBER") { %>
+    <div class="field<%= error ? " field--error" : "" %>">
+      <label class="field__label" for="<%= q.anchor %>"><%= label %> <span class="application-need">(<%= need %>)</span></label>
+<% if (q.helpText) { %>
+      <p class="field__hint" id="<%= hintId %>"><%= q.helpText %></p>
+<% } %>
+      <p class="field__hint" id="<%= formatId %>"><%= q.questionType === "NUMBER" ? `${q.answerHint}. Digits only.` : `A short answer on one line, up to ${textLimit} characters.` %></p>
+<% if (error) { %>
+      <p class="field__error" id="<%= errorId %>"><span class="visually-hidden">Error: </span><%= error.message %></p>
+<% } %>
+<% if (q.questionType === "NUMBER") { %>
+      <div class="application-number">
+        <input class="input input--count" id="<%= q.anchor %>" name="<%= q.field %>" type="text" inputmode="numeric" autocomplete="off" value="<%= value %>" aria-describedby="<%= describedBy(hintId, formatId, errorId) %>"<%- error ? ' aria-invalid="true"' : "" %>>
+<% if (q.numberUnit) { %><span class="application-number__unit"><%= q.numberUnit %></span><% } %>
+      </div>
+<% } else { %>
+      <input class="input" id="<%= q.anchor %>" name="<%= q.field %>" type="text" autocomplete="off" value="<%= value %>" aria-describedby="<%= describedBy(hintId, formatId, errorId) %>"<%- error ? ' aria-invalid="true"' : "" %>>
+<% } %>
+    </div>
+<% } else {
+     const options = q.questionType === "YES_NO_UNSURE" ? fixedAnswers : q.choices; %>
+    <fieldset class="field filter-group<%= error ? " field--error" : "" %>"<% if (hintId || errorId) { %> aria-describedby="<%= describedBy(hintId, errorId) %>"<% } %>>
+      <legend class="field__label"><%= label %> <span class="application-need">(<%= need %>)</span></legend>
+<% if (q.helpText) { %>
+      <p class="field__hint" id="<%= hintId %>"><%= q.helpText %></p>
+<% } %>
+<% if (error) { %>
+      <p class="field__error" id="<%= errorId %>"><span class="visually-hidden">Error: </span><%= error.message %></p>
+<% } %>
+<% options.forEach((option, index) => { const id = index === 0 ? q.anchor : `${q.anchor}-${index + 1}`; %>
+      <div class="field field--check">
+        <input class="checkbox" type="radio" id="<%= id %>" name="<%= q.field %>" value="<%= option %>"<%= value === option ? " checked" : "" %><%- error ? ' aria-invalid="true"' : "" %>>
+        <label class="checkbox-label" for="<%= id %>"><%= option %></label>
+      </div>
+<% }) %>
+      <div class="field field--check">
+        <input class="checkbox" type="radio" id="<%= q.anchor %>-blank" name="<%= q.field %>" value=""<%= options.includes(value) ? "" : " checked" %>>
+        <label class="checkbox-label" for="<%= q.anchor %>-blank">Not answered yet</label>
+      </div>
+    </fieldset>
+<% } %>
+<% } %>
+    <div class="form-actions">
+      <button class="button button--primary" type="submit">Save draft</button>
+    </div>
+    <p class="results__note">Saving keeps your answers in this private draft. Nothing is sent.</p>
+  </form>
+<% } else { %>
+  <h2 class="question-section-title">Your saved answers</h2>
+  <dl class="profile-facts">
+<% for (const item of saved) { %>
+    <div class="profile-facts__row"><dt><%= item.number %>. <%= item.prompt %></dt><dd class="question-text<%= item.answer === null ? " profile-facts__unknown" : "" %>"><%= item.answer ?? "Not answered" %></dd></div>
+<% } %>
+  </dl>
+<% } %>
+  <section class="question-status application-later" aria-labelledby="still-part">
+    <h2 class="question-status__title" id="still-part">Still part of the application</h2>
+    <p>These parts aren't available in SteadRoute yet:</p>
+    <ul>
+      <li>Your information, copied from your profile for you to review</li>
+      <li>Supporting documents, added with staff help</li>
+      <li>Final review and your approval of the exact version to send</li>
+    </ul>
+    <p>Nothing is sent to the program until those steps exist and you approve.</p>
+  </section>
+  <section class="question-session" data-participant-session data-session-expiry-url="/participant" data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" aria-label="Session">
+    <p class="results__note">Your session ends after five minutes without activity or after two hours. Saving counts as activity.</p>
+    <p role="status" data-session-warning data-warning-message="<%= warningMessage %>"><% if (expiresIn <= warningMs) { %><%= warningMessage %><% } %></p>
+    <noscript><p>Automatic expiry warnings need JavaScript. The time limits still apply.</p></noscript>
+  </section>
+</div>
+<%- include("../partials/bottom") %>

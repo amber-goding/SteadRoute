@@ -2,6 +2,7 @@ import path from "node:path";
 import { PROJECT_ROOT } from "../src/config.js";
 import { readState, startRehearsal } from "./lib/rehearsal.js";
 import { openWorkspaceBrowser } from "./lib/workspace-browser.js";
+import { CANYON_LOCATION, previewPreparation } from "./lib/preview-application.js";
 
 const check = process.argv.includes("--check");
 // This preview owns its fictional data. The ordinary rehearsal and its pending participant stay separate.
@@ -21,7 +22,13 @@ function stop() {
 try {
   console.log("Opening SteadRoute's local workspace preview…");
   rehearsal = await startRehearsal({ dataDir, webPort: 0, docPort: 0, say: console.log });
-  preview = await openWorkspaceBrowser({ urls: rehearsal.urls, state: readState(rehearsal.paths), headless: check });
+  const state = readState(rehearsal.paths);
+  let example = null;
+  // The fictional application example (scripts/lib/preview-application.js) is made ready before any window opens. Each
+  // step runs once and is recorded in this preview's private state, so a later change (a setting turned off) is kept;
+  // an unfinished step is resumed. Existing preview work is kept.
+  const prepare = previewPreparation({ rehearsal, state, say: console.log, onResult: (result) => { example = result; } });
+  preview = await openWorkspaceBrowser({ urls: rehearsal.urls, state, headless: check, prepare });
   if (check) {
     for (const id of ["editor", "coiii", "participant", "reviewer"]) {
       if (!(await preview.open(id))) throw new Error(`Workspace check failed: ${id}`);
@@ -40,6 +47,29 @@ try {
     await bar(participant).getByRole("status").filter({ hasText: /^$/ }).waitFor({ state: "attached" });
     if (provider.url() !== listingUrl) throw new Error("Workspace check failed: provider page was not preserved");
     console.log("Workspace check passed: toggle preserves the open provider screen");
+    // The application example: the participant's program page offers Start application (or the draft already started).
+    if (!example?.ready) throw new Error("Workspace check failed: application example not ready");
+    const programPage = await participant.context().newPage();
+    await programPage.goto(`${rehearsal.urls.web}/programs/${CANYON_LOCATION}`);
+    const action = programPage.locator("[data-application-action] a").first();
+    const label = await action.innerText();
+    if (!/^(Start application|Continue your application)/.test(label)) throw new Error("Workspace check failed: no application action for the participant");
+    if (label.startsWith("Start application")) {
+      await Promise.all([programPage.waitForURL(/\/participant\/applications\/new\//), action.click()]);
+      await Promise.all([programPage.waitForLoadState(), programPage.getByRole("button", { name: /^Start application/ }).click()]);
+    } else {
+      await Promise.all([programPage.waitForURL(/\/participant\/applications\/[0-9a-f-]{36}$/), action.click()]);
+    }
+    // An incomplete save on the draft page, then the draft in My workspace.
+    await programPage.getByRole("heading", { level: 1, name: "Your application" }).waitFor();
+    await programPage.getByLabel("Not sure yet").check();
+    await Promise.all([programPage.waitForLoadState(), programPage.getByRole("button", { name: "Save draft" }).click()]);
+    const saved = await programPage.locator("#application-status").innerText();
+    if (!/^(Application draft saved\.|There were no changes to save\.)/.test(saved)) throw new Error("Workspace check failed: the application draft was not saved");
+    await programPage.goto(`${rehearsal.urls.web}/participant`);
+    if (!/Canyon Path Residence[\s\S]*Draft · Not sent/.test(await programPage.locator("section.applications").innerText())) throw new Error("Workspace check failed: the draft is not in My applications");
+    await programPage.close();
+    console.log("Workspace check passed: the participant starts, saves and finds the fictional application draft");
     await stop();
   } else {
     const closed = new Promise((resolve) => preview.browser.once("disconnected", resolve));

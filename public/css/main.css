@@ -1255,7 +1255,8 @@ textarea.input {
   gap: var(--space-1) var(--space-3);
 }
 
-.questions {
+.questions,
+.applications {
   margin-block: var(--space-4);
 }
 
@@ -1290,7 +1291,8 @@ textarea.input {
   margin: 0;
 }
 
-.questions h2:focus:not(:focus-visible) {
+.questions h2:focus:not(:focus-visible),
+.applications h2:focus:not(:focus-visible) {
   outline: none;
 }
 
@@ -1329,4 +1331,55 @@ textarea.input {
 .form-summary__title {
   margin-block: var(--space-3) var(--space-1);
   font-size: 1rem;
+}
+
+/* Participant application drafts (provisional). */
+.application-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.application-state .badge {
+  margin: 0;
+}
+
+.application-need {
+  font-weight: 400;
+  color: var(--color-muted);
+}
+
+.application-number {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.application-number .input {
+  max-width: 12rem;
+}
+
+.application-preview {
+  padding-left: 1.5rem;
+}
+
+.application-preview li {
+  margin-bottom: var(--space-2);
+}
+
+.application-preview__prompt {
+  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.application-preview__meta {
+  display: block;
+  color: var(--color-muted);
+  font-size: 0.9375rem;
+}
+
+.application-form .checkbox-label {
+  overflow-wrap: anywhere;
 }

@@ -375,3 +375,42 @@ Amber subsequently approved the corrected plan. Both entries share one fictional
 - **No channel changes.** Publishing never reads or writes participation, inquiry or application settings. Applications stay off, and participants see no form.
 - **Not built (owner decision needed later):** withdrawing a form from review and discarding a draft. A draft stays open until it is published; an editor can remove its questions but can't close it. Also not built: notifications, conditional and sensitive questions, the other question types (long text, multiple choice, dates, currency, address, document requests, acknowledgments), and guided migration of drafts when a version is replaced.
 - **Migration** `20261221120000_application_forms` (additive): three enums and four tables (`application_form_versions`, `application_form_questions`, `application_form_authors`, `application_form_submissions`), with CHECKs, partial unique indexes and four guard triggers. Tables are now 53. Checked on PGlite only.
+
+## Participant application drafts - December 11, 2026
+
+- Source: Amber's bounded prompt for the fictional participant's private application draft (PRD §§11–12 and 23; wireframes 04–07). The choices and assumptions below are recorded for owner review; none changes an approved PRD requirement. Stopped at save and resume. Common-profile reuse, assistance, documents, final review, consent, submission and delivery are not built.
+- **Data.** Additive migration `20261222120000_participant_application_drafts`: one enum and two tables. Tables are now 55.
+  - `participant_application_drafts` holds the participant, program-location, **pinned form version**, status, revision, creation time and last edit.
+  - `participant_application_answers` holds one row per answered question, keyed to the exact question row of that version. A blank answer has no row.
+  - Triggers enforce:
+    - a draft starts on its program-location's PUBLISHED version, for a participant account only;
+    - the participant, program-location, form version and creation time never change;
+    - every change advances the revision by one;
+    - an answer belongs to a question of the draft's own version and fits it.
+  - Only status `DRAFT` exists. Later active statuses must join the partial unique index.
+- **One active application per participant and program-location** (PRD §11 and §23). A partial unique index and an advisory lock enforce it, however two requests interleave. Starting again opens the existing draft.
+- **Starting is checked at the action.** One Serializable transaction re-reads, with share locks:
+  - the live session;
+  - the program: shown, provider-managed and PARTICIPATING, with its application setting on and an active verified representative;
+  - a published form, which must be **exactly the version the start page showed**. Otherwise nothing starts and the page shows the current questions;
+  - the participant's effective application permission (the facility setting AND their own permission at their current facility).
+- **Existing drafts follow PRD §12** ("capability changes do not erase drafts"). After a permission, facility, program-setting or form change, the draft stays listed, and can be opened and edited. As for question drafts:
+  - editing needs only the listing to be shown (assumption);
+  - while it isn't shown, the draft is read-only and names no program.
+- **Form versions (assumption).** A version superseded by a newer publication stays usable for drafts started on it. The draft keeps its questions and answers, and the page says a newer version exists. PRD §11 calls for guided migration once an old version is "no longer accepted". No rule yet says when a superseded version stops being accepted. **Owner decision needed:** whether a newer publication always makes earlier versions unaccepted. Guided migration is not built.
+- **Answers (assumptions).** No answer is ever moved to another version.
+  - Short text: one line of 1–300 characters, no control or bidirectional-override characters.
+  - Single choice: exactly one listed choice.
+  - Yes/no/unsure: exactly Yes, No or Unsure.
+  - Number: a whole number from 0 to 1,000,000, inside the question's own bounds, digits only.
+  - Radio questions offer a separate "Not answered yet" option, so an answer can be cleared.
+  - Blank required answers don't block a save. The page lists them under "What's still needed", with no completion percentage. An answer that doesn't fit its question blocks the whole save, and the typed answers stay in the form.
+- **Competing pages.** Each save is a compare-and-set on the draft revision. A save from an older page writes nothing and shows the saved answers beside the typed ones. Saving again from that page replaces them knowingly. An identical save is reported as "no changes".
+- **Privacy.** Answers travel only in POST bodies and are never in URLs or logs (tested). Another participant's draft looks like a missing page. No staff, provider or reviewer page reads the draft tables; only `src/participant/application-store.js` does (tested). "Only you can see this draft" is accurate while participant-approved assistance is not built.
+- **Program profile and workspace.** The profile's Questions and applications section offers one of: Start application, Continue your application, or the reason a new one can't be started. Its note now says a draft can be saved but sending isn't available. My workspace lists **My applications** before My questions (wireframe 05). The start page lists the form's questions before anything is saved.
+- **Preview example (Open SteadRoute Preview.cmd).** Before any window opens, the preview makes fictional Participant C able to start an application to fictional Canyon Path Residence. **Each step runs once.** It is recorded in the preview's private state when it finishes. A recorded step never runs again, so a setting or permission turned off later stays off, and the Overview says so. An unfinished step is resumed at the next launch, including a form version the preparation itself started. A folder prepared by the earlier launcher has no record. Its finished steps are adopted from the traces that launcher left (C's permission change or the delegation with the preview's fictional reason, or the example form), without re-enabling anything. A new folder has no traces and is set up automatically. Each step first checks what already exists, so existing preview data is kept:
+  1. Two settings are written directly, because no management screen exists for them: the Saguaro facility's application setting and Canyon Path's application setting. Both must be fictional rows, and Canyon Path must be participating.
+  2. If needed, the Saguaro supervisor authorizes the preview COIII to manage participant permissions. This happens at a separately authorized DOC browser, whose grant is then revoked. The COIII then turns on C's application permission. Both carry a recorded fictional reason.
+  3. When Canyon Path has no form, the listing editor drafts and submits four fictional questions, and the designated reviewer publishes them. An existing published form is used as it is, and an open unpublished one is left alone with instructions.
+
+  Steps 2 and 3 go through the ordinary pages. Side effect: the preview COIII's /professional page becomes a chooser, so the DOC workstation button now opens the Saguaro queue directly.

@@ -7,11 +7,13 @@ import { PARTICIPANT_C_DOC, SAGUARO_ID } from "./rehearsal.js";
 const workspaces = [
   { id: "participant", label: "Participant", start: "/participant", heading: "My workspace" },
   { id: "editor", label: "Provider", start: "/provider", heading: "Program workspace" },
-  { id: "coiii", label: "DOC workstation", start: "/professional", heading: "Facility work queue" },
+  // The Saguaro queue itself: once the COIII may also manage participant permissions (the application example),
+  // /professional offers a choice instead of opening the queue.
+  { id: "coiii", label: "DOC workstation", start: `/staff/queue/${SAGUARO_ID}`, heading: "Facility work queue" },
   { id: "reviewer", label: "Reviewer", start: "/provider/form-reviews", heading: "Application form review" },
 ];
 
-async function postForm(request, origin, path, fields, page = path) {
+export async function postForm(request, origin, path, fields, page = path) {
   const source = await request.get(origin + page, { maxRedirects: 0 });
   const blocks = (await source.text()).match(/<form\b[^>]*>[\s\S]*?<\/form>/g) ?? [];
   const form = blocks.find((block) => block.split(">")[0].includes(`action="${path}"`));
@@ -21,13 +23,13 @@ async function postForm(request, origin, path, fields, page = path) {
   return request.post(origin + path, { form: { ...(csrf && { csrf }), ...fields }, maxRedirects: 0 });
 }
 
-async function statusOf(response) {
+export async function statusOf(response) {
   const status = response.status();
   await response.dispose();
   return status;
 }
 
-async function signInProfessional(context, origin, person, setupKey) {
+export async function signInProfessional(context, origin, person, setupKey) {
   const response = await postForm(context.request, origin, "/professional/sign-in", {
     email: person.email, password: person.password,
   });
@@ -48,7 +50,7 @@ async function signInProfessional(context, origin, person, setupKey) {
   throw new Error("Authenticator sign-in unavailable");
 }
 
-async function signInParticipant(context, workstation, urls, state) {
+export async function signInParticipant(context, workstation, urls, state) {
   // Stable within this launcher-owned fictional database. No additional credential file is needed.
   const password = "sr-" + createHmac("sha256", state.mfaKey).update("workspace-preview-participant").digest("base64url");
   const signIn = `/participant/sign-in/${SAGUARO_ID}`;
@@ -116,7 +118,11 @@ function addWorkspaceControls({ items, current, allowedOrigin, landing }) {
   else document.addEventListener("DOMContentLoaded", render, { once: true });
 }
 
-export async function openWorkspaceBrowser({ urls, state, headless = false }) {
+const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+// `prepare(api)` runs once the workspace contexts exist and before any window opens, so it never races a click. It gets
+// { context(id), workstation(), newContext() } and returns { ready, message } for the overview page (or nothing).
+export async function openWorkspaceBrowser({ urls, state, headless = false, prepare = null }) {
   const browser = await chromium.launch({ channel: "chrome", headless });
   const contexts = new Map();
   const pending = new Map();
@@ -194,6 +200,9 @@ export async function openWorkspaceBrowser({ urls, state, headless = false }) {
       await context.addInitScript(addWorkspaceControls, { items, current: item.id, allowedOrigin: origin });
       contexts.set(item.id, { ...item, origin, context, page: null });
     }
+    const example = prepare ? await prepare({
+      context: (id) => contexts.get(id).context, workstation, newContext: () => browser.newContext({ viewport: null }),
+    }) : null;
     const home = await browser.newPage({ viewport: null });
     contexts.set("overview", { page: home });
     await home.exposeBinding("steadrouteOpenWorkspace", ({ page, frame }, id) =>
@@ -204,6 +213,15 @@ export async function openWorkspaceBrowser({ urls, state, headless = false }) {
 <h1>Explore SteadRoute</h1>
 <p>Choose a workspace above. The first visit signs in with a fictional account. Keep this window open while you explore.</p>
 <p>To see the new application form, choose <strong>Provider</strong>, then <strong>Listing responsibilities</strong> and <strong>Application form</strong>.</p>
+<h2>Try an application draft</h2>
+${example ? `<p id="example-status">${escapeHtml(example.message)}</p>` : ""}
+<ol>
+<li>Choose <strong>Participant</strong>, then <strong>Find housing</strong> and <strong>Search</strong>.</li>
+<li>Open <strong>Canyon Path Residence</strong> and choose <strong>Start application</strong> under Questions and applications.</li>
+<li>Read the questions, choose <strong>Start application</strong>, answer some of them and choose <strong>Save draft</strong>. Required questions can stay blank.</li>
+<li>Go back to <strong>My workspace</strong>: the draft is under <strong>My applications</strong>. Choose <strong>Continue application</strong> to resume it.</li>
+</ol>
+<p>Everything is fictional and nothing is sent to anyone.</p>
 </main></body></html>`);
     await home.evaluate(addWorkspaceControls, { items, current: "overview", landing: true });
     home.once("close", () => browser.close().catch(() => {}));

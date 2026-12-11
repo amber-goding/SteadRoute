@@ -143,16 +143,20 @@ export const INTAKE_SENTENCES = Object.freeze({
 //   application channel;
 // - participant permissions: a facility and the participant's COIII enable
 //   questions and applications separately (PRD sections 3 and 12).
-// A signed-in participant's own question draft and whether they can start one
-// are added by the program page (src/participant/inquiry-drafts.js), not here.
+// A signed-in participant's own question or application draft and whether they
+// can start one are added by the program page (src/participant/inquiry-drafts.js
+// and src/participant/application-drafts.js), not here.
 // `questionProblem` is the program's effective question availability from the
 // database (null when questions can be taken; "no-representative" when the
 // question setting is on but no verified representative can receive them), so
 // the wording never offers questions the program can't receive. Without it (the
 // in-memory demonstration) the channel settings alone decide.
-// Applications can't be started yet. Reporting a concern about a detail never
-// depends on any of these.
-export function interactionAvailability(profile, { questionProblem = null } = {}) {
+// `applicationProblem` is the same for applications, which also need a published
+// application form ("no-form"). `applicationDrafts` says whether this build can
+// save application drafts (the database store; never the in-memory
+// demonstration). Sending an application isn't available yet. Reporting a concern
+// about a detail never depends on any of these.
+export function interactionAvailability(profile, { questionProblem = null, applicationProblem = null, applicationDrafts = false } = {}) {
   const { participation, listing } = profile;
   const research = participation.status === "RESEARCH_ONLY" || listing.listingType === "RESEARCH";
   const paused = participation.status === "PAUSED";
@@ -186,12 +190,19 @@ export function interactionAvailability(profile, { questionProblem = null } = {}
           permission: "To apply, your facility must allow applications and your COIII must turn them on for you. This is separate from questions.",
         }
       : { channelOn: false, text: `Not available. This program doesn't take applications through SteadRoute right now. ${intake}`, permission: null };
+    if (applications.channelOn && applicationProblem === "no-form") {
+      applications = { channelOn: false, text: `Not available right now. This program hasn't published an application form in SteadRoute yet. ${intake}`, permission: null };
+    } else if (applications.channelOn && applicationProblem) {
+      applications = { channelOn: false, text: `Not available right now. No one at this program can receive applications through SteadRoute at the moment. ${intake}`, permission: null };
+    }
   }
 
   return Object.freeze({
     questions: Object.freeze(questions),
     applications: Object.freeze(applications),
-    buildNote: "Starting an application isn't available in SteadRoute yet.",
+    buildNote: applicationDrafts
+      ? "You can start an application and save it as a private draft. Sending an application isn't available in SteadRoute yet."
+      : "Starting an application isn't available in SteadRoute yet.",
     reporting:
       "If a detail looks wrong or out of date, you'll be able to report it to SteadRoute reviewers by naming the detail and the reason. Reporting does not depend on whether this program takes questions or applications. Reporting isn't available yet.",
   });

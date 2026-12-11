@@ -22,8 +22,9 @@ import { FAMILY_LABELS, HOUSEHOLD_TOPICS, SUPPORT_TOPICS } from "../catalog/fami
 import { readComparisonIds } from "../catalog/comparison.js";
 import { readSavedAction } from "../participant/saved-programs.js";
 import { NO_INQUIRY_DRAFTS } from "../participant/inquiry-drafts.js";
+import { NO_APPLICATION_DRAFTS } from "../participant/application-drafts.js";
 
-export function programRouter({ catalog, placeIndex, saved, inquiries = NO_INQUIRY_DRAFTS }) {
+export function programRouter({ catalog, placeIndex, saved, inquiries = NO_INQUIRY_DRAFTS, applications = NO_APPLICATION_DRAFTS }) {
   const router = Router();
 
   async function renderProfile(req, res, applied, outcome = null) {
@@ -51,6 +52,7 @@ export function programRouter({ catalog, placeIndex, saved, inquiries = NO_INQUI
       return;
     }
     const ask = await inquiries.forProfile(req, profile);
+    const apply = await applications.forProfile(req, profile);
     res.status(outcome?.status ?? 200).render("program", {
       ...shared,
       pageTitle: `${profile.listing.programName}: Program profile`,
@@ -58,10 +60,13 @@ export function programRouter({ catalog, placeIndex, saved, inquiries = NO_INQUI
       listing: profile.listing,
       cost: recurringCostSummary(profile.listing.recurringCost),
       upfront: upfrontCostSummary(profile.listing.upfrontCost),
-      availability: interactionAvailability(profile, { questionProblem: ask?.program ?? null }),
+      availability: interactionAvailability(profile, { questionProblem: ask?.program ?? null, applicationProblem: apply?.program ?? null, applicationDrafts: !!apply }),
       // The program's effective question availability and the signed-in participant's question draft for this program,
       // or whether one can be started (null without question drafts, as in the in-memory demonstration).
       ask,
+      // The signed-in participant's application draft for this program, or whether one can be started (null without
+      // application drafts).
+      apply,
       sections: PROFILE_SECTIONS,
       factTopics: FACT_TOPICS,
       factKeysFor,
