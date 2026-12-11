@@ -4,6 +4,7 @@ import { draftPage, draftSummary, everPublished, locationFor, saveDraft, startDr
 import { recordProgram, setupOrganization, setupOrganizations } from "./program-setup.js";
 import { discardDraft, lifecyclePanel, withdrawSubmission } from "./listing-lifecycle.js";
 import { publish, requestChanges, reviewDetail, reviewQueue, submissionPanel, submitDraft } from "./listing-submissions.js";
+import * as forms from "./application-forms.js";
 import {
   PROVIDER_ROLES, PROVIDER_ROLE_LABELS, PARTICIPATION_BLOCKERS, coversProgram, coversScope, programRepresentatives, providerGrants, providerInteractions,
 } from "./representation.js";
@@ -141,7 +142,7 @@ export function createProviderWorkspaces({ db, passwordOnlyAccount, requireWorks
           const version = row.listingVersions[0] ?? null;
           const confirmed = version?.lastValidConfirmationAt ?? null;
           listings.push({
-            id: row.id, city: row.location.city, state: row.location.state, draft: await draftSummary(tx, row.id),
+            id: row.id, city: row.location.city, state: row.location.state, draft: await draftSummary(tx, row.id), form: await forms.formSummary(tx, row.id),
             // Nothing published now and nothing ever published: an editor can start the location's first listing.
             neverPublished: !version && !(await everPublished(tx, row.id)),
             published: version && { number: version.versionNumber, providerManaged: version.listingType === "PROVIDER_MANAGED", confirmedAt: confirmed,
@@ -253,6 +254,64 @@ export function createProviderWorkspaces({ db, passwordOnlyAccount, requireWorks
       return atomic(token, async (tx, actor, now) => {
         const { program } = await context(tx, actor, now, programId, EDITOR);
         return saveDraft(tx, actor, await locationFor(tx, program, locationId), now, { draftId, revision, body, resolving });
+      });
+    },
+
+    // Application forms (PRD section 11, AC12): a listing editor for the program drafts, edits and submits one
+    // program-location's form; authority, the location's program and the exact draft revision are read again inside
+    // every transaction. Reading changes nothing.
+    async form(token, programId, locationId) {
+      return read(token, async (tx, actor, now) => {
+        const { program, roles } = await context(tx, actor, now, programId, EDITOR);
+        return { ...header(program, roles, actor), ...await forms.formPage(tx, program, locationId) };
+      });
+    },
+    async formQuestion(token, programId, locationId, questionId) {
+      return read(token, async (tx, actor, now) => {
+        const { program, roles } = await context(tx, actor, now, programId, EDITOR);
+        return { ...header(program, roles, actor), ...await forms.questionPage(tx, program, locationId, questionId) };
+      });
+    },
+    async formVersion(token, programId, locationId, versionId) {
+      return read(token, async (tx, actor, now) => {
+        const { program, roles } = await context(tx, actor, now, programId, EDITOR);
+        return { ...header(program, roles, actor), ...await forms.formVersion(tx, program, locationId, versionId) };
+      });
+    },
+    // One writer per action: "start", "add", "save", "remove", "move" or "submit", each with its own rules.
+    async formAction(action, { token, programId, locationId, ...form }) {
+      const perform = { start: forms.startForm, add: forms.addQuestion, save: forms.saveQuestion, remove: forms.removeQuestion, move: forms.moveQuestion, submit: forms.submitForm }[action];
+      if (!perform) throw denied();
+      return atomic(token, async (tx, actor, now) => {
+        const { program } = await context(tx, actor, now, programId, EDITOR);
+        return perform(tx, actor, program, locationId, now, form);
+      });
+    },
+
+    // Form review is a designated reviewer's work (platform scope), rechecked on every read and decision. Nobody who
+    // submitted or authored a version decides it.
+    async formReviews(token) {
+      return read(token, async (tx, actor) => {
+        if (!isReviewer(actor)) throw denied();
+        return { name: actor.displayName, ...await forms.reviewQueue(tx) };
+      });
+    },
+    async formReview(token, versionId) {
+      return read(token, async (tx, actor) => {
+        if (!isReviewer(actor)) throw denied();
+        return { name: actor.displayName, ...await forms.reviewDetail(tx, actor, versionId) };
+      });
+    },
+    async returnForm({ token, ...form }) {
+      return atomic(token, async (tx, actor, now) => {
+        if (!isReviewer(actor)) throw denied();
+        return forms.returnForm(tx, actor, now, form);
+      });
+    },
+    async publishForm({ token, ...form }) {
+      return atomic(token, async (tx, actor, now) => {
+        if (!isReviewer(actor)) throw denied();
+        return forms.publishForm(tx, actor, now, form);
       });
     },
 

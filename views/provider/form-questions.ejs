@@ -1,0 +1,21 @@
+<%#
+  A read-only preview of a form version's questions, as a participant would be asked them. Locals: questions (each with
+  prompt, helpText, required, typeLabel, answer), and optional labels (change key -> text) to mark changes, and
+  headingLevel (default 3). Question text is always escaped: it is plain text, never HTML.
+%>
+<% const level = locals.headingLevel || 3; %>
+<% if (!questions.length) { %><p>This version has no questions.</p><% } else { %>
+<ol class="form-preview">
+  <% questions.forEach((q, index) => { %>
+  <li class="form-preview__item">
+    <h<%= level %> class="form-preview__prompt">Question <%= index + 1 %>. <%= q.prompt %></h<%= level %>>
+    <p class="form-preview__meta"><%= q.required ? "Required" : "Optional" %> · <%= q.typeLabel %></p>
+    <% if (q.helpText) { %><p class="field__hint">Hint shown: <%= q.helpText %></p><% } %>
+    <p>Answer: <%= q.answer %></p>
+    <% if (locals.labels && q.change) { %>
+      <p class="reference"><strong><%= labels[q.change] %></strong><% if (q.before) { %>. Published wording: <%= q.before.prompt %> (<%= q.before.required ? "required" : "optional" %> · <%= q.before.answer %>)<% if (q.before.helpText) { %>; hint: <%= q.before.helpText %><% } %><% } %></p>
+    <% } %>
+  </li>
+  <% }) %>
+</ol>
+<% } %>

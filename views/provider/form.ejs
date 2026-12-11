@@ -1,0 +1,134 @@
+<%- include("../partials/top") %>
+<%
+  const errors = locals.problem && problem.kind === "invalid" ? problem.fields : {};
+  const editing = Boolean(draft) && draft.status === "DRAFT";
+  const statusText = { DRAFT: "Draft. Not published.", IN_REVIEW: "In review. Locked against editing." };
+%>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1>Application form</h1>
+  <p class="lede"><strong><%= program.name %></strong> · <%= location.city %>, <%= location.state %> · Signed in as <%= name %></p>
+  <%- include("nav", { current: "listing" }) %>
+  <%- include("form-problem", { order: ["type", "prompt", "help", "choices", "numberMin", "numberMax", "numberUnit", "attest"], nothingDone: "Nothing was saved or submitted.", changedHeading: "Nothing was changed" }) %>
+
+  <div class="notice">
+    <p>Listing editors draft this location's application form. A designated SteadRoute reviewer who didn't work on a version must publish it before it can be used, and every published change is a new reviewed version. Earlier published versions are kept unchanged.</p>
+    <p>Applications through SteadRoute are <strong><%= location.applications ? "on" : "off" %></strong> for this location. <%= CHANNELS_OFF %></p>
+    <p><%= SENSITIVE_NOTE %></p>
+  </div>
+
+  <% if (researchOnly) { %>
+  <p><strong>This is a reviewed research listing.</strong> It doesn't take applications, so it has no application form.</p>
+  <% } else { %>
+
+  <h2>Published form</h2>
+  <% if (published) { %>
+    <p>Version <%= published.number %> · Published by <%= published.publishedBy %> on <%= formatTime(published.publishedAt) %> · <%= published.questions.length %> question<%= published.questions.length === 1 ? "" : "s" %></p>
+    <p><a class="action-link" href="<%= base %>/versions/<%= published.id %>">Read published version <%= published.number %></a></p>
+  <% } else { %>
+    <p>No application form has been published for this location.</p>
+  <% } %>
+
+  <h2 id="draft-title">Draft</h2>
+  <% if (!draft) { %>
+    <form method="post" action="<%= base %>/start" novalidate>
+      <input type="hidden" name="csrf" value="<%= formToken("form-start", location.id) %>">
+      <input type="hidden" name="base" value="<%= published ? published.id : "none" %>">
+      <p><%= published ? "Start a draft to change the published questions. They are copied into the draft; version " + published.number + " stays published until a replacement is published." : "Start this location's first application form. It starts with no questions." %></p>
+      <div class="form-actions"><button class="button button--primary" type="submit"><%= published ? "Start a draft from version " + published.number : "Start the first application form" %></button></div>
+    </form>
+  <% } else { %>
+    <p id="draft-status"><strong>Draft <%= draft.number %>. <%= statusText[draft.status] %></strong>
+      <%= draft.baseNumber ? "Started from published version " + draft.baseNumber : "This location's first form" %> by <%= draft.startedBy %> on <%= formatTime(draft.startedAt) %>.<% if (draft.lastEditedBy) { %> Last saved by <%= draft.lastEditedBy %> on <%= formatTime(draft.lastEditedAt) %>.<% } %></p>
+    <% if (draft.returned) { %>
+    <div class="notice" id="returned"><p><strong>A reviewer returned this draft<% if (draft.returned.by) { %> (<%= draft.returned.by %>, <%= formatTime(draft.returned.at) %>)<% } %>.</strong> Reason: <%= draft.returned.reason %></p><p>Make the changes and submit it again.</p></div>
+    <% } %>
+    <% if (draft.submitted) { %>
+    <p>Submitted by <%= draft.submitted.by %> on <%= formatTime(draft.submitted.at) %>. It can't be edited while a designated reviewer decides it.</p>
+    <% } %>
+
+    <h3>Questions</h3>
+    <% if (!draft.questions.length) { %><p>No questions yet.<%= editing ? " Add the first one below." : "" %></p><% } else { %>
+    <ol class="form-preview">
+      <% draft.questions.forEach((q, index) => { const n = index + 1; %>
+      <li class="form-preview__item" id="q<%= n %>">
+        <h4 class="form-preview__prompt">Question <%= n %>. <%= q.prompt %></h4>
+        <p class="form-preview__meta"><%= q.required ? "Required" : "Optional" %> · <%= q.typeLabel %><% if (draft.baseNumber) { %> · <%= CHANGE_LABELS[draft.changes[index]] %><% } %></p>
+        <% if (q.helpText) { %><p class="field__hint">Hint shown: <%= q.helpText %></p><% } %>
+        <p>Answer: <%= q.answer %></p>
+        <% if (editing) { %>
+        <div class="form-actions">
+          <a class="action-link" href="<%= base %>/questions/<%= q.id %>" aria-label="Edit question <%= n %>">Edit</a>
+          <% for (const [direction, possible] of [["up", n > 1], ["down", n < draft.questions.length]]) { if (!possible) continue; %>
+          <form class="inline-form" method="post" action="<%= base %>/questions/<%= q.id %>/move" novalidate>
+            <input type="hidden" name="csrf" value="<%= formToken("form-move", location.id) %>">
+            <input type="hidden" name="formId" value="<%= draft.id %>"><input type="hidden" name="revision" value="<%= draft.revision %>">
+            <input type="hidden" name="direction" value="<%= direction %>">
+            <button class="button button--secondary" type="submit" aria-label="Move question <%= n %> <%= direction %>">Move <%= direction %></button>
+          </form>
+          <% } %>
+          <form class="inline-form" method="post" action="<%= base %>/questions/<%= q.id %>/remove" novalidate>
+            <input type="hidden" name="csrf" value="<%= formToken("form-remove", location.id) %>">
+            <input type="hidden" name="formId" value="<%= draft.id %>"><input type="hidden" name="revision" value="<%= draft.revision %>">
+            <button class="button button--secondary" type="submit" aria-label="Remove question <%= n %>">Remove</button>
+          </form>
+        </div>
+        <% } %>
+      </li>
+      <% }) %>
+    </ol>
+    <% } %>
+    <% if (draft.removed.length) { %>
+    <h3>Removed from published version <%= draft.baseNumber %></h3>
+    <ul><% for (const q of draft.removed) { %><li><%= q.prompt %> (<%= q.typeLabel %>)</li><% } %></ul>
+    <% } %>
+
+    <% if (editing) { %>
+    <h3 id="add-title">Add a question</h3>
+    <% if (draft.full) { %><p>This form has <%= QUESTION_LIMITS.questions %> questions, the most it can have.</p><% } else { %>
+    <form method="post" action="<%= base %>/questions" novalidate aria-labelledby="add-title">
+      <input type="hidden" name="csrf" value="<%= formToken("form-add", location.id) %>">
+      <input type="hidden" name="formId" value="<%= draft.id %>"><input type="hidden" name="revision" value="<%= draft.revision %>">
+      <%- include("form-question-fields", { typed, errors }) %>
+      <div class="form-actions"><button class="button button--primary" type="submit">Add question</button></div>
+    </form>
+    <% } %>
+
+    <h3 id="submit-title">Submit for review</h3>
+    <% if (!draft.questions.length) { %>
+      <p>Add at least one question before submitting.</p>
+    <% } else if (draft.unchanged) { %>
+      <p>This draft asks exactly what published version <%= draft.baseNumber %> asks, so there is nothing to review yet.</p>
+    <% } else { %>
+    <form method="post" action="<%= base %>/submit" novalidate aria-labelledby="submit-title">
+      <input type="hidden" name="csrf" value="<%= formToken("form-submit", location.id) %>">
+      <input type="hidden" name="formId" value="<%= draft.id %>"><input type="hidden" name="revision" value="<%= draft.revision %>">
+      <input type="hidden" name="digest" value="<%= draft.digest %>">
+      <p>You are submitting the <%= draft.questions.length %> question<%= draft.questions.length === 1 ? "" : "s" %> above, exactly as shown. The draft is locked while it is reviewed.</p>
+      <div class="field field--check<%= errors.attest ? " field--error" : "" %>">
+        <input class="checkbox" type="checkbox" id="attest" name="attest" value="yes"<%= attestTyped ? " checked" : "" %><% if (errors.attest) { %> aria-describedby="attest-error" aria-invalid="true"<% } %>>
+        <label class="checkbox-label" for="attest">I confirm these questions are accurate, needed for this program's housing decision, and don't ask for sensitive information</label>
+        <% if (errors.attest) { %><p class="field__error" id="attest-error"><span class="visually-hidden">Error: </span><%= errors.attest %></p><% } %>
+      </div>
+      <div class="form-actions"><button class="button button--primary" type="submit">Submit for review</button></div>
+    </form>
+    <% } %>
+    <% } %>
+  <% } %>
+
+  <% if (history.length) { %>
+  <h2>Published versions</h2>
+  <ul class="staff-list">
+    <% for (const v of history) { %>
+    <li class="staff-row">
+      <a class="action-link" href="<%= base %>/versions/<%= v.id %>">Version <%= v.number %></a>
+      <p class="staff-row__meta"><%= v.status === "PUBLISHED" ? "Published now" : "Replaced on " + formatTime(v.supersededAt) %> · published by <%= v.publishedBy %> on <%= formatTime(v.publishedAt) %></p>
+    </li>
+    <% } %>
+  </ul>
+  <% } %>
+  <% } %>
+
+  <p><a class="action-link" href="/provider/programs/<%= program.id %>/listing">Back to listing responsibilities</a></p>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

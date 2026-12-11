@@ -1,0 +1,32 @@
+<%- include("../partials/top") %>
+<%
+  const errors = locals.problem && problem.kind === "invalid" ? problem.fields : {};
+  const editing = Boolean(draft) && draft.status === "DRAFT" && Boolean(question);
+  const number = question ? draft.questions.findIndex((q) => q.id === question.id) + 1 : null;
+%>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1><%= number ? "Edit question " + number : "Edit a question" %></h1>
+  <p class="lede"><strong><%= program.name %></strong> · <%= location.city %>, <%= location.state %> · Signed in as <%= name %></p>
+  <%- include("nav", { current: "listing" }) %>
+  <%- include("form-problem", { order: ["type", "prompt", "help", "choices", "numberMin", "numberMax", "numberUnit"], nothingDone: "Nothing was saved.", changedHeading: "Nothing was changed" }) %>
+
+  <% if (!editing) { %>
+  <div class="notice" role="status">
+    <p><%= !draft ? "This form has no open draft." : draft.status !== "DRAFT" ? "This draft is in review and locked against editing." : "That question is no longer on this draft." %></p>
+  </div>
+  <% } else { %>
+  <p class="reference"><%= SENSITIVE_NOTE %></p>
+  <form method="post" action="<%= base %>/questions/<%= question.id %>" novalidate>
+    <input type="hidden" name="csrf" value="<%= formToken("form-save", location.id) %>">
+    <input type="hidden" name="formId" value="<%= draft.id %>"><input type="hidden" name="revision" value="<%= draft.revision %>">
+    <%- include("form-question-fields", { typed, errors }) %>
+    <div class="form-actions">
+      <button class="button button--primary" type="submit">Save question</button>
+      <a class="action-link" href="<%= base %>">Cancel and go back to the form</a>
+    </div>
+  </form>
+  <% } %>
+  <p><a class="action-link" href="<%= base %>">Back to the application form</a></p>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

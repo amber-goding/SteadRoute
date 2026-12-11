@@ -1,0 +1,81 @@
+<%- include("../partials/top") %>
+<%
+  const errors = locals.problem && problem.kind === "invalid" ? problem.fields : {};
+  const action = "/provider/form-reviews/" + version.id;
+  const checkKeys = Object.keys(checks);
+  const anchors = Object.fromEntries(checkKeys.map((key) => [key, "check_" + key]));
+  const outcomeText = { PENDING: "Waiting for review", RETURNED: "Returned", PUBLISHED: "Published" };
+%>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1>Review an application form</h1>
+  <p class="lede"><strong><%= place.program %></strong> · <%= place.organization %> · <%= place.city %>, <%= place.state %> · Form draft <%= version.number %> · Signed in as <%= name %></p>
+  <p><a class="action-link" href="/provider/form-reviews">Back to application form review</a></p>
+  <%- include("form-problem", { order: [...checkKeys, "reason"], anchors, nothingDone: "Nothing was published or returned.", changedHeading: "This decision was not made" }) %>
+
+  <dl class="staff-facts">
+    <dt>Status</dt><dd id="form-status"><%= { DRAFT: "Returned to its editors", IN_REVIEW: "Waiting for review", PUBLISHED: "Published", SUPERSEDED: "Published, then replaced by a later version (kept unchanged)" }[version.status] %></dd>
+    <dt>Replaces</dt><dd><%= first ? "Nothing: this is the location's first form" : "Published version " + version.baseNumber %></dd>
+    <dt>Worked on by</dt><dd><%= authors.join(", ") %></dd>
+    <% if (pending) { %><dt>Submitted</dt><dd>By <%= pending.submittedBy %> on <%= formatTime(pending.submittedAt) %> (revision <%= pending.revision %>)</dd><% } %>
+    <dt>Applications through SteadRoute</dt><dd><%= place.applications ? "On" : "Off" %>. Publishing doesn't change this.</dd>
+  </dl>
+
+  <% if (own) { %><div class="notice" id="own-notice"><p><strong><%= own %></strong></p></div><% } %>
+  <% if (!pending) { %><div class="notice"><p><strong>This version is not waiting for review.</strong> Its record is below. Nothing on this page can change it.</p></div><% } %>
+
+  <h2 id="questions-title">Questions exactly as submitted</h2>
+  <p class="reference">Read-only. This is form draft <%= version.number %>, revision <%= version.revision %>. Question text is shown as plain text.</p>
+  <%- include("form-questions", { questions, labels: first ? null : CHANGE_LABELS }) %>
+  <% if (removed.length) { %>
+  <h3>Removed from published version <%= version.baseNumber %></h3>
+  <ul><% for (const q of removed) { %><li><%= q.prompt %> (<%= q.typeLabel %> · <%= q.answer %>)</li><% } %></ul>
+  <% } %>
+
+  <% if (canDecide) { %>
+  <h2 id="publish-title">Publish</h2>
+  <form method="post" action="<%= action %>/publish" novalidate aria-labelledby="publish-title">
+    <input type="hidden" name="csrf" value="<%= formToken("form-publish", version.id) %>">
+    <input type="hidden" name="submission" value="<%= pending.id %>"><input type="hidden" name="revision" value="<%= pending.revision %>">
+    <input type="hidden" name="digest" value="<%= digest %>">
+    <fieldset class="field">
+      <legend class="field__label">Confirm each check</legend>
+      <% if (locals.checksCleared) { %><p class="field__hint" id="checks-cleared">Your earlier checks were cleared because they were for a different submission. Read the questions above and confirm each check again.</p><% } %>
+      <% for (const key of checkKeys) { const bad = errors[key]; %>
+      <div class="field field--check<%= bad ? " field--error" : "" %>">
+        <input class="checkbox" type="checkbox" id="check_<%= key %>" name="check_<%= key %>" value="yes"<%= typed.action === "publish" && typed.checks[key] ? " checked" : "" %><% if (bad) { %> aria-describedby="check_<%= key %>-error" aria-invalid="true"<% } %>>
+        <label class="checkbox-label" for="check_<%= key %>"><%= checks[key] %></label>
+        <% if (bad) { %><p class="field__error" id="check_<%= key %>-error"><span class="visually-hidden">Error: </span><%= bad %></p><% } %>
+      </div>
+      <% } %>
+    </fieldset>
+    <div class="form-actions"><button class="button button--primary" type="submit">Publish version <%= version.number %></button></div>
+  </form>
+
+  <h2 id="return-title">Return to the editors</h2>
+  <form method="post" action="<%= action %>/return" novalidate aria-labelledby="return-title">
+    <input type="hidden" name="csrf" value="<%= formToken("form-return", version.id) %>">
+    <input type="hidden" name="submission" value="<%= pending.id %>"><input type="hidden" name="revision" value="<%= pending.revision %>">
+    <input type="hidden" name="digest" value="<%= digest %>">
+    <div class="field<%= errors.reason ? " field--error" : "" %>">
+      <label class="field__label" for="reason">Reason for returning it</label>
+      <p class="field__hint" id="reason-hint">One line, up to 500 characters. The editors see it with your name. Do not include applicant information.</p>
+      <% if (errors.reason) { %><p class="field__error" id="reason-error"><span class="visually-hidden">Error: </span><%= errors.reason %></p><% } %>
+      <input class="input" id="reason" name="reason" type="text" autocomplete="off" maxlength="540" value="<%= typed.action === "return" ? typed.reason : "" %>" aria-describedby="reason-hint<%= errors.reason ? " reason-error" : "" %>"<%- errors.reason ? ' aria-invalid="true"' : "" %>>
+    </div>
+    <div class="form-actions"><button class="button button--secondary" type="submit">Return with this reason</button></div>
+  </form>
+  <% } %>
+
+  <h2>Decision history</h2>
+  <ul class="staff-list">
+    <% for (const h of history) { %>
+    <li class="staff-row">
+      <p><strong><%= outcomeText[h.outcome] %></strong> · revision <%= h.revision %> · submitted by <%= h.submittedBy %> on <%= formatTime(h.submittedAt) %><% if (h.decidedBy) { %> · decided by <%= h.decidedBy %> on <%= formatTime(h.decidedAt) %><% } %></p>
+      <% if (h.reason) { %><p class="reference">Reason: <%= h.reason %></p><% } %>
+    </li>
+    <% } %>
+  </ul>
+  <p><a class="action-link" href="/provider/form-reviews">Back to application form review</a></p>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

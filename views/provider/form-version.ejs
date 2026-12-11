@@ -1,0 +1,23 @@
+<%- include("../partials/top") %>
+<%
+  const statusLine = {
+    DRAFT: "Draft. Not published.",
+    IN_REVIEW: "In review. Not published.",
+    PUBLISHED: "Published now.",
+    SUPERSEDED: "Replaced by a later published version. Kept unchanged for the record.",
+  };
+%>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1>Application form version <%= version.number %></h1>
+  <p class="lede"><strong><%= program.name %></strong> · <%= location.city %>, <%= location.state %> · Signed in as <%= name %></p>
+  <%- include("nav", { current: "listing" }) %>
+  <p id="version-status"><strong><%= statusLine[version.status] %></strong>
+    <% if (version.publishedAt) { %> Published by <%= version.publishedBy %> on <%= formatTime(version.publishedAt) %>.<% } %>
+    <% if (version.supersededAt) { %> Replaced on <%= formatTime(version.supersededAt) %>.<% } %>
+    Read-only.</p>
+  <h2>Questions</h2>
+  <%- include("form-questions", { questions: version.questions }) %>
+  <p><a class="action-link" href="<%= base %>">Back to the application form</a></p>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

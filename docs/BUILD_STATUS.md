@@ -4,6 +4,17 @@ Updated December 10, 2026.
 
 ## Current handoff
 
+**Local one-click workspace preview (Codex).** On Windows, double-click `Open SteadRoute Preview.cmd`. A dedicated Chrome preview adds Overview, Participant, Provider, DOC workstation and Reviewer buttons to each screen. The launcher owns a separate fictional rehearsal, uses ordinary account, authenticator and workstation flows, and keeps each workspace's page and session separate. Closing the Overview window stops that preview. No application-form files were edited.
+- Ran `node scripts/workspace-preview.js --check`: all four sessions opened and switching away from Provider and back preserved the open listing page. Visually verified the live Chrome toolbar and left the provider's Listing responsibilities page open with the Application form link. No real account or hosted infrastructure was used.
+
+**Codex re-review (December 11) — application forms ready to commit on `codex/provider-application-forms`.** A stale review now requires fresh checks, and same-submission validation keeps the reviewer's checked boxes. The provider overview accurately states who can draft and publish and that participants cannot apply yet. Independently ran `node --test --test-concurrency=1 test/application-forms.test.js test/browser/application-forms.test.js`: 15 passed, zero failed or skipped (PGlite and Chrome). See [the repair](#form-review-repair-claude-december-10-the-two-codex-findings).
+
+**Provider application forms (Claude, December 10): implemented, repaired and reviewed, still unstaged.**
+- Writer: Claude (Opus 5.5). Branch `codex/provider-application-forms`, from `f3d5a5b`.
+- **The local presenter switcher is committed as `f3d5a5b`.** That supersedes the "ready to commit on `codex/provider-first-listing`" wording below.
+- Details, checks and limits are in [the next section](#provider-application-forms-december-10-ready-for-review). Decisions and assumptions are in [the decisions file](DECISIONS.md#provider-application-forms-and-their-review---december-10-2026).
+- Nothing was provisioned, deployed, sent, staged or committed. `outputs/` and the two untracked previews were left alone.
+
 **First-time provider listings are committed as `9e17fc2` on `codex/provider-first-listing`.** See [verification](#codex-re-review-after-repairs).
 
 **Local presenter workspace switcher — Codex re-review complete, ready to commit on `codex/provider-first-listing`.** Both fixes verified. Independently reran both switcher test files, 15/15 passed with zero skipped, plus syntax checks for the three switcher scripts. Chrome used isolated contexts and a substituted launcher. Amber's own Chrome profile handoff remains unverified. See [the repair](#switcher-repair-claude-december-10-the-two-codex-findings).
@@ -63,6 +74,114 @@ Active writer: Claude (Opus 5.5), H7 only (local three-workspace rehearsal). It 
 Amber approved a password-only exception for fictional DOC staff at the simulated facility workstation. Real DOC access policy, managed devices and network controls require agency approval. See [the access decision](DECISIONS.md#doc-facing-capstone-access---december-4-2026).
 
 Amber extended that exception to the one server-designated fictional administrator in the local enrollment demo, so invitations, approval and resets can be tested without an authenticator. See [the decision](DECISIONS.md#designated-demo-administrator-password-only-exception---december-4-2026).
+
+## Provider application forms (December 10, ready for review)
+
+Prompt: the first housing application slice with fictional records (PRD §11, AC12, wireframes 13 and 15). Stopped at reviewed form publication, before conditional or sensitive questions, participant drafts, documents, consent and delivery.
+
+### Form review repair (Claude, December 10): the two Codex findings
+
+1. **Publication checks are cleared when the submission has moved on.**
+   - **Cause.** The provider `render` helper spreads its last argument over the loaded page data. So a refused decision's `typed` checks reached the page unchanged, even after the loader built a decision form for the newer submission.
+   - **Repair** (`src/routes/provider-forms.js`). The review page now keeps what was typed out of that argument and decides it after loading. Checked boxes and a typed reason come back only when all of these are true:
+     - the refusal was a validation error (400);
+     - its submission ID, revision and digest equal the pending submission and the digest of the questions now shown.
+   - Every other case shows empty checks: a stale or repeated decision (409), or a submission that changed before the page re-rendered. When earlier checks were cleared and the reviewer can still decide, the page explains why under **Confirm each check** (`#checks-cleared`, `views/provider/form-review.ejs`).
+   - Nothing changed in the service: `publishForm` already required all three checks and the exact submission on every POST. The repair is to what the page shows.
+2. **The provider overview is accurate** (`views/provider/overview.ejs`). It now says:
+   - listing editors can draft and submit each location's application form;
+   - a designated reviewer who didn't work on it can publish it;
+   - participants can't fill out or send applications yet, and publishing a form doesn't turn applications on.
+
+   Delivered inquiries, applications and offers are still listed as not built.
+
+**New tests** (`test/application-forms.test.js`, two cases):
+- **Returned, edited and resubmitted.** The reviewer's tab is loaded on the first submission. A second reviewer returns the form, and the editor rewrites question 1 and resubmits. Publishing from the old tab with all three boxes checked is refused with 409, and nothing is written. The page shows the rewritten question, the new submission ID and digest, no checked box, and the cleared-checks note.
+- **Then fresh confirmation.** Publishing again with no boxes is refused with 400, naming each check, and nothing is written. A 400 for the same submission with one box missing keeps the other two checked, with no cleared note. Confirming all three publishes the resubmitted questions, with `reviewedDigest` equal to the new digest.
+- **Overview wording.** The overview states what editors and reviewers can do and that participants can't apply. The old "Forms, … are not built yet" wording is gone.
+
+**Checks actually run** (Git Bash on Windows; PGlite 0.4.3, and Chrome through playwright-core):
+
+| Command | Result |
+| --- | --- |
+| `node --test test/application-forms.test.js` before the `render` fix | 13 passed, 1 failed. The new regression found all three boxes still checked after the stale publish, which reproduces the finding |
+| `node --test test/application-forms.test.js` | 14/14 passed, 0 skipped |
+| `node --test test/browser/application-forms.test.js` | 1/1 passed, 0 skipped (the keyboard walkthrough from draft to publication) |
+| `node --check src/routes/provider-forms.js` | Passed |
+
+Not rerun for this repair: the migration constraints, the upgrade rehearsal, the full suite and the other browser files. No schema or service file changed. A search found no other test that matches the replaced overview wording. Real PostgreSQL is still not exercised.
+
+### Codex review
+
+- Independently ran `node --test --test-concurrency=1 test/application-forms.test.js test/browser/application-forms.test.js test/migration-constraints.test.js test/prior-revision-upgrade.test.js`. 682 passed, zero failed or skipped. PGlite and Chrome only.
+- On a stale publication POST, the route regenerates the decision form from the current submission but preserves the earlier confirmation flags. Reset them on a stale response and cover a returned, edited and resubmitted form. Preserve checked values only on validation errors for the same submission, revision and digest. Update the obsolete provider overview text in the same repair.
+- Started an isolated fictional browser preview in `.rehearsal/application-forms-preview` at `http://127.0.0.1:3122` (web) and `http://127.0.0.1:3123` (DOC). Both health checks returned 200.
+
+### What it does
+
+- **Editor (wireframe 13).** Listing responsibilities now shows an "Application form" block for each location: the published version and question count, and whether a draft is open, in review or returned. It links to `/provider/programs/:program/forms/:location`.
+- **Drafting the form.** A current listing editor for the program can:
+  - start the location's first form, or a draft copied from the published version;
+  - add, edit, move and remove questions of four types: short text, single choice, yes/no/unsure and number;
+  - submit the exact version, with an attestation that the questions are accurate, needed and not sensitive.
+  Every write is bound to the draft ID and revision. Submitting is also bound to the digest of the questions shown.
+- **Reading versions.** Any version of the location can be read by ID at `.../versions/:id`. A reviewed research listing offers no form.
+- **Reviewer (wireframe 15).** A designated reviewer finds forms waiting at `/provider/form-reviews`, linked from the professional workspace, the program chooser and publication review. The review page shows the exact submitted questions as an applicant would see them, with changes against the version they replace. The reviewer then either:
+  - returns the form with a reason (the draft comes back at the next revision); or
+  - publishes it after three checks: read exactly as shown, nothing sensitive, and needed for the housing decision.
+  Publishing replaces the earlier version, which becomes SUPERSEDED and stays readable by ID.
+- **Server rules.**
+  - The editor scope and the reviewer's platform role are rechecked inside every Serializable transaction.
+  - The submitter and every author of a version can't decide it. This is enforced in the service and by triggers.
+  - Stale submissions, revisions and digests, and duplicate decisions, write nothing.
+  - Published and superseded versions are immutable at the database.
+  - No participation, inquiry or application setting is read for writing. Applications stay off.
+- Decisions and assumptions are in [DECISIONS.md](DECISIONS.md#provider-application-forms-and-their-review---december-10-2026).
+
+### Changed paths (all unstaged)
+
+- New:
+  - `prisma/migrations/20261221120000_application_forms/migration.sql`
+  - `src/provider/application-forms.js`, `src/routes/provider-forms.js`
+  - `views/provider/form.ejs`, `form-question.ejs`, `form-question-fields.ejs`, `form-questions.ejs`, `form-problem.ejs`, `form-version.ejs`, `form-reviews.ejs`, `form-review.ejs`
+  - `test/application-forms.test.js`, `test/application-forms-fixture.js`, `test/browser/application-forms.test.js`
+- Modified:
+  - `prisma/schema.prisma` (four models, three enums, back-relations)
+  - `src/provider/workspaces.js` (form methods and the listing summary), `src/routes/provider.js` (mounts the form routes)
+  - `views/provider/listing.ejs`, `views/provider/reviews.ejs`, `views/provider/choose.ejs`, `views/professional/workspace.ejs` (links and summary), `views/provider/overview.ejs` (form wording, review repair), `public/css/main.css` (preview styles)
+  - `test/migration-constraints.test.js` (tables 49 → 53, 14 form rule cases), `test/prior-revision.js` (the expected later-migration list now ends with this migration)
+  - `docs/DECISIONS.md`, this file
+
+### Checks actually run (Git Bash on Windows, PGlite 0.4.3 and Chrome through playwright-core)
+
+| Command | Result |
+| --- | --- |
+| `npx prisma validate`, `npx prisma generate` | Valid; client generated |
+| `node --test test/application-forms.test.js` | 12/12 passed, 0 skipped: units; build, edit, move and remove at the current revision; cross-program, cross-location, other-role and cross-token denial with nothing written; research listing refused; author-reviewer refused (service and direct database writes); submitter-only reviewer refused; stale, duplicate and unconfirmed decisions write nothing; v1 kept unchanged and readable by ID after v2 is published, with no channel change; stale submit digest and the in-review lock |
+| `node --test test/migration-constraints.test.js` | 668/668 passed (includes the new form cases and 53 tables) |
+| `node --test test/prior-revision-upgrade.test.js` | 1/1 passed on PGlite |
+| `node --test test/browser/application-forms.test.js` | 1/1 passed: keyboard only. The editor at 1280 px starts the form, follows a validation error, adds a single-choice and a number question, moves one and submits. A different reviewer at 390 px is refused with no checks, then confirms and publishes. No overflow and no page errors. The editor then reads version 1 by ID. Screenshots are `test-results/browser/form-*.png` |
+| `npm run check:syntax` | 227/227 files passed |
+| `node --test --test-concurrency=6 "test/*.test.js"` (the full `npm test` set) | 1,561 tests: 1,558 passed, 0 failed, 3 skipped (the existing PostgreSQL-only race cases) |
+| `node --test --test-concurrency=3` on `test/browser/provider-*`, `application-forms`, `professional-*`, `local-rehearsal` and `presenter-switcher` | 21/21 passed, 0 skipped |
+
+Note: a first full run at the default concurrency (23 files at once on this 24-core, 16 GB machine) failed across unrelated files with memory exhaustion: PGlite `Aborted()`, `Array buffer allocation failed`, `VirtualAlloc failed`, and scrypt `Deriving bits failed`. Those were not assertion failures. The rerun above with six files at a time passed. `npm test` itself was not rerun at default concurrency.
+
+### Limits (actual)
+
+- **PGlite only.** No real PostgreSQL or Neon run. The `prisma migrate diff` drift check (`test/db`) and the two-connection races were not run because no `TEST_DATABASE_URL` is configured. PGlite has one connection, so simultaneous decisions are serialized, not raced.
+- Sensitive content is excluded by attestation and reviewer check, plus `sensitive = false` in the database. Wording is not screened automatically.
+- Not built:
+  - withdrawing a form from review, or discarding a draft;
+  - notifications;
+  - conditional and sensitive questions, and the other PRD question types;
+  - participant use of forms, drafts, documents, consent and delivery;
+  - guided migration when a version is replaced.
+- No hosted, Railway or real-provider checks. Amber's own browser and real tablet behavior are not verified.
+
+### Next
+
+Codex review of this slice. Then the owner decisions on withdrawal and discard for forms, and the next bounded application step: conditional questions, or the separately authorized sensitive-question review.
 
 ## Local presenter workspace switcher (December 10, ready for review)
 

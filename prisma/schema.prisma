@@ -507,6 +507,12 @@ model Account {
   waitProposals          ListingWaitProposal[]         @relation("WaitProposer")
   programsCreated        Program[]                     @relation("ProgramCreatedBy")
   programLocationsCreated ProgramLocation[]            @relation("ProgramLocationCreatedBy")
+  formVersionsStarted    ApplicationFormVersion[]      @relation("FormStartedBy")
+  formVersionsEdited     ApplicationFormVersion[]      @relation("FormLastEditedBy")
+  formVersionsPublished  ApplicationFormVersion[]      @relation("FormPublishedBy")
+  formAuthorships        ApplicationFormAuthor[]       @relation("FormAuthor")
+  formSubmissionsMade    ApplicationFormSubmission[]   @relation("FormSubmittedBy")
+  formSubmissionsDecided ApplicationFormSubmission[]   @relation("FormDecidedBy")
 
   /// Agency + DOC number is unique when present (NULLs do not collide, so
   /// professional accounts are unaffected).
@@ -1368,6 +1374,7 @@ model ProgramLocation {
   inquiryDrafts   ParticipantInquiryDraft[]
   inquiryConsents ParticipantInquiryConsent[]
   inquiryReviews  InquiryReviewItem[]
+  applicationForms ApplicationFormVersion[]
 
   @@unique([programId, locationId])
   @@index([locationId])
@@ -2039,4 +2046,170 @@ enum ReentryAcceptance {
   ACCEPTS
   ACCEPTS_WITH_CONDITIONS
   DOES_NOT_ACCEPT
+}
+
+// ---------------------------------------------------------------------------
+// Application forms (PRD section 11 "Controlled form builder", AC12, table 13;
+// migration 20261221120000_application_forms)
+// ---------------------------------------------------------------------------
+
+enum FormVersionStatus {
+  DRAFT
+  IN_REVIEW
+  PUBLISHED
+  /// Replaced by a later published version. Kept, immutable and readable by ID.
+  SUPERSEDED
+}
+
+/// The controlled question types built so far (four of the PRD's list). No
+/// type carries HTML, scripts, external forms or calculations.
+enum FormQuestionType {
+  SHORT_TEXT
+  SINGLE_CHOICE
+  YES_NO_UNSURE
+  NUMBER
+}
+
+enum FormSubmissionOutcome {
+  PENDING
+  RETURNED
+  PUBLISHED
+}
+
+/// PRD table 13: one version of a program-location's application form. A DRAFT
+/// is edited by authorized listing editors (compare-and-set on `revision`), is
+/// locked while IN_REVIEW, and becomes PUBLISHED only through a designated
+/// reviewer's decision on its submission. Publishing a later version marks the
+/// earlier one SUPERSEDED; both stay readable by ID and never change again.
+/// Publishing a form never turns on applications for the program-location.
+/// Unique: version number per program-location; one open (DRAFT or IN_REVIEW)
+///         version and one PUBLISHED version per program-location.
+/// CHECK: version_number and revision >= 1; never its own base; publication
+///        columns match the status. Triggers keep published and superseded
+///        versions immutable, allow PUBLISHED only from IN_REVIEW with its
+///        pending submission and an independent publisher, and refuse DELETE.
+model ApplicationFormVersion {
+  id                String            @id @default(uuid(7)) @db.Uuid
+  programLocationId String            @map("program_location_id") @db.Uuid
+  versionNumber     Int               @map("version_number")
+  status            FormVersionStatus @default(DRAFT)
+  /// The published version this draft started from (its questions were copied); null for a first form.
+  baseVersionId     String?           @map("base_version_id") @db.Uuid
+  revision          Int               @default(1)
+  startedById       String            @map("started_by_id") @db.Uuid
+  startedAt         DateTime          @map("started_at") @db.Timestamptz(3)
+  lastEditedById    String?           @map("last_edited_by_id") @db.Uuid
+  lastEditedAt      DateTime?         @map("last_edited_at") @db.Timestamptz(3)
+  publishedById     String?           @map("published_by_id") @db.Uuid
+  publishedAt       DateTime?         @map("published_at") @db.Timestamptz(3)
+  supersededAt      DateTime?         @map("superseded_at") @db.Timestamptz(3)
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  programLocation ProgramLocation             @relation(fields: [programLocationId], references: [id], onDelete: Restrict)
+  baseVersion     ApplicationFormVersion?     @relation("FormVersionBase", fields: [baseVersionId], references: [id], onDelete: Restrict)
+  laterVersions   ApplicationFormVersion[]    @relation("FormVersionBase")
+  startedBy       Account                     @relation("FormStartedBy", fields: [startedById], references: [id], onDelete: Restrict)
+  lastEditedBy    Account?                    @relation("FormLastEditedBy", fields: [lastEditedById], references: [id], onDelete: Restrict)
+  publishedBy     Account?                    @relation("FormPublishedBy", fields: [publishedById], references: [id], onDelete: Restrict)
+  questions       ApplicationFormQuestion[]
+  authors         ApplicationFormAuthor[]
+  submissions     ApplicationFormSubmission[]
+
+  @@unique([programLocationId, versionNumber])
+  @@unique([programLocationId], name: "oneOpenForm", map: "application_form_versions_one_open_per_program_location", where: raw("status IN ('DRAFT', 'IN_REVIEW')"))
+  @@unique([programLocationId], map: "application_form_versions_one_published_per_program_location", where: raw("status = 'PUBLISHED'"))
+  @@index([baseVersionId])
+  @@map("application_form_versions")
+}
+
+/// One question of one form version, in `position` order. `question_key` is the
+/// question's identity across versions (a draft copies it from its base), so a
+/// later migration step can tell a changed question from a new one. Rows are
+/// written, changed and removed only while their version is a DRAFT.
+/// CHECK: prompt and help are one non-blank line; choices exist only for
+///        SINGLE_CHOICE (2 to 10); number bounds and unit only for NUMBER, with
+///        min <= max; `sensitive` is false (sensitive questions need their own
+///        documented purpose and separate permission, not built).
+model ApplicationFormQuestion {
+  id            String           @id @default(uuid(7)) @db.Uuid
+  formVersionId String           @map("form_version_id") @db.Uuid
+  questionKey   String           @map("question_key") @db.Uuid
+  position      Int
+  questionType  FormQuestionType @map("question_type")
+  prompt        String           @db.VarChar(200)
+  helpText      String?          @map("help_text") @db.VarChar(300)
+  required      Boolean
+  choices       String[]
+  numberMin     Int?             @map("number_min")
+  numberMax     Int?             @map("number_max")
+  numberUnit    String?          @map("number_unit") @db.VarChar(30)
+  sensitive     Boolean          @default(false)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  formVersion ApplicationFormVersion @relation(fields: [formVersionId], references: [id], onDelete: Restrict)
+
+  @@unique([formVersionId, position])
+  @@unique([formVersionId, questionKey])
+  @@map("application_form_questions")
+}
+
+/// Everyone who changed a form version's content (started it, or added, edited,
+/// moved or removed a question), so a reviewer who authored any of it can't
+/// decide it (PRD section 11: an author cannot approve their own form). Rows
+/// are added or touched only while the version is a DRAFT and never deleted.
+model ApplicationFormAuthor {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  formVersionId String   @map("form_version_id") @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  firstEditedAt DateTime @map("first_edited_at") @db.Timestamptz(3)
+  lastEditedAt  DateTime @map("last_edited_at") @db.Timestamptz(3)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  formVersion ApplicationFormVersion @relation(fields: [formVersionId], references: [id], onDelete: Restrict)
+  account     Account                @relation("FormAuthor", fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@unique([formVersionId, accountId])
+  @@index([accountId])
+  @@map("application_form_authors")
+}
+
+/// One submission of a form version for review, kept for history.
+/// `content_digest` is the SHA-256 of the exact questions submitted; a
+/// publication records the digest the reviewer was shown (`reviewed_digest`,
+/// equal to it) and the reviewer's confirmed checks.
+/// Unique: one submission per version revision; one PENDING per version.
+/// CHECK: attestation true; decision columns match the outcome; nobody decides
+///        their own submission. A trigger accepts a submission only for an
+///        IN_REVIEW version at that revision with at least one question, makes
+///        a decision final, refuses a decision by any author of the version,
+///        and refuses DELETE.
+model ApplicationFormSubmission {
+  id                   String                @id @default(uuid(7)) @db.Uuid
+  formVersionId        String                @map("form_version_id") @db.Uuid
+  submittedRevision    Int                   @map("submitted_revision")
+  submittedById        String                @map("submitted_by_id") @db.Uuid
+  submittedAt          DateTime              @map("submitted_at") @db.Timestamptz(3)
+  contentDigest        String                @map("content_digest") @db.VarChar(64)
+  attestationConfirmed Boolean               @map("attestation_confirmed")
+  outcome              FormSubmissionOutcome @default(PENDING)
+  decidedById          String?               @map("decided_by_id") @db.Uuid
+  decidedAt            DateTime?             @map("decided_at") @db.Timestamptz(3)
+  decisionReason       String?               @map("decision_reason") @db.VarChar(500)
+  reviewedDigest       String?               @map("reviewed_digest") @db.VarChar(64)
+  confirmedChecks      String[]              @map("confirmed_checks")
+  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  formVersion ApplicationFormVersion @relation(fields: [formVersionId], references: [id], onDelete: Restrict)
+  submittedBy Account                @relation("FormSubmittedBy", fields: [submittedById], references: [id], onDelete: Restrict)
+  decidedBy   Account?               @relation("FormDecidedBy", fields: [decidedById], references: [id], onDelete: Restrict)
+
+  @@unique([formVersionId, submittedRevision])
+  @@unique([formVersionId], map: "application_form_submissions_one_pending_per_version", where: raw("outcome = 'PENDING'"))
+  @@index([outcome, submittedAt])
+  @@index([submittedById])
+  @@map("application_form_submissions")
 }

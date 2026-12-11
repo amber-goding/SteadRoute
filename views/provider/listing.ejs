@@ -4,7 +4,7 @@
   <p class="lede"><strong><%= program.name %></strong> · <%= program.organization %> · Signed in as <%= name %></p>
   <%- include("nav", { current: "listing" }) %>
   <div class="notice">
-    <p>You can draft changes to a listing's overview, public contact details, mandatory recurring cost and upfront costs, and propose its reentry acceptance and its waiting periods for work, personal outings, visitors and phone use. A draft is not published and does not renew the listing's confirmation. Participants keep seeing the published version until a designated reviewer publishes submitted changes. The other policy groups, forms and optional AI drafting are not built yet.</p>
+    <p>You can draft changes to a listing's overview, public contact details, mandatory recurring cost and upfront costs, and propose its reentry acceptance and its waiting periods for work, personal outings, visitors and phone use. A draft is not published and does not renew the listing's confirmation. Participants keep seeing the published version until a designated reviewer publishes submitted changes. Each location's application form is drafted and reviewed separately (below). The other policy groups and optional AI drafting are not built yet.</p>
   </div>
   <h2>Published listing and maintenance</h2>
   <% if (!listings.length) { %><p>This program has no location record yet.</p><% } %>
@@ -35,6 +35,11 @@
       <% } else if (item.neverPublished) { %>
         <p><a class="action-link" href="/provider/programs/<%= program.id %>/listing/<%= item.id %>/draft">Start the first listing for <%= item.city %>, <%= item.state %></a></p>
       <% } %>
+      <h4 class="form-summary__title">Application form</h4>
+      <% if (item.form.published) { %><p>Version <%= item.form.published.number %> · Published · <%= item.form.published.questions %> question<%= item.form.published.questions === 1 ? "" : "s" %></p><% } else { %><p>No application form is published.</p><% } %>
+      <% if (item.form.open) { %><p><%= item.form.open.status === "IN_REVIEW" ? "Draft " + item.form.open.number + " is in review." : item.form.open.returned ? "Draft " + item.form.open.number + " was returned by a reviewer." : "Draft " + item.form.open.number + " in progress. Not published." %></p><% } %>
+      <p class="reference">New questions and changes require review. Sensitive questions require a documented purpose and separate approval, which aren't available yet.</p>
+      <p><a class="action-link" href="/provider/programs/<%= program.id %>/forms/<%= item.id %>">Application form for <%= item.city %>, <%= item.state %></a></p>
     </li>
     <% } %>
   </ul>

@@ -11,6 +11,7 @@ import {
 import { LIFECYCLE_LIMITS } from "../provider/listing-lifecycle.js";
 import { CATEGORIES, SETUP_LIMITS, echoSetup } from "../provider/program-setup.js";
 import { professionalCookiesFor, professionalSessionView } from "./professional.js";
+import { addFormRoutes } from "./provider-forms.js";
 
 // Six fields at most (token, reason, confirmation, version) plus room for a spoofed field, which is ignored.
 const form = express.urlencoded({ extended: false, limit: "2kb", parameterLimit: 6 });
@@ -307,6 +308,9 @@ export function providerRouter(auth, workspaces, config) {
     workspaces.suspend({ token, programId: req.params.programId, assignmentId, reason: req.body.reason, version: req.body.version }), colleagues));
   router.post("/restorations/:assignmentId/restore", form, mutation("restore", ({ token, assignmentId, req }) =>
     workspaces.restore({ token, assignmentId, reason: req.body.reason, authorityConfirmed: req.body.authority === "yes", version: req.body.version }), restorations));
+
+  // Application forms and their review (PRD section 11, AC12).
+  addFormRoutes(router, { render, cookie, workspaces, notAvailable });
 
   router.use((error, req, res, next) => {
     if (!(error instanceof StaffProblem)) return next(error);

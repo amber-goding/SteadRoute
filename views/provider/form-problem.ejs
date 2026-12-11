@@ -1,0 +1,22 @@
+<%#
+  The confirmation notice or the problem summary after a form action. Locals: notice, problem, order (field names in page
+  order), anchors (optional field name -> element id), nothingDone (what was not done, e.g. "Nothing was saved."),
+  changedHeading.
+%>
+<% if (locals.notice) { %><p class="notice" role="status" tabindex="-1" autofocus><%= notice %></p><% } %>
+<% if (locals.problem) { %>
+<div class="error-summary" role="alert" tabindex="-1" autofocus aria-labelledby="form-error-title">
+  <% if (problem.kind === "changed") { %>
+    <h2 class="error-summary__title" id="form-error-title"><%= changedHeading %></h2>
+    <p><%= problem.message %> The page below shows the current state.</p>
+  <% } else { %>
+    <h2 class="error-summary__title" id="form-error-title">There is a problem</h2>
+    <p><%= nothingDone %> Your entries are still in the form.</p>
+    <ul class="error-summary__list">
+      <% for (const name of order) { if (!problem.fields[name]) continue; %>
+      <li><a href="#<%= (locals.anchors && anchors[name]) || name %>"><%= problem.fields[name] %></a></li>
+      <% } %>
+    </ul>
+  <% } %>
+</div>
+<% } %>

@@ -188,6 +188,13 @@ const accessCode = (purpose, lifetime, digest = "d".repeat(64), attempts = 0) =>
 
 // PostgreSQL evaluates CHECK constraints in alphabetical order by name, so
 // each rejected case breaks exactly one rule.
+// Application forms: a DRAFT form version (f01) for the base program-location, and one question on it.
+const FV = id("f01");
+const formDraft = (cols = "", vals = "", fid = FV) => `INSERT INTO application_form_versions (id, program_location_id, version_number, started_by_id, started_at, updated_at${cols}) VALUES ('${fid}', '${Q1}', ${fid === FV ? 1 : 2}, '${S1}', now(), now()${vals})`;
+const formQuestion = (type, choices, { cols = "", vals = "", prompt = "'Fictional question?'" } = {}) =>
+  `${formDraft()}; INSERT INTO application_form_questions (id, form_version_id, question_key, position, question_type, prompt, required, choices, updated_at${cols}) VALUES (gen_random_uuid(), '${FV}', gen_random_uuid(), 1, '${type}', ${prompt}, false, ${choices}, now()${vals})`;
+const NO_CHOICES = "ARRAY[]::text[]";
+
 const GROUPS = {
   "participant identity": [
     ["participant without DOC identity", acct("category", "'PARTICIPANT'"), "accounts_identity_by_category_check"],
@@ -877,6 +884,23 @@ const GROUPS = {
     ["the same option twice for one version", `${aid("'PAYMENT_ARRANGEMENT','NOT_AVAILABLE',NULL,NULL")}; ${aid("'PAYMENT_ARRANGEMENT','UNKNOWN',NULL,NULL", id("d12"))}`, "listing_aid_facts_listing_version_id_topic_key"],
     ["a financial assistance fact for a missing listing version", `INSERT INTO listing_aid_facts (id, listing_version_id, topic, state, updated_at) VALUES (gen_random_uuid(), '${id("ffff")}', 'HOUSING_COST_GRANT', 'UNKNOWN', now())`, "listing_aid_facts_listing_version_id_fkey"],
   ],
+  "application forms": [
+    ["a short-text question", formQuestion("SHORT_TEXT", NO_CHOICES), null],
+    ["a single choice with two choices", formQuestion("SINGLE_CHOICE", "ARRAY['Yes, soon','Later']"), null],
+    ["a number with bounds and a unit", formQuestion("NUMBER", NO_CHOICES, { cols: ", number_min, number_max, number_unit", vals: ", 1, 52, 'weeks'" }), null],
+    ["a short-text question with choices", formQuestion("SHORT_TEXT", "ARRAY['A','B']"), "application_form_questions_type_check"],
+    ["a single choice with one choice", formQuestion("SINGLE_CHOICE", "ARRAY['Only']"), "application_form_questions_type_check"],
+    ["a question with no choices array", formQuestion("YES_NO_UNSURE", "NULL"), "application_form_questions_type_check"],
+    ["a number whose smallest value exceeds its largest", formQuestion("NUMBER", NO_CHOICES, { cols: ", number_min, number_max", vals: ", 10, 2" }), "application_form_questions_type_check"],
+    ["number bounds on a yes/no question", formQuestion("YES_NO_UNSURE", NO_CHOICES, { cols: ", number_max", vals: ", 5" }), "application_form_questions_type_check"],
+    ["a blank prompt", formQuestion("SHORT_TEXT", NO_CHOICES, { prompt: "'   '" }), "application_form_questions_text_check"],
+    ["a prompt with a line break", formQuestion("SHORT_TEXT", NO_CHOICES, { prompt: String.raw`E'Two
+lines'` }), "application_form_questions_text_check"],
+    ["a sensitive question", formQuestion("SHORT_TEXT", NO_CHOICES, { cols: ", sensitive", vals: ", true" }), "application_form_questions_sensitive_check"],
+    ["a draft with a publisher", formDraft(", published_by_id, published_at", `, '${S2}', now()`), "application_form_versions_publication_check"],
+    ["a second open version for one program-location", `${formDraft()}; ${formDraft("", "", id("f02"))}`, "application_form_versions_one_open_per_program_location"],
+    ["a submission for a draft that is not in review", `${formQuestion("SHORT_TEXT", NO_CHOICES)}; INSERT INTO application_form_submissions (id, form_version_id, submitted_revision, submitted_by_id, submitted_at, content_digest, attestation_confirmed, updated_at) VALUES (gen_random_uuid(), '${FV}', 1, '${S1}', now(), '${"a".repeat(64)}', true, now())`, "error without constraint: an application form submission needs its version in review at the submitted revision"],
+  ],
   access_assignment_changes: [
     ["a recorded suspension", change("SUSPENDED", "SUPERVISOR", "Fictional: leave pending review.", false), null],
     ["a restoration that records the authority confirmation", change("RESTORED", "SUPERVISOR", "Fictional: authority checked.", true), null],
@@ -956,7 +980,7 @@ describe("migration rules on PGlite (in-process PostgreSQL engine)", () => {
     const tables = (await db.query("select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")).rows[0].n;
     const checks = (await db.query("select count(*)::int as n from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace")).rows[0].n;
     t.diagnostic(`engine: PGlite 0.4.3 (${version}, WebAssembly, in-process); ${tables} tables; ${checks} CHECK constraints`);
-    assert.equal(tables, 49);
+    assert.equal(tables, 53);
     assert.ok(checks >= 30);
   });
 

@@ -1,0 +1,53 @@
+<%#
+  The fields of one question (add or edit). Locals: typed (strings, required as a boolean), errors (by field name),
+  QUESTION_TYPES, QUESTION_LIMITS, FIXED_ANSWERS.
+%>
+<%
+  const describedBy = (...ids) => ids.filter(Boolean).join(" ");
+  const bad = (name) => errors[name];
+  const errorLine = (name) => bad(name) ? `<p class="field__error" id="${name}-error"><span class="visually-hidden">Error: </span>${escapeFn(bad(name))}</p>` : "";
+  function escapeFn(value) { return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+  const invalidAttr = (name) => bad(name) ? ' aria-invalid="true"' : "";
+%>
+<div class="field<%= bad("type") ? " field--error" : "" %>">
+  <label class="field__label" for="type">Kind of answer</label>
+  <p class="field__hint" id="type-hint">Yes, no or unsure always offers exactly these three answers: <%= FIXED_ANSWERS.join(", ") %>.</p>
+  <%- errorLine("type") %>
+  <select class="select" id="type" name="type" aria-describedby="<%= describedBy("type-hint", bad("type") && "type-error") %>"<%- invalidAttr("type") %>>
+    <option value=""<%= typed.type ? "" : " selected" %>>Choose one</option>
+    <% for (const [key, label] of Object.entries(QUESTION_TYPES)) { %><option value="<%= key %>"<%= typed.type === key ? " selected" : "" %>><%= label %></option><% } %>
+  </select>
+</div>
+<div class="field<%= bad("prompt") ? " field--error" : "" %>">
+  <label class="field__label" for="prompt">Question</label>
+  <p class="field__hint" id="prompt-hint">Plain words on one line, up to <%= QUESTION_LIMITS.prompt %> characters. Ask only what this program needs to make its housing decision.</p>
+  <%- errorLine("prompt") %>
+  <input class="input" id="prompt" name="prompt" type="text" autocomplete="off" maxlength="<%= QUESTION_LIMITS.prompt + 40 %>" value="<%= typed.prompt %>" aria-describedby="<%= describedBy("prompt-hint", bad("prompt") && "prompt-error") %>"<%- invalidAttr("prompt") %>>
+</div>
+<div class="field<%= bad("help") ? " field--error" : "" %>">
+  <label class="field__label" for="help">Hint for the applicant (optional)</label>
+  <p class="field__hint" id="help-hint">One line, up to <%= QUESTION_LIMITS.help %> characters.</p>
+  <%- errorLine("help") %>
+  <input class="input" id="help" name="help" type="text" autocomplete="off" maxlength="<%= QUESTION_LIMITS.help + 40 %>" value="<%= typed.help %>" aria-describedby="<%= describedBy("help-hint", bad("help") && "help-error") %>"<%- invalidAttr("help") %>>
+</div>
+<div class="field<%= bad("choices") ? " field--error" : "" %>">
+  <label class="field__label" for="choices">Choices (single choice only)</label>
+  <p class="field__hint" id="choices-hint">One choice per line, <%= QUESTION_LIMITS.choicesMin %> to <%= QUESTION_LIMITS.choicesMax %> choices, each up to <%= QUESTION_LIMITS.choice %> characters. Leave blank for other kinds of answer.</p>
+  <%- errorLine("choices") %>
+  <textarea class="input" id="choices" name="choices" rows="4" aria-describedby="<%= describedBy("choices-hint", bad("choices") && "choices-error") %>"<%- invalidAttr("choices") %>><%= typed.choices %></textarea>
+</div>
+<fieldset class="field">
+  <legend class="field__label">Number settings (number only)</legend>
+  <p class="field__hint" id="number-hint">Whole numbers from 0 to <%= QUESTION_LIMITS.numberMax.toLocaleString("en-US") %>. All optional. Leave blank for other kinds of answer.</p>
+  <% for (const [name, label] of [["numberMin", "Smallest allowed number"], ["numberMax", "Largest allowed number"], ["numberUnit", "Unit, for example weeks"]]) { %>
+  <div class="field<%= bad(name) ? " field--error" : "" %>">
+    <label class="field__label" for="<%= name %>"><%= label %></label>
+    <%- errorLine(name) %>
+    <input class="input" id="<%= name %>" name="<%= name %>" type="text" autocomplete="off"<%- name === "numberUnit" ? "" : ' inputmode="numeric"' %> maxlength="<%= name === "numberUnit" ? QUESTION_LIMITS.unit + 20 : 12 %>" value="<%= typed[name] %>" aria-describedby="<%= describedBy("number-hint", bad(name) && name + "-error") %>"<%- invalidAttr(name) %>>
+  </div>
+  <% } %>
+</fieldset>
+<div class="field field--check">
+  <input class="checkbox" type="checkbox" id="required" name="required" value="yes"<%= typed.required ? " checked" : "" %>>
+  <label class="checkbox-label" for="required">Applicants must answer this question</label>
+</div>
