@@ -221,6 +221,14 @@ ${example ? `<p id="example-status">${escapeHtml(example.message)}</p>` : ""}
 <li>Read the questions, choose <strong>Start application</strong>, answer some of them and choose <strong>Save draft</strong>. Required questions can stay blank.</li>
 <li>Go back to <strong>My workspace</strong>: the draft is under <strong>My applications</strong>. Choose <strong>Continue application</strong> to resume it.</li>
 </ol>
+<h2>Try Your information and the review</h2>
+<ol>
+<li>As the <strong>Participant</strong>, in <strong>My workspace</strong>, choose <strong>Update planning information</strong>. Fill in a few fields and choose <strong>Save planning information</strong>. The release date is shown as recorded by staff and can't be changed there.</li>
+<li>Choose <strong>Back to my workspace</strong>, then <strong>Continue application</strong>, then <strong>Review your information</strong>.</li>
+<li>Tick <strong>Use my planning information instead</strong> for the fields you want, choose a release date option, and choose <strong>Save your information</strong>. Then tick <strong>I reviewed this information for this application</strong> and save again.</li>
+<li>Choose <strong>Review application</strong> to see the program, form version, your information and your answers, with anything still missing.</li>
+<li>Change your planning information again. The application's review still shows the values you saved in it.</li>
+</ol>
 <p>Everything is fictional and nothing is sent to anyone.</p>
 </main></body></html>`);
     await home.evaluate(addWorkspaceControls, { items, current: "overview", landing: true });

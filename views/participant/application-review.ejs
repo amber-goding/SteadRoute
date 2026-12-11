@@ -1,0 +1,86 @@
+<%- include("../partials/top") %>
+<%
+  // Read only (wireframe 09 without approval). mode: "edit" (links back to edit) or "unavailable" (its program isn't
+  // shown now: no program details and no edit links). Every value shown is the draft's saved value.
+  const shown = (item) => item.text ?? (item.key === "release" ? "Not included" : "Not filled in");
+%>
+<div class="measure question-page application-page application-review">
+  <p class="question-page__back"><a class="action-link" href="<%= draftUrl %>">Back to your application</a></p>
+  <h1>Review your application</h1>
+  <p class="application-state"><span class="badge"><%= draftLabel %></span> <span class="results__note">Last saved <%= fmt.dateTime(draft.lastEditedAt) %></span></p>
+  <p>Check the program, your information and your answers. This page only shows what is saved. Reviewing doesn't approve, lock or send anything.</p>
+  <p class="question-private"><strong>Only you can see this application.</strong> It has not been sent to the program or to staff.</p>
+
+  <section class="application-review__section" aria-labelledby="review-recipient">
+    <h2 class="question-section-title" id="review-recipient">Program and form</h2>
+    <dl class="profile-facts" data-review="recipient">
+<% if (program) { %>
+      <div class="profile-facts__row"><dt>Program</dt><dd><%= program.programName %><% if (program.isFictional) { %> <span class="profile-facts__detail">Fictional demonstration program</span><% } %></dd></div>
+      <div class="profile-facts__row"><dt>Organization</dt><dd><%= program.organizationName %></dd></div>
+      <div class="profile-facts__row"><dt>Location</dt><dd><%= program.city %>, <%= program.state %></dd></div>
+<% } else { %>
+      <div class="profile-facts__row"><dt>Program</dt><dd>This program isn't available right now, so its details can't be shown. If it becomes available again, you can edit this application.</dd></div>
+<% } %>
+      <div class="profile-facts__row"><dt>Form</dt><dd>Application form version <%= draft.version.versionNumber %><% if (newerVersion) { %> <span class="profile-facts__detail">The program published version <%= newerVersion %>. This application stays on version <%= draft.version.versionNumber %>, with its questions and your answers unchanged.</span><% } %></dd></div>
+    </dl>
+  </section>
+
+  <section class="question-status application-needed" aria-labelledby="review-missing">
+    <h2 class="question-status__title" id="review-missing">What's still needed</h2>
+<% if (missing.length) { %>
+    <ul>
+<% for (const item of missing) { %>
+      <li><% if (mode === "edit") { %><a href="<%= item.url %>"><%= item.text %></a><% } else { %><%= item.text %><% } %></li>
+<% } %>
+    </ul>
+<% } else { %>
+    <p>Nothing is missing from the parts available so far.</p>
+<% } %>
+    <p>Supporting documents and your approval aren't available in SteadRoute yet, so this application can't be sent.</p>
+  </section>
+
+  <section class="application-review__section" aria-labelledby="review-information">
+    <div class="application-review__head">
+      <h2 class="question-section-title" id="review-information">Your information</h2>
+<% if (mode === "edit") { %>
+      <a class="button button--secondary" href="<%= informationUrl %>">Edit your information</a>
+<% } %>
+    </div>
+    <p class="results__note"><%= reviewed ? "You confirmed this information for this application." : "Not confirmed for this application yet." %></p>
+    <dl class="profile-facts" data-review="information">
+<% for (const item of information) { %>
+      <div class="profile-facts__row" data-key="<%= item.key %>"><dt><%= item.label %></dt><dd class="question-text<%= item.text === null ? " profile-facts__unknown" : "" %>"><%= shown(item) %></dd></div>
+<% } %>
+    </dl>
+  </section>
+
+  <section class="application-review__section" aria-labelledby="review-answers">
+    <div class="application-review__head">
+      <h2 class="question-section-title" id="review-answers">Program questions</h2>
+<% if (mode === "edit") { %>
+      <a class="button button--secondary" href="<%= draftUrl %>#program-questions">Edit answers</a>
+<% } %>
+    </div>
+    <p class="results__note"><%= progress.answered %> of <%= progress.total %> <%= progress.total === 1 ? "question" : "questions" %> answered.</p>
+    <dl class="profile-facts" data-review="answers">
+<% for (const item of answers) { %>
+      <div class="profile-facts__row"><dt><%= item.number %>. <%= item.prompt %> <span class="application-need">(<%= item.required ? "Required" : "Optional" %>)</span></dt><dd class="question-text<%= item.answer === null ? " profile-facts__unknown" : "" %>"><%= item.answer ?? "Not answered" %></dd></div>
+<% } %>
+    </dl>
+  </section>
+
+  <section class="question-status application-later" aria-labelledby="review-later">
+    <h2 class="question-status__title" id="review-later">Not available yet</h2>
+    <ul>
+      <li>Supporting documents, added with staff help</li>
+      <li>Your approval of the exact version to send</li>
+    </ul>
+    <p>Nothing is sent to the program until those steps exist and you approve.</p>
+  </section>
+  <section class="question-session" data-participant-session data-session-expiry-url="/participant" data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" aria-label="Session">
+    <p class="results__note">Your session ends after five minutes without activity or after two hours.</p>
+    <p role="status" data-session-warning data-warning-message="<%= warningMessage %>"><% if (expiresIn <= warningMs) { %><%= warningMessage %><% } %></p>
+    <noscript><p>Automatic expiry warnings need JavaScript. The time limits still apply.</p></noscript>
+  </section>
+</div>
+<%- include("../partials/bottom") %>

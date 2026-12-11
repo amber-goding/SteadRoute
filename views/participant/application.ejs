@@ -66,6 +66,21 @@
     <p>Every required question has an answer.</p>
 <% } %>
     <p><%= progress.answered %> of <%= progress.total %> <%= progress.total === 1 ? "question" : "questions" %> answered. You can save before every answer is complete.</p>
+<% if (!information.reviewed) { %>
+    <p>Your information: <a href="<%= information.url %>">review it and confirm it for this application</a>.</p>
+<% } %>
+  </section>
+  <section class="question-status application-information" aria-labelledby="your-information">
+    <h2 class="question-status__title" id="your-information">Your information</h2>
+<% if (information.reviewed) { %>
+    <p>You confirmed this information for this application.</p>
+<% } else if (information.filled === 0) { %>
+    <p>Not started. You can copy what you choose from your planning information, then review it for this application.</p>
+<% } else { %>
+    <p>Needs your review. Confirm it's right for this application.</p>
+<% } %>
+    <p class="results__note">It belongs to this application only. Changing your planning information later doesn't change it.</p>
+    <p><a class="button button--secondary" href="<%= information.url %>"><%= mode === "edit" ? "Review your information" : "Read your information" %></a></p>
   </section>
 <% if (mode === "edit") { %>
   <form class="question-form application-form" method="post" action="/participant/applications/<%= draft.id %>#application-status" novalidate>
@@ -128,6 +143,11 @@
     </div>
     <p class="results__note">Saving keeps your answers in this private draft. Nothing is sent.</p>
   </form>
+  <section class="application-review-link" aria-labelledby="review-application">
+    <h2 class="question-section-title" id="review-application">Review your application</h2>
+    <p>See the program, form version, your information and your answers together, with anything still missing. Reviewing doesn't approve or send anything.</p>
+    <p><a class="button button--secondary" href="<%= reviewUrl %>">Review application</a></p>
+  </section>
 <% } else { %>
   <h2 class="question-section-title">Your saved answers</h2>
   <dl class="profile-facts">
@@ -140,9 +160,8 @@
     <h2 class="question-status__title" id="still-part">Still part of the application</h2>
     <p>These parts aren't available in SteadRoute yet:</p>
     <ul>
-      <li>Your information, copied from your profile for you to review</li>
       <li>Supporting documents, added with staff help</li>
-      <li>Final review and your approval of the exact version to send</li>
+      <li>Your approval of the exact version to send</li>
     </ul>
     <p>Nothing is sent to the program until those steps exist and you approve.</p>
   </section>

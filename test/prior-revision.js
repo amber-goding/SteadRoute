@@ -221,7 +221,7 @@ export async function rehearsePriorRevision(t, database) {
     "20261218120000_inquiry_consent_statuses", "20261218120100_inquiry_consent_review_queue",
     "20261219120000_inquiry_review_outcomes", "20261219120100_inquiry_review_decisions",
     "20261220120000_first_listing_publication", "20261220120100_first_listing_review_repairs", "20261221120000_application_forms",
-    "20261222120000_participant_application_drafts"]);
+    "20261222120000_participant_application_drafts", "20261223120000_participant_planning_information"]);
 
   // The two module sets really are different revisions: the lifecycle workflow and its table exist only in the current one.
   assert.equal(prior.review.withdraw, undefined, "the pinned revision's helpers have no withdrawal");

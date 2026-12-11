@@ -4,6 +4,17 @@ Updated December 11, 2026.
 
 ## Current handoff
 
+**Final Codex review — application review ready to commit on `codex/participant-application-review`.** Independently verified that reopening keeps prior confirmation as status, changed values require a fresh check, stale submissions clear checks, and an unchanged save preserves confirmation. `node --test --test-concurrency=1 test/application-information.test.js test/browser/application-information.test.js`: 10 passed, zero failed or skipped (PGlite and Chrome). See [the repair](#confirmation-repair-claude-december-11-a-fresh-tick-for-changed-information).
+
+**Initial Codex review (before the confirmation repair).** Ten focused application, browser and prior-revision upgrade checks passed on PGlite and Chrome. The one-click preview check passed. The prechecked confirmation issue identified in that review is addressed above.
+
+**Your information and Review application (Claude, December 11): implemented, repaired and reviewed, still unstaged.**
+- Writer: Claude (Opus 5.5). Branch `codex/participant-application-review`, from `68c0d7a`.
+- **Private application drafts are committed as `68c0d7a`.** That supersedes the "ready to commit on `codex/participant-application-drafts`" wording below.
+- Owner decision this slice: add the PRD section 11 planning fields and a participant planning page (see [the decisions file](DECISIONS.md#participant-planning-information-your-information-and-application-review---december-11-2026)).
+- Details, the exact preview clicks, checks and limits are in [the next section](#your-information-and-review-application-december-11-ready-for-review).
+- Nothing was provisioned, deployed, sent, staged or committed. `outputs/` and the two untracked design-concept previews were left alone. Amber's own `.rehearsal/workspace-preview` was not opened; it gets the new migration on its next launch.
+
 **Final Codex review — private application drafts ready to commit on `codex/participant-application-drafts`.** The earlier-launcher upgrade recognizes completed setup from its records and preserves the two channel settings and Participant C's permission when they were turned off. Independently reran the four-launch restart regression (1/1) and `node scripts/workspace-preview.js --check` (passed, including save and resume). No full-suite rerun for this repair. An older setup interrupted before leaving any evidence can still rerun its channel setup once. See [upgrade details](#existing-folder-upgrade-repair-claude-december-11-adopt-the-earlier-launchers-setup).
 
 **Initial Codex review (before preview repairs).** Independently reran the draft, Chrome, migration and upgrade tests: 684 passed, zero failed or skipped on PGlite and Chrome. The one-click preview check passed. The restart issue identified in that review is addressed above.
@@ -88,6 +99,139 @@ Active writer: Claude (Opus 5.5), H7 only (local three-workspace rehearsal). It 
 Amber approved a password-only exception for fictional DOC staff at the simulated facility workstation. Real DOC access policy, managed devices and network controls require agency approval. See [the access decision](DECISIONS.md#doc-facing-capstone-access---december-4-2026).
 
 Amber extended that exception to the one server-designated fictional administrator in the local enrollment demo, so invitations, approval and resets can be tested without an authenticator. See [the decision](DECISIONS.md#designated-demo-administrator-password-only-exception---december-4-2026).
+
+## Your information and Review application (December 11, ready for review)
+
+Prompt: the participant's Your information and Review application steps on the existing private draft (PRD sections 7, 11 and 12; wireframes 06, 07 and 09). Stopped before consent, documents, submission and delivery. The existing form-version behavior is unchanged.
+
+### Confirmation repair (Claude, December 11): a fresh tick for changed information
+
+- **Finding (Codex).** Reopening confirmed Your information pre-ticked "I reviewed this information for this application". An edited field saved without touching the box was recorded as reviewed.
+- **Repair.**
+  - `views/participant/application-information.ejs`: the box is never pre-ticked. That covers reopening and every page shown again after a refused save (stale, invalid, unverified, profile changed). An earlier confirmation is shown only as status: "Reviewed: You confirmed the saved information…". The hint explains that an empty box keeps the confirmation only if nothing changes.
+  - `src/participant/application-drafts.js`: the `confirmChecked` local is removed. A save that clears an earlier confirmation says so: "Because it changed, it needs your confirmation again…".
+  - `src/participant/application-store.js` (`saveInformation`):
+    - an unchanged save with the box empty keeps the earlier confirmation (it used to clear it);
+    - a changed save without a fresh tick clears it;
+    - a fresh tick on unchanged, unconfirmed information confirms it from the current revision only;
+    - a save that copies a new value still never records the confirmation.
+
+    The database trigger is unchanged: changed information can't keep an older confirmation.
+- **Regression** (`test/application-information.test.js`, new case "never pre-ticks the confirmation…"). It confirms a draft, then reopens it:
+  1. The box is empty, and the status says Reviewed.
+  2. An unchanged save keeps the confirmation and writes nothing.
+  3. **One field is edited and saved without ticking the box:** saved, not confirmed. The notice asks for confirmation again, and the review and workspace list it as needing review.
+  4. A ticked stale page is refused, shown again with the box empty, and writes nothing. Replacing the saved values from it without a fresh tick leaves them unconfirmed.
+  5. A ticked invalid save is shown with the box empty.
+  6. A fresh tick confirms.
+
+  The browser walkthrough also checks that the box is empty after confirming, with status Reviewed.
+
+**Checks actually run** (Git Bash on Windows; PGlite 0.4.3, headless Chrome through playwright-core):
+
+| Command | Result |
+| --- | --- |
+| `node --test --test-concurrency=1 test/application-information.test.js test/browser/application-information.test.js` | 10/10 passed, 0 skipped (9 HTTP and unit cases including the new regression, and the keyboard walkthrough) |
+| The new regression with the pre-ticked box temporarily restored in the view (restored afterward) | Failed as expected: "the box is not pre-ticked" |
+
+Not rerun for this repair: the full suite, the other browser files, the prior-revision upgrade test and the preview check. No migration, route or preview script changed.
+
+### What it does
+
+- **Planning page** (`/participant/planning`, linked from My workspace as **Update planning information**). The participant edits their own reusable fields:
+  - preferred name and destination;
+  - employment plan and transportation plan;
+  - general ability to pay (a controlled choice);
+  - language or contact needs.
+
+  The release date is shown read only with its certainty, as recorded by facility staff. Official name and DOC number are named as staff-kept. Saving is a compare-and-set on the profile's planning revision, and it changes no draft.
+- **Your information** (`/participant/applications/:id/information`, from the draft page's new Your information section).
+  - The application's own values are in a form. Beside each one is the planning value, with **Use my planning information instead** when they differ.
+  - The release date can be kept, copied with its certainty, or left out.
+  - The participant confirms with **I reviewed this information for this application**.
+  - Nothing is copied until the participant selects it. A save that copies a new value doesn't record the confirmation, so the participant confirms in a second save after seeing the copied values.
+  - Edits here stay in the draft.
+  - The same session, token, ownership and draft-revision checks apply as for answers. A copy also needs the profile still at the revision the page showed.
+- **Review application** (`/participant/applications/:id/review`, from the draft page and Your information). It is read only and private, and it shows:
+  - the program, organization, location and pinned form version (with a note when a newer version exists);
+  - the saved information and the saved answers;
+  - **What's still needed**: unconfirmed information and blank required questions, each linking to its field. **Edit your information** and **Edit answers** link back too.
+
+  It has no form and writes nothing. It says documents and approval aren't available, so nothing can be sent.
+- **Draft page and workspace.** The draft page adds the Your information section and **Review application**, and lists unconfirmed information under What's still needed. Each workspace entry shows "Your information: confirmed / needs your review".
+- **Database** (migration `20261223120000_participant_planning_information`, additive; tables remain 55):
+  - a trigger advances `planning_revision` on any change to the eight planning values;
+  - a trigger refuses a draft release date or certainty that isn't the profile's at that moment;
+  - any change to a draft's information clears the confirmation unless the same change confirms it;
+  - a new draft's information starts empty;
+  - CHECKs enforce plain one-line text, release date paired with certainty, and a confirmation no later than the current revision.
+
+### Preview: exact clicks (Open SteadRoute Preview.cmd)
+
+The Overview window now lists these steps under **Try Your information and the review**:
+
+1. Choose **Participant** (fictional Participant C at Saguaro). In **My workspace**, under **Your planning information**, choose **Update planning information**. Fill in, for example, **Where you plan to live after release** and **Transportation plan**, then choose **Save planning information**. The page says it is saved, and that started applications keep their own information. **Recorded by facility staff** shows **Release date: Not yet known**.
+2. Choose **Back to my workspace**, then **Continue application** (or start one first with the steps above it), then **Review your information**.
+3. Tick **Use my planning information instead** beside the fields to copy. Under **Release date**, choose **Use my planning information: Not yet known** or **Leave it out of this application**. Choose **Save your information**: "Your information is saved in this application only…". Tick **I reviewed this information for this application** and save again: "…saved and confirmed for this application."
+4. Choose **Review application**. Program and form shows Canyon Path Residence, Bullhead City, AZ and Application form version 1. Your information shows the saved values and the release date as **Not yet known**. What's still needed lists any blank required question, linked to it.
+5. Change the planning information again and open **Review application**: the application still shows the values saved in it.
+
+**Results, run headless on `.rehearsal/workspace-preview-check` (fictional, already recorded):**
+- `node scripts/workspace-preview.js --check` applied the new migration to that existing preview, which already held a draft, and passed every check. That includes the new one: "the participant reaches Your information, the application review and the planning page".
+- A temporary script (deleted afterward) then ran steps 1 to 5 as Participant C, with the same launcher and browser. Each step gave the results described above, including:
+  - the release options "Use my planning information: Not yet known / Leave it out of this application";
+  - the destination copied, then still shown on the review after the profile changed to another city.
+
+### Changed paths (all unstaged)
+
+- New:
+  - `prisma/migrations/20261223120000_participant_planning_information/migration.sql`
+  - `src/participant/planning-fields.js`
+  - `views/participant/planning.ejs`, `views/participant/application-information.ejs`, `views/participant/application-review.ejs`
+  - `test/application-information.test.js`, `test/browser/application-information.test.js`
+- Changed:
+  - `prisma/schema.prisma`
+  - `src/participant/application-store.js`, `src/participant/application-drafts.js`, `src/routes/participant.js`
+  - `views/participant/application.ejs`, `views/participant/workspace.ejs`, `public/css/main.css`
+  - `scripts/workspace-preview.js` (check), `scripts/lib/workspace-browser.js` (Overview steps)
+  - `test/prior-revision.js` (later-migration list)
+  - `docs/DECISIONS.md`, this file
+- Not touched: `outputs/` and the two untracked design-concept previews.
+
+### Checks actually run (Git Bash on Windows; PGlite 0.4.3, Chrome through playwright-core)
+
+| Command | Result |
+| --- | --- |
+| `npx prisma validate`, `npx prisma generate` | Valid; client generated |
+| `npx prisma migrate diff --from-schema <schema at HEAD> --to-schema prisma/schema.prisma --script` | Its enum and column statements match the migration. CHECKs and triggers were added by hand |
+| `node --test test/application-information.test.js` | 8/8 passed, 0 skipped. Covers: field rules and release wording (UTC calendar day); explicit copy of selected fields only; release certainty kept; copy-then-confirm; later profile and staff release changes leaving the draft row identical; application-only edits leaving the profile unchanged; stale information and planning pages; a copy from a page that showed an earlier profile; an answers page made stale by an information save; forged token and missing revision; other-participant 404s, signed-out and professional-cookie denial on all three pages; provider, reviewer and COIII pages; the source-boundary check; review rows equal the saved database values for both information and answers; missing items and their links; the review writes nothing and can't be posted to; session end; read-only past day 60; database guards |
+| Two temporary mutations (restored afterward): no draft-revision check in the information save, and recording confirmation in the same save as a copy | Each failed its test as expected (`200 !== 409`; the copy notice was missing) |
+| `node --test test/browser/application-information.test.js` | 1/1 passed: the keyboard-only walkthrough at 390px with JavaScript on (planning → start → copy with Space and the release radio with arrow keys → confirm → review → missing-question link → later profile change, review unchanged), plus a no-overflow check at 1280px. Screenshots: `test-results/browser/planning-saved-390.png`, `information-copied-390.png`, `application-review-390.png`, `application-review-1280.png`. Viewing them showed run-together copy labels; fixed by wrapping each label's text in one element, then rerun and passed |
+| `node --test test/application-drafts.test.js` | 12/12 passed (before the view wording changes; the full suite below covers it after) |
+| `npm run check` (syntax, `prisma validate`, all `test/*.test.js`) | Syntax 240/240. 1,583 tests: 1,580 passed, 0 failed, 3 skipped (the PostgreSQL-only cases). This includes the prior-revision upgrade rehearsal with the new migration |
+| `node --test --test-concurrency=1` with the application drafts, application information, preview application, inquiry drafts and inquiry submissions browser files | 9/9 passed |
+| `node --test --test-concurrency=1 test/browser/saved-programs.test.js test/browser/profile.test.js` | 20/20 passed |
+| `node scripts/workspace-preview.js --check` | Passed every check (see Preview above) |
+
+Not run: the remaining browser files (unchanged areas) and any PostgreSQL suite.
+
+### Limits (actual)
+
+- **PGlite only.** No real PostgreSQL or Neon run. Concurrent information and planning saves are serialized by the single connection, not raced. The new lock (the profile row before the session's share lock on it) is unexercised under real contention.
+- **No staff screen sets a release date.** It comes from the seed or, in tests, a labeled direct write.
+- Not built:
+  - staff-proposed profile changes and the participant's confirmation of them (PRD section 7);
+  - assistance;
+  - documents;
+  - approval and consent of an exact version;
+  - submission and delivery;
+  - guided migration to a newer form version (the owner decision on when a superseded version stops being accepted is still open).
+- The review page is not wireframe 09's approval step: it has no approval control.
+- Amber's own `.rehearsal/workspace-preview` was not opened. No hosted, Railway or real-provider checks. Amber's own browser and real tablet behavior are not verified.
+
+### Next
+
+Codex review of this slice. Then the owner decision on superseded form versions, and the next bounded step: final approval and consent of the exact version, or staff-supported documents.
 
 ## Participant application drafts (December 11, ready for review)
 

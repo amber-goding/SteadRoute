@@ -119,6 +119,15 @@ enum ReleaseDateCertainty {
   UNKNOWN
 }
 
+/// A participant's own general expectation about paying program costs (PRD
+/// section 11 "general ability to pay"). Never a figure or an account detail.
+enum PaymentAbility {
+  ABLE_TO_PAY
+  PARTLY_ABLE
+  NEEDS_HELP
+  UNSURE
+}
+
 enum ProgramCategory {
   TRANSITIONAL_HOUSING
   SOBER_LIVING
@@ -842,8 +851,16 @@ model AccessAssignmentChange {
   @@map("access_assignment_changes")
 }
 
-/// PRD table 5. Not provider-visible. Reusable planning fields arrive with
-/// applications (milestone 5); temporary searches are never stored here.
+/// PRD table 5. Not provider-visible. Temporary searches are never stored here.
+///
+/// Reusable planning information (PRD sections 7 and 11): preferred name,
+/// destination, employment and transportation plans, general ability to pay and
+/// language or contact needs are the participant's own and editable on their
+/// planning page. The release date and its certainty are recorded by facility
+/// staff. planning_revision counts every change to any of those eight values
+/// (a trigger advances it whatever path writes them), so a page that showed an
+/// earlier version can't save over or copy a newer one. Copying into an
+/// application is always explicit; a later change here never changes a draft.
 ///
 /// The (account_id, account_category) foreign key plus a CHECK pins profiles
 /// to PARTICIPANT accounts; account_id is unique (one profile per account).
@@ -851,6 +868,7 @@ model AccessAssignmentChange {
 /// (milestone 3): the primary COIII must hold current facility authority or
 /// be unassigned.
 /// CHECK: CONFIRMED/ESTIMATED release certainty needs a date; UNKNOWN has none.
+/// CHECK: planning text is trimmed, non-blank and one line.
 model ParticipantProfile {
   id                   String               @id @default(uuid(7)) @db.Uuid
   accountId            String               @unique @map("account_id") @db.Uuid
@@ -860,6 +878,13 @@ model ParticipantProfile {
   preferredName        String?              @map("preferred_name") @db.VarChar(100)
   releaseDate          DateTime?            @map("release_date") @db.Date
   releaseDateCertainty ReleaseDateCertainty @default(UNKNOWN) @map("release_date_certainty")
+  destination          String?              @db.VarChar(100)
+  employmentPlan       String?              @map("employment_plan") @db.VarChar(300)
+  transportationPlan   String?              @map("transportation_plan") @db.VarChar(300)
+  paymentAbility       PaymentAbility?      @map("payment_ability")
+  communicationNeeds   String?              @map("communication_needs") @db.VarChar(300)
+  planningRevision     Int                  @default(0) @map("planning_revision")
+  planningUpdatedAt    DateTime?            @map("planning_updated_at") @db.Timestamptz(3)
   lastUpdatedById      String?              @map("last_updated_by_id") @db.Uuid
   createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -2229,6 +2254,14 @@ model ApplicationFormSubmission {
 ///           belongs to the same program-location when the draft starts; the
 ///           participant, program-location, form version and creation time
 ///           never change; each change advances the revision by exactly one.
+///
+/// Your information (info_*): this application's own copy of the participant's
+/// planning information, filled only by an explicit copy from the profile or by
+/// the participant's own edits here. A later profile change never reaches it.
+/// The release date and certainty can only be copied unchanged from the profile
+/// (or left out). info_confirmed_revision is the draft revision at which the
+/// participant confirmed they reviewed this information; any change to it
+/// clears or renews that confirmation (trigger).
 model ParticipantApplicationDraft {
   id                String                 @id @default(uuid(7)) @db.Uuid
   accountId         String                 @map("account_id") @db.Uuid
@@ -2238,6 +2271,16 @@ model ParticipantApplicationDraft {
   revision          Int                    @default(1)
   createdAt         DateTime               @map("created_at") @db.Timestamptz(3)
   lastEditedAt      DateTime               @map("last_edited_at") @db.Timestamptz(3)
+
+  infoPreferredName        String?               @map("info_preferred_name") @db.VarChar(100)
+  infoDestination          String?               @map("info_destination") @db.VarChar(100)
+  infoEmploymentPlan       String?               @map("info_employment_plan") @db.VarChar(300)
+  infoTransportationPlan   String?               @map("info_transportation_plan") @db.VarChar(300)
+  infoPaymentAbility       PaymentAbility?       @map("info_payment_ability")
+  infoCommunicationNeeds   String?               @map("info_communication_needs") @db.VarChar(300)
+  infoReleaseDate          DateTime?             @map("info_release_date") @db.Date
+  infoReleaseDateCertainty ReleaseDateCertainty? @map("info_release_date_certainty")
+  infoConfirmedRevision    Int?                  @map("info_confirmed_revision")
 
   account         Account                        @relation(fields: [accountId], references: [id], onDelete: Restrict)
   programLocation ProgramLocation                @relation(fields: [programLocationId], references: [id], onDelete: Restrict)

@@ -31,11 +31,17 @@
 <% } %>
       <p class="results__note"><%= entry.progress.text %></p>
       <p class="results__note">Only you can see this draft. Application form version <%= entry.versionNumber %> · Last saved <%= fmt.dateTime(entry.lastEditedAt) %>.</p>
+      <p class="results__note">Your information: <%= entry.informationReviewed ? "confirmed for this application." : "needs your review." %></p>
       <p><a class="button button--secondary" href="/participant/applications/<%= entry.id %>"><%= entry.available ? "Continue application" : "Open application draft" %><span class="visually-hidden">: <%= entry.available ? entry.listing.programName : `application draft ${index + 1}` %></span></a></p>
     </li>
 <% }) %>
   </ul>
 <% } %>
+</section>
+<section class="measure planning-link" aria-labelledby="planning">
+  <h2 id="planning">Your planning information</h2>
+  <p>Your preferred name, plans after release and similar details. You choose what to copy into each application. Programs can't see it.</p>
+  <p><a class="button button--secondary" href="<%= applications.planningUrl %>">Update planning information</a></p>
 </section>
 <% } %>
 <% if (questions) { %>

@@ -5,7 +5,7 @@ import { WARNING_MS } from "../auth/participant-auth.js";
 import { participantCookies } from "../auth/participant-cookies.js";
 import { readSavedAction } from "../participant/saved-programs.js";
 import { NO_INQUIRY_DRAFTS, STAGE_LABELS } from "../participant/inquiry-drafts.js";
-import { DRAFT_LABEL, NO_APPLICATION_DRAFTS } from "../participant/application-drafts.js";
+import { DRAFT_LABEL, NO_APPLICATION_DRAFTS, PLANNING_PATH } from "../participant/application-drafts.js";
 import { clientIp } from "../client-ip.js";
 
 const readForm = express.urlencoded({ extended: false, limit: "2kb", parameterLimit: 4 });
@@ -14,6 +14,10 @@ const readAccessForm = express.urlencoded({ extended: false, limit: "4kb", param
 const readQuestionForm = express.urlencoded({ extended: false, limit: "32kb", parameterLimit: 6 });
 // Application drafts: up to 30 answers of up to 300 characters (up to 12 encoded bytes each), a revision and a token.
 const readApplicationForm = express.urlencoded({ extended: false, limit: "128kb", parameterLimit: 40 });
+// Your information: six fields of up to 300 characters, up to six copy choices, the release choice, the confirmation, two
+// revisions and a token. The planning page: six fields, a revision and a token.
+const readInformationForm = express.urlencoded({ extended: false, limit: "32kb", parameterLimit: 24 });
+const readPlanningForm = express.urlencoded({ extended: false, limit: "32kb", parameterLimit: 12 });
 const signInUrl = (id) => `/participant/sign-in/${id}`;
 
 export function participantRouter(auth, config, enrollment, saved, inquiries = NO_INQUIRY_DRAFTS, applications = NO_APPLICATION_DRAFTS) {
@@ -145,7 +149,7 @@ export function participantRouter(auth, config, enrollment, saved, inquiries = N
       continueToken: actionToken("continue", token), signOutToken: actionToken("sign-out", token),
       saved: viewer?.signedIn ? viewer : null,
       shortlist: viewer?.signedIn ? await saved.shortlist(viewer) : [],
-      applications: applications.enabled ? { entries: await applications.workspace(session), notice: applicationNotice, draftLabel: DRAFT_LABEL } : null,
+      applications: applications.enabled ? { entries: await applications.workspace(session), notice: applicationNotice, draftLabel: DRAFT_LABEL, planningUrl: PLANNING_PATH } : null,
       questions: inquiries.enabled ? { entries: await inquiries.workspace(session), notice: questionNotice, stageLabels: STAGE_LABELS } : null,
       scripts: ["/assets/js/participant-session.js"],
     });
@@ -190,6 +194,14 @@ export function participantRouter(auth, config, enrollment, saved, inquiries = N
     router.post("/applications/new/:programLocationId", readForm, async (req, res) => reply(req, res)(await applications.create(req, req.params.programLocationId, req.body)));
     router.get("/applications/:draftId", async (req, res) => reply(req, res)(await applications.show(req, req.params.draftId)));
     router.post("/applications/:draftId", readApplicationForm, async (req, res) => reply(req, res)(await applications.save(req, req.params.draftId, req.body)));
+    // Your information (explicit copy from the planning profile, application-only edits, confirmation) and the
+    // read-only review. Values are only ever in a POST body.
+    router.get("/applications/:draftId/information", async (req, res) => reply(req, res)(await applications.information(req, req.params.draftId)));
+    router.post("/applications/:draftId/information", readInformationForm, async (req, res) => reply(req, res)(await applications.saveInformation(req, req.params.draftId, req.body)));
+    router.get("/applications/:draftId/review", async (req, res) => reply(req, res)(await applications.review(req, req.params.draftId)));
+    // The participant's own reusable planning information.
+    router.get("/planning", async (req, res) => reply(req, res)(await applications.planning(req)));
+    router.post("/planning", readPlanningForm, async (req, res) => reply(req, res)(await applications.savePlanning(req, req.body)));
   }
 
   if (inquiries.enabled) {

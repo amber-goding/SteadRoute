@@ -1,0 +1,153 @@
+<%- include("../partials/top") %>
+<%
+  // mode: "edit" (the form) or "unavailable" (its program isn't shown now: read only, no program details). `values` are
+  // the form's values (saved, or as sent); `copied` the fields chosen for copying; `saved` the application's saved
+  // information; `fields` each field with the profile's value beside it.
+  const errorFor = (id) => errors.find((error) => error.field === id);
+  const describedBy = (...ids) => ids.filter(Boolean).join(" ");
+%>
+<div class="measure question-page application-page">
+  <p class="question-page__back"><a class="action-link" href="<%= draftUrl %>">Back to your application</a></p>
+  <h1>Your information</h1>
+<% if (program) { %>
+  <div class="question-program">
+    <p class="question-program__name"><%= program.programName %></p>
+    <p class="question-program__meta"><%= program.organizationName %> · <%= program.city %>, <%= program.state %><% if (program.isFictional) { %> · Fictional demonstration program<% } %></p>
+  </div>
+<% } else { %>
+  <div class="question-program">
+    <p class="question-program__name">Program no longer available</p>
+    <p class="question-program__meta">This program isn't available right now, so its details can't be shown. If it becomes available again, you can edit this information.</p>
+  </div>
+<% } %>
+  <p class="application-state"><span class="badge"><%= draftLabel %></span> <span class="results__note">Application form version <%= draft.version.versionNumber %> · Last saved <%= fmt.dateTime(draft.lastEditedAt) %></span></p>
+  <p class="question-private"><strong>Only you can see this information.</strong> It belongs to this application only. It is not sent to the program or to staff.</p>
+<% if (notice) { %>
+  <p class="saved-notice saved-notice--<%= notice.kind %>" id="application-status" role="<%= notice.kind === "error" ? "alert" : "status" %>" tabindex="-1"><%= notice.message %></p>
+<% } %>
+<% if (errors.length) { %>
+  <div class="error-summary" tabindex="-1" autofocus aria-labelledby="error-summary-title">
+    <h2 class="error-summary__title" id="error-summary-title">There is a problem with your information</h2>
+    <ul class="error-summary__list">
+<% for (const error of errors) { %>
+      <li><a href="#<%= error.field %>"><%= error.message %></a></li>
+<% } %>
+    </ul>
+    <p class="error-summary__note">Nothing was saved. What you entered is still in the form.</p>
+  </div>
+<% } %>
+<% if (conflict) { %>
+  <section class="question-saved" aria-labelledby="saved-information">
+    <h2 id="saved-information" class="question-saved__title">Your saved information</h2>
+    <dl class="profile-facts profile-facts--compact">
+<% for (const item of conflict) { %>
+      <div class="profile-facts__row"><dt><%= item.label %></dt><dd class="question-text<%= item.text === null ? " profile-facts__unknown" : "" %>"><%= item.text ?? (item.key === "release" ? "Not included" : "Not filled in") %></dd></div>
+<% } %>
+      <div class="profile-facts__row"><dt>Last saved</dt><dd><%= fmt.dateTime(draft.lastEditedAt) %></dd></div>
+    </dl>
+  </section>
+<% } %>
+  <section class="question-status" aria-labelledby="information-state">
+    <h2 class="question-status__title" id="information-state"><%= reviewed ? "Reviewed" : "Needs your review" %></h2>
+    <p><%= reviewed ? "You confirmed the saved information for this application. Changing it will need your confirmation again." : "Check the information below and confirm it's right for this application." %></p>
+  </section>
+<% if (mode === "edit") { %>
+  <p>Choose which values from your <a href="<%= planningUrl %>">planning information</a> to copy into this application, or type them here. Changes here stay in this application and don't change your planning information. Later changes to your planning information don't change this application.</p>
+  <form class="question-form application-form information-form" method="post" action="<%= draftUrl %>/information#application-status" novalidate>
+    <input type="hidden" name="csrf" value="<%= csrf %>">
+    <input type="hidden" name="revision" value="<%= formRevision ?? draft.revision %>">
+    <input type="hidden" name="profileRevision" value="<%= profileRevision %>">
+<% for (const f of fields) {
+     const error = errorFor(f.id);
+     const hintId = `${f.id}-hint`;
+     const errorId = error ? `${f.id}-error` : null;
+     const value = values[f.key] ?? ""; %>
+<% if (f.choice) { %>
+    <fieldset class="field filter-group information-field<%= error ? " field--error" : "" %>" aria-describedby="<%= describedBy(hintId, errorId) %>">
+      <legend class="field__label"><%= f.label %> <span class="application-need">(Optional)</span></legend>
+      <p class="field__hint" id="<%= hintId %>"><%= f.hint %></p>
+<% if (error) { %>
+      <p class="field__error" id="<%= errorId %>"><span class="visually-hidden">Error: </span><%= error.message %></p>
+<% } %>
+<% paymentChoices.forEach((choice, index) => { const id = index === 0 ? f.id : `${f.id}-${index + 1}`; %>
+      <div class="field field--check">
+        <input class="checkbox" type="radio" id="<%= id %>" name="<%= f.key %>" value="<%= choice.value %>"<%= value === choice.value ? " checked" : "" %><%- error ? ' aria-invalid="true"' : "" %>>
+        <label class="checkbox-label" for="<%= id %>"><%= choice.label %></label>
+      </div>
+<% }) %>
+      <div class="field field--check">
+        <input class="checkbox" type="radio" id="<%= f.id %>-blank" name="<%= f.key %>" value=""<%= paymentChoices.some((c) => c.value === value) ? "" : " checked" %>>
+        <label class="checkbox-label" for="<%= f.id %>-blank">Not answered yet</label>
+      </div>
+<% } else { %>
+    <div class="field information-field<%= error ? " field--error" : "" %>">
+      <label class="field__label" for="<%= f.id %>"><%= f.label %> <span class="application-need">(Optional)</span></label>
+      <p class="field__hint" id="<%= hintId %>"><%= f.hint %> One line, up to <%= f.max %> characters.</p>
+<% if (error) { %>
+      <p class="field__error" id="<%= errorId %>"><span class="visually-hidden">Error: </span><%= error.message %></p>
+<% } %>
+      <input class="input" id="<%= f.id %>" name="<%= f.key %>" type="text" autocomplete="off" value="<%= value %>" aria-describedby="<%= describedBy(hintId, errorId) %>"<%- error ? ' aria-invalid="true"' : "" %>>
+<% } %>
+<% if (f.canCopy) { %>
+      <div class="field field--check information-copy">
+        <input class="checkbox" type="checkbox" id="copy-<%= f.id %>" name="copy" value="<%= f.key %>"<%= copied.includes(f.key) ? " checked" : "" %>>
+        <label class="checkbox-label" for="copy-<%= f.id %>"><span>Use my planning information<span class="visually-hidden"> for <%= f.label.toLowerCase() %></span> instead: <span class="information-copy__value"><%= f.profileText %></span></span></label>
+      </div>
+<% } else if (f.profileText === null) { %>
+      <p class="results__note">Not in your planning information.</p>
+<% } else { %>
+      <p class="results__note">The saved value matches your planning information.</p>
+<% } %>
+<% if (f.choice) { %>
+    </fieldset>
+<% } else { %>
+    </div>
+<% } %>
+<% } %>
+    <fieldset class="field filter-group information-field" aria-describedby="<%= releaseId %>-hint">
+      <legend class="field__label">Release date <span class="application-need">(recorded by facility staff)</span></legend>
+      <p class="field__hint" id="<%= releaseId %>-hint">Staff record your release date and whether it is confirmed or estimated. You can include it exactly as they recorded it, or leave it out. If it's wrong, ask your COIII.</p>
+<% if (release.application) { %>
+      <div class="field field--check">
+        <input class="checkbox" type="radio" id="<%= releaseId %>" name="release" value="keep"<%= releaseChoice === "keep" ? " checked" : "" %>>
+        <label class="checkbox-label" for="<%= releaseId %>">Keep in this application: <%= release.application %></label>
+      </div>
+<% } %>
+<% if (!release.application || !release.same) { %>
+      <div class="field field--check">
+        <input class="checkbox" type="radio" id="<%= release.application ? `${releaseId}-profile` : releaseId %>" name="release" value="profile"<%= releaseChoice === "profile" ? " checked" : "" %>>
+        <label class="checkbox-label" for="<%= release.application ? `${releaseId}-profile` : releaseId %>"><span>Use my planning information<% if (release.application) { %> instead<% } %>: <%= release.profile %></span></label>
+      </div>
+<% } %>
+      <div class="field field--check">
+        <input class="checkbox" type="radio" id="<%= releaseId %>-none" name="release" value="none"<%= releaseChoice === "none" || (releaseChoice === "keep" && !release.application) ? " checked" : "" %>>
+        <label class="checkbox-label" for="<%= releaseId %>-none">Leave it out of this application</label>
+      </div>
+    </fieldset>
+    <p class="field__hint">Your official name and DOC number aren't part of this information. Facility staff keep them. Ask your COIII to correct them.</p>
+    <div class="field field--check information-confirm">
+      <input class="checkbox" type="checkbox" id="information-confirm" name="confirm" value="yes" aria-describedby="information-confirm-hint">
+      <label class="checkbox-label" for="information-confirm">I reviewed this information for this application.</label>
+    </div>
+    <p class="field__hint" id="information-confirm-hint"><% if (reviewed) { %>You already confirmed the saved information. Saving with this box empty keeps that confirmation only if nothing changes. If you change anything, tick it to confirm the changed information. <% } %>If you copy something from your planning information, check the copied values after saving, then confirm.</p>
+    <div class="form-actions">
+      <button class="button button--primary" type="submit">Save your information</button>
+    </div>
+    <p class="results__note">Saving keeps this information in this private draft. Nothing is sent, and your planning information doesn't change.</p>
+  </form>
+  <p><a class="button button--secondary" href="<%= reviewUrl %>">Review application</a></p>
+<% } else { %>
+  <h2 class="question-section-title">Your saved information</h2>
+  <dl class="profile-facts">
+<% for (const item of saved) { %>
+    <div class="profile-facts__row"><dt><%= item.label %></dt><dd class="question-text<%= item.text === null ? " profile-facts__unknown" : "" %>"><%= item.text ?? (item.key === "release" ? "Not included" : "Not filled in") %></dd></div>
+<% } %>
+  </dl>
+<% } %>
+  <section class="question-session" data-participant-session data-session-expiry-url="/participant" data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" aria-label="Session">
+    <p class="results__note">Your session ends after five minutes without activity or after two hours. Saving counts as activity.</p>
+    <p role="status" data-session-warning data-warning-message="<%= warningMessage %>"><% if (expiresIn <= warningMs) { %><%= warningMessage %><% } %></p>
+    <noscript><p>Automatic expiry warnings need JavaScript. The time limits still apply.</p></noscript>
+  </section>
+</div>
+<%- include("../partials/bottom") %>

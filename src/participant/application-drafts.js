@@ -5,8 +5,19 @@
 // yes/no/unsure and number), save at any point with answers still blank, and come back to it from My workspace. The page
 // lists the required questions still blank; an answer that doesn't fit its question is refused with the typed answers
 // kept. Saving sends nothing: it creates no consent, submission, review case, queue task, delivery or notification, and
-// no staff or provider page reads a draft. Your-information (common profile), staff assistance, documents, final review,
-// consent, submission and delivery come in later slices.
+// no staff or provider page reads a draft. Staff assistance, documents, consent, submission and delivery come in later
+// slices.
+//
+// Your information (PRD sections 7 and 11; wireframes 06 and 07): the participant keeps reusable planning information on
+// their planning page, and each draft has its own copy. The Your information step shows both side by side; the
+// participant explicitly chooses which profile values to copy, can edit the application's values without touching the
+// profile, and confirms they reviewed the information. The release date and its certainty come only from the profile
+// (recorded by staff) and are copied together or left out. Official identity is not part of it. A later profile change
+// never changes a draft.
+//
+// Review application (wireframe 09, without approval): a read-only, private page showing the recipient program and
+// location, the pinned form version, the draft's saved information and saved answers, and what is still missing, with
+// links back to edit. It approves, locks and sends nothing.
 //
 // Starting a NEW draft needs, at the action: a live participant session; a program whose listing is shown (published,
 // current, Arizona), provider managed and participating, with its application setting on, an active verified
@@ -32,6 +43,7 @@ import { isSearchable } from "../catalog/search.js";
 import { stackFrames } from "../log-safety.js";
 import { FIXED_ANSWERS, QUESTION_TYPES, answerDescription } from "../provider/application-forms.js";
 import { ANSWER_LIMITS, answerAnchor, answerField, answerText, formValues, missingRequired, progressSummary, readAnswers } from "./application-answers.js";
+import { PAYMENT_CHOICES, PLANNING_FIELDS, PLANNING_KEYS, RELEASE_ID, planningFormValues, planningText, readPlanning, releaseText, sameRelease } from "./planning-fields.js";
 
 const isId = isProgramLocationId; // every ID here is a UUID
 
@@ -64,6 +76,9 @@ const OPENED_ENDED = "Your session ended. Sign in again to continue.";
 const ALREADY_ENDED = "Your session ended. Your application draft is saved, and only you can see it. Sign in again to continue.";
 const SAVED_ENDED = "Your application draft was saved, then your session ended. Only you can see it, and it has not been sent. Sign in again to continue.";
 const STARTED_ENDED = "Your application draft was started, then your session ended. Only you can see it. Sign in again to continue.";
+const PLANNING_SAVED = "Your planning information is saved. Applications you already started keep their own information. To use a change in one, copy it from that application's Your information step.";
+const PLANNING_ENDED = "Your session ended, so your planning information was not saved. Sign in again to continue.";
+const PLANNING_SAVED_ENDED = "Your planning information was saved, then your session ended. Sign in again to continue.";
 const UNCONFIRMED_ENDED = "Your session ended, and we couldn't confirm your last change. Sign in again, then open your application from your workspace to check it.";
 
 const programOf = (profile) => {
@@ -77,7 +92,22 @@ const presented = (questions) => questions.map((q, index) => ({
 }));
 
 // A saved draft's answers in order, as the participant reads them back.
-const savedList = (draft) => presented(draft.questions).map((q) => ({ number: q.number, prompt: q.prompt, required: q.required, answer: answerText(q, draft.saved.get(q.id)) }));
+const savedList = (draft) => presented(draft.questions).map((q) => ({ number: q.number, prompt: q.prompt, required: q.required, anchor: q.anchor, answer: answerText(q, draft.saved.get(q.id)) }));
+
+export const draftPath = (id) => `/participant/applications/${id}`;
+export const informationPath = (id) => `/participant/applications/${id}/information`;
+export const reviewPath = (id) => `/participant/applications/${id}/review`;
+export const PLANNING_PATH = "/participant/planning";
+
+// Saved information (a draft's own, or the profile's) as the participant reads it back, in page order. `text` null: not
+// filled in (or, for the release date, not included).
+const infoList = (info) => [
+  ...PLANNING_FIELDS.map((f) => ({ key: f.key, label: f.label, text: planningText(f, info.values[f.key]) })),
+  { key: "release", label: "Release date", text: releaseText(info.release.date, info.release.certainty) },
+];
+const isReviewed = (draft) => draft.info.confirmedRevision !== null;
+const RELEASE_CHOICES = Object.freeze(["keep", "profile", "none"]);
+const defaultRelease = (draft) => (draft.info.release.certainty ? "keep" : "none");
 
 const text = (value) => {
   const v = Array.isArray(value) ? value[0] : value;
@@ -87,6 +117,11 @@ const readRevision = (value) => {
   const v = text(value);
   return v !== null && /^[1-9]\d{0,8}$/.test(v) ? Number(v) : null;
 };
+const readCount = (value) => {
+  const v = text(value);
+  return v !== null && /^(0|[1-9]\d{0,8})$/.test(v) ? Number(v) : null;
+};
+const list = (value) => (Array.isArray(value) ? value : value === undefined ? [] : [value]).filter((v) => typeof v === "string");
 
 export function createApplicationDrafts({ store, auth, catalog, cookies, logger = null }) {
   // The clocks a write reads at its decision (after its locks, and again on every retry), not when the request arrived.
@@ -119,9 +154,11 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
       kind: "render", status, view: viewName,
       locals: {
         expiresIn: fresh.expiresIn, warningMs: WARNING_MS, absoluteFirst: fresh.absoluteFirst,
-        warningMessage: fresh.absoluteFirst
-          ? "Your session is about to end. Save your draft now. You'll need to sign in again after it ends."
-          : "Your session is about to end. Save your draft to keep your changes and stay signed in.",
+        warningMessage: locals.readOnly
+          ? "Your session is about to end. You'll need to sign in again after it ends. Your saved application is kept."
+          : fresh.absoluteFirst
+            ? `Your session is about to end. Save ${locals.saveWhat ?? "your draft"} now. You'll need to sign in again after it ends.`
+            : `Your session is about to end. Save ${locals.saveWhat ?? "your draft"} to keep your changes and stay signed in.`,
         facility: fresh.facility, scripts: ["/assets/js/participant-session.js"],
         draftLabel: DRAFT_LABEL, fixedAnswers: FIXED_ANSWERS, textLimit: ANSWER_LIMITS.text,
         notice: null, errors: [], conflict: null, formRevision: null, newerVersion: null, reason: null,
@@ -139,20 +176,79 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
 
   // The draft page (wireframes 06 and 07): the form with the saved answers (or `values` typed on this page), what is
   // still needed, and who can see it. Without a shown listing it is read-only and names no program.
+  // The version number of a newer publication when the draft's own version has been superseded, or null.
+  async function newerVersionOf(draft) {
+    if (draft.version.status === "PUBLISHED") return null;
+    const published = await store.publishedForm(draft.programLocationId);
+    return published && published.versionNumber > draft.version.versionNumber ? published.versionNumber : null;
+  }
+
   async function draftPage(who, draft, profile, status, extra, ended) {
     const questions = presented(draft.questions);
     const missing = missingRequired(draft.questions, draft.saved);
-    let newerVersion = null;
-    if (draft.version.status !== "PUBLISHED") {
-      const published = await store.publishedForm(draft.programLocationId);
-      newerVersion = published && published.versionNumber > draft.version.versionNumber ? published.versionNumber : null;
-    }
+    const newerVersion = await newerVersionOf(draft);
     return view(who, status, "participant/application", {
       pageTitle: profile ? `Application to ${profile.listing.programName}` : "Application draft",
       mode: profile ? "edit" : "unavailable", program: profile ? programOf(profile) : null, draft, questions,
       values: formValues(draft.questions, draft.saved), saved: savedList(draft), missing: missing.map((m) => ({ ...m, anchor: answerAnchor(m.question) })),
       progress: progressSummary(draft.questions, draft.saved), newerVersion,
+      information: { reviewed: isReviewed(draft), filled: infoList(draft.info).filter((item) => item.text !== null).length, url: informationPath(draft.id) },
+      reviewUrl: reviewPath(draft.id),
       csrf: profile ? actionToken(`application:save:${draft.id}`, who.token) : null,
+      ...extra,
+    }, ended);
+  }
+
+  // The Your information step (wireframe 07's first section): the application's own values in a form, the profile's
+  // value beside each one with a choice to copy it, the staff-recorded release date (keep, copy or leave out), and the
+  // confirmation. `values`, `copied` and `releaseChoice` are what the form shows (saved, or as sent). The confirmation
+  // box is never pre-ticked, not even to show a page again after a refused save: an earlier confirmation is shown as
+  // status, and every confirmation is a fresh choice on the page that is submitted.
+  // Without a shown listing it is read only and names no program.
+  async function informationPage(who, draft, profile, status, extra, ended) {
+    const planning = await store.readPlanning(who.accountId);
+    const fields = PLANNING_FIELDS.map((f) => {
+      const mine = planning.values[f.key] ?? null;
+      const here = draft.info.values[f.key] ?? null;
+      return { ...f, profileText: planningText(f, mine), same: mine === here, canCopy: mine !== null && mine !== here };
+    });
+    const release = {
+      application: releaseText(draft.info.release.date, draft.info.release.certainty),
+      profile: releaseText(planning.release.date, planning.release.certainty),
+      same: sameRelease(draft.info.release, planning.release),
+    };
+    return view(who, status, "participant/application-information", {
+      pageTitle: profile ? `Your information: application to ${profile.listing.programName}` : "Your information",
+      mode: profile ? "edit" : "unavailable", program: profile ? programOf(profile) : null, draft, fields, release, releaseId: RELEASE_ID,
+      paymentChoices: PAYMENT_CHOICES, saved: infoList(draft.info), reviewed: isReviewed(draft), profileRevision: planning.revision,
+      values: planningFormValues(draft.info.values), copied: [], releaseChoice: defaultRelease(draft),
+      draftUrl: draftPath(draft.id), reviewUrl: reviewPath(draft.id), planningUrl: PLANNING_PATH,
+      csrf: profile ? actionToken(`application:information:${draft.id}`, who.token) : null,
+      ...extra,
+    }, ended);
+  }
+
+  // The read-only review (wireframe 09 without approval): recipient, pinned form version, saved information, saved
+  // answers and what is still missing, each linked back to where it is edited.
+  async function reviewPage(who, draft, profile) {
+    const missing = missingRequired(draft.questions, draft.saved).map((m) => ({ text: `Question ${m.number}: ${m.question.prompt}`, url: `${draftPath(draft.id)}#${answerAnchor(m.question)}` }));
+    if (!isReviewed(draft)) missing.unshift({ text: "Your information: confirm you reviewed it for this application", url: `${informationPath(draft.id)}#information-confirm` });
+    return view(who, 200, "participant/application-review", {
+      pageTitle: profile ? `Review your application to ${profile.listing.programName}` : "Review your application",
+      mode: profile ? "edit" : "unavailable", program: profile ? programOf(profile) : null, draft, newerVersion: await newerVersionOf(draft),
+      information: infoList(draft.info), reviewed: isReviewed(draft), answers: savedList(draft), missing,
+      progress: progressSummary(draft.questions, draft.saved),
+      draftUrl: draftPath(draft.id), informationUrl: informationPath(draft.id), readOnly: true,
+    }, OPENED_ENDED);
+  }
+
+  // The participant's own planning page (PRD section 7 "Reusable profile editing"): the six fields they keep, the
+  // staff-recorded release date (read only) and where official identity is corrected.
+  async function planningPage(who, planning, status, extra, ended) {
+    return view(who, status, "participant/planning", {
+      pageTitle: "Your planning information", saveWhat: "your planning information", fields: PLANNING_FIELDS, paymentChoices: PAYMENT_CHOICES, planning,
+      values: planningFormValues(planning.values), saved: infoList(planning), release: releaseText(planning.release.date, planning.release.certainty),
+      csrf: actionToken("planning:save", who.token), drafts: (await store.listDrafts(who.accountId)).length,
       ...extra,
     }, ended);
   }
@@ -210,7 +306,7 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
         const listing = shown.get(draft.programLocationId);
         return {
           id: draft.id, lastEditedAt: draft.lastEditedAt, available: !!listing, listing: listing ?? null,
-          versionNumber: draft.version.versionNumber, progress: progressSummary(draft.questions, draft.saved),
+          versionNumber: draft.version.versionNumber, progress: progressSummary(draft.questions, draft.saved), informationReviewed: isReviewed(draft),
         };
       });
     },
@@ -306,6 +402,125 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
         return draftPage(who, await reread(who, draftId, outcome.draft), profile, 200, { notice: { kind: "success", message: SAVED } }, SAVED_ENDED);
       } catch (error) {
         return failed(error, "save");
+      }
+    },
+
+    async information(req, draftId) {
+      const who = await current(req);
+      if (!who || who.ended) return signedOut(who);
+      if (!isId(draftId)) return notFound();
+      const draft = await store.getDraft(who.accountId, draftId);
+      if (!draft) return notFound();
+      return informationPage(who, draft, await visible(draft.programLocationId), 200, {}, OPENED_ENDED);
+    },
+
+    // Saves the application's own information. The same ownership, session, token and draft-revision checks as saving
+    // answers; a copy also needs the profile still at the version the page showed.
+    async saveInformation(req, draftId, body) {
+      const who = await current(req);
+      if (!who || who.ended) return signedOut(who, ENDED, true);
+      if (!isId(draftId)) return notFound();
+      try {
+        const draft = await store.getDraft(who.accountId, draftId);
+        if (!draft) return notFound();
+        const form = readPlanning(body);
+        const copy = PLANNING_KEYS.filter((key) => list(body?.copy).includes(key));
+        const choice = text(body?.release);
+        const release = RELEASE_CHOICES.includes(choice) ? choice : "keep";
+        const confirm = text(body?.confirm) === "yes";
+        const typed = { values: form.values, copied: copy, releaseChoice: release };
+        const profile = await visible(draft.programLocationId);
+        const unavailable = (found) => informationPage(who, found, null, 409, {
+          notice: { kind: "error", message: "This program isn't available right now, so your information was not saved. Your saved information is shown below." },
+        }, ENDED);
+        if (!profile) return unavailable(draft);
+        const revision = readRevision(body?.revision);
+        const profileRevision = readCount(body?.profileRevision);
+        const again = revision === null ? { conflict: infoList(draft.info) } : { formRevision: revision };
+        if (!sameSecret(text(body?.csrf), actionToken(`application:information:${draftId}`, who.token))) {
+          return informationPage(who, draft, profile, 403, { ...typed, ...again, notice: { kind: "error", message: "This form could not be verified, so your information was not saved. Check it and choose Save your information again." } }, ENDED);
+        }
+        if (form.errors.length) return informationPage(who, draft, profile, 400, { ...typed, ...again, errors: form.errors }, ENDED);
+        if (revision === null || ((copy.length || release === "profile") && profileRevision === null)) {
+          return informationPage(who, draft, profile, 400, { ...typed, ...again, notice: { kind: "error", message: "This form was out of date, so your information was not saved. Check it and choose Save your information again." } }, ENDED);
+        }
+        const outcome = await store.saveInformation({
+          tokenHash: tokenDigest(who.token), accountId: who.accountId, draftId, revision, profileRevision, values: form.data, copy, release, confirm, clock,
+        });
+        if (outcome.status === "session") return sessionEnded();
+        if (outcome.status === "missing") return { kind: "workspace", status: 409, endedMessage: ENDED, notice: { kind: "error", message: "That application is no longer in your workspace, so your information was not saved." } };
+        if (outcome.status === "unavailable") return unavailable(outcome.draft);
+        if (outcome.status === "profile-changed") {
+          return informationPage(who, outcome.draft, profile, 409, {
+            values: form.values, copied: [], releaseChoice: defaultRelease(outcome.draft), formRevision: revision,
+            notice: { kind: "error", message: "Your planning information changed after this page opened, so nothing was copied or saved. Your profile's current values are shown below. Choose again what to copy." },
+          }, ENDED);
+        }
+        if (outcome.status === "stale") {
+          return informationPage(who, outcome.draft, profile, 409, {
+            ...typed, conflict: infoList(outcome.draft.info),
+            notice: { kind: "error", message: "This application was changed on another page, so your information was not saved. Your saved information is shown above the form, and what you entered on this page is still in it. Choose Save your information to replace the saved information with what is in the form." },
+          }, ENDED);
+        }
+        if (outcome.status === "unchanged") return informationPage(who, outcome.draft, profile, 200, { notice: { kind: "info", message: "There were no changes to save. Your information in this application is saved." } }, ALREADY_ENDED);
+        const saved = await reread(who, draftId, outcome.draft);
+        const message = outcome.confirmDeferred
+          ? "Copied from your profile and saved in this application only. Check the copied information below, then confirm you reviewed it and save again."
+          : outcome.cleared ? "Your information is saved in this application only. Because it changed, it needs your confirmation again: tick I reviewed this information for this application and save. It has not been sent."
+          : isReviewed(saved) ? "Your information is saved and confirmed for this application. Only you can see it. It has not been sent."
+            : "Your information is saved in this application only. Only you can see it. It has not been sent.";
+        return informationPage(who, saved, profile, 200, { notice: { kind: "success", message } }, SAVED_ENDED);
+      } catch (error) {
+        return failed(error, "information save");
+      }
+    },
+
+    async review(req, draftId) {
+      const who = await current(req);
+      if (!who || who.ended) return signedOut(who);
+      if (!isId(draftId)) return notFound();
+      const draft = await store.getDraft(who.accountId, draftId);
+      if (!draft) return notFound();
+      return reviewPage(who, draft, await visible(draft.programLocationId));
+    },
+
+    async planning(req) {
+      const who = await current(req);
+      if (!who || who.ended) return signedOut(who);
+      const planning = await store.readPlanning(who.accountId);
+      if (!planning) return notFound();
+      return planningPage(who, planning, 200, {}, OPENED_ENDED);
+    },
+
+    // Saves the participant's own planning information from the version the page showed. No draft changes.
+    async savePlanning(req, body) {
+      const who = await current(req);
+      if (!who || who.ended) return signedOut(who, PLANNING_ENDED, true);
+      try {
+        const planning = await store.readPlanning(who.accountId);
+        if (!planning) return notFound();
+        const form = readPlanning(body);
+        const revision = readCount(body?.revision);
+        const again = revision === null ? { conflict: infoList(planning) } : { formRevision: revision };
+        if (!sameSecret(text(body?.csrf), actionToken("planning:save", who.token))) {
+          return planningPage(who, planning, 403, { values: form.values, ...again, notice: { kind: "error", message: "This form could not be verified, so your planning information was not saved. Check it and choose Save planning information again." } }, PLANNING_ENDED);
+        }
+        if (form.errors.length) return planningPage(who, planning, 400, { values: form.values, ...again, errors: form.errors }, PLANNING_ENDED);
+        if (revision === null) {
+          return planningPage(who, planning, 400, { values: form.values, ...again, notice: { kind: "error", message: "This form was out of date, so your planning information was not saved. Your saved information is shown above the form. Check it and choose Save planning information again." } }, PLANNING_ENDED);
+        }
+        const outcome = await store.savePlanning({ tokenHash: tokenDigest(who.token), accountId: who.accountId, revision, values: form.data, clock });
+        if (outcome.status === "session") return sessionEnded(PLANNING_ENDED);
+        if (outcome.status === "stale") {
+          return planningPage(who, outcome.planning, 409, {
+            values: form.values, conflict: infoList(outcome.planning),
+            notice: { kind: "error", message: "Your planning information was changed on another page, so it was not saved. Your saved information is shown above the form, and what you entered on this page is still in it. Choose Save planning information to replace the saved information with what is in the form." },
+          }, PLANNING_ENDED);
+        }
+        if (outcome.status === "unchanged") return planningPage(who, outcome.planning, 200, { notice: { kind: "info", message: "There were no changes to save." } }, PLANNING_SAVED_ENDED);
+        return planningPage(who, outcome.planning, 200, { notice: { kind: "success", message: PLANNING_SAVED } }, PLANNING_SAVED_ENDED);
+      } catch (error) {
+        return failed(error, "planning save");
       }
     },
   };

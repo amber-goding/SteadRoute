@@ -68,8 +68,20 @@ try {
     if (!/^(Application draft saved\.|There were no changes to save\.)/.test(saved)) throw new Error("Workspace check failed: the application draft was not saved");
     await programPage.goto(`${rehearsal.urls.web}/participant`);
     if (!/Canyon Path Residence[\s\S]*Draft · Not sent/.test(await programPage.locator("section.applications").innerText())) throw new Error("Workspace check failed: the draft is not in My applications");
-    await programPage.close();
     console.log("Workspace check passed: the participant starts, saves and finds the fictional application draft");
+    // Your information, the review and the planning page are reachable by their links (read only: nothing is saved).
+    await Promise.all([programPage.waitForURL(/\/participant\/applications\/[0-9a-f-]{36}$/), programPage.getByRole("link", { name: /^Continue application/ }).first().click()]);
+    await Promise.all([programPage.waitForURL(/\/information$/), programPage.getByRole("link", { name: "Review your information" }).click()]);
+    await programPage.getByRole("heading", { level: 1, name: "Your information" }).waitFor();
+    await programPage.getByRole("group", { name: /^Release date/ }).waitFor();
+    await Promise.all([programPage.waitForURL(/\/review$/), programPage.getByRole("link", { name: "Review application" }).click()]);
+    await programPage.getByRole("heading", { level: 1, name: "Review your application" }).waitFor();
+    if (!/Canyon Path Residence[\s\S]*Application form version \d+/.test(await programPage.locator('[data-review="recipient"]').innerText())) throw new Error("Workspace check failed: the review doesn't name the program and form version");
+    await programPage.goto(`${rehearsal.urls.web}/participant`);
+    await Promise.all([programPage.waitForURL(/\/participant\/planning$/), programPage.getByRole("link", { name: "Update planning information" }).click()]);
+    await programPage.getByRole("heading", { level: 1, name: "Your planning information" }).waitFor();
+    await programPage.close();
+    console.log("Workspace check passed: the participant reaches Your information, the application review and the planning page");
     await stop();
   } else {
     const closed = new Promise((resolve) => preview.browser.once("disconnected", resolve));

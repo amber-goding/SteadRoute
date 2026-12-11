@@ -414,3 +414,35 @@ Amber subsequently approved the corrected plan. Both entries share one fictional
   3. When Canyon Path has no form, the listing editor drafts and submits four fictional questions, and the designated reviewer publishes them. An existing published form is used as it is, and an open unpublished one is left alone with instructions.
 
   Steps 2 and 3 go through the ordinary pages. Side effect: the preview COIII's /professional page becomes a chooser, so the DOC workstation button now opens the Saguaro queue directly.
+
+## Participant planning information, Your information and application review - December 11, 2026
+
+- Source: Amber's bounded prompt for the Your information and Review application steps (PRD sections 7, 11 and 12; wireframes 06, 07 and 09). Stopped before consent, documents, submission and delivery. The existing form-version behavior is unchanged.
+- **Owner decision (Amber, December 11).** The reusable profile held only the preferred name and the release date with its certainty, and no screen edited it. Amber chose to add the remaining PRD section 11 planning fields and a participant page to edit them, rather than copying only the existing two fields or filling new fields only in tests.
+- **Data.** Additive migration `20261223120000_participant_planning_information`: one enum (`PaymentAbility`), nullable columns on `participant_profiles` and `participant_application_drafts`, CHECKs and two triggers. Tables remain 55.
+  - The profile gains `destination`, `employment_plan`, `transportation_plan`, `payment_ability`, `communication_needs`, `planning_revision` and `planning_updated_at`.
+  - Each draft gains its own copy (`info_*`), including the release date and certainty, and `info_confirmed_revision`.
+- **Fields (assumptions).** All optional. Each is plain one-line text, trimmed, with no control or bidirectional-override characters. Limits:
+  - preferred name and destination: 100 characters;
+  - employment plan, transportation plan, and language or contact needs: 300 characters.
+
+  General ability to pay is a controlled choice: able to pay, able to pay part, will need help, not sure. It records no amounts or account details. The PRD's "optional postrelease contact or language needs" is one field, "Language or contact needs".
+- **Release date stays staff-recorded.** Participants never enter it: the planning page shows it read only, and a posted value is ignored. An application includes it only by an explicit copy, which always keeps its certainty (Confirmed, Estimated with "not yet confirmed", or Not yet known), or leaves it out. A database trigger refuses a draft release date or certainty that differs from the profile's at that moment, so an estimate can't become confirmed. No staff screen for entering release dates exists yet; tests change it directly, labeled as fixtures.
+- **Official identity is excluded.** The legal name and DOC number are not planning information. Both pages say that facility staff keep them and that the COIII handles corrections.
+- **Explicit copy.** Opening Your information copies nothing. Each field whose profile value differs from the application's offers "Use my planning information instead". The release date offers keep, copy or leave out. The copy is made from the profile revision the page showed; a profile changed since then copies and saves nothing and shows the current values. `planning_revision` is advanced by a trigger on any change to the eight values, whatever path writes them.
+- **Confirmation (assumption; repaired after Codex review, December 11).** "I reviewed this information for this application" is recorded at the draft revision of that save. Rules:
+  - The box is never pre-ticked: not on reopening, and not when a refused save (stale, invalid or unverified) is shown again. An earlier confirmation is shown as status only.
+  - An unchanged save with the box empty keeps the earlier confirmation.
+  - A save that changes anything clears it unless the box is ticked in that same save (also a database trigger).
+  - A save that copies a new value never records the confirmation, so copied values are seen in the application's fields before they are confirmed.
+
+  The review lists unconfirmed information as still needed.
+- **Profile changes never reach a draft.** Saving the planning page writes only the profile row. Application-only edits stay in the draft. Staff-proposed profile changes, and the participant's confirmation of them (PRD section 7), are not built.
+- **One draft revision for answers and information.** Saving information advances the same revision as saving answers. An answers page opened before an information save, or the reverse, is stale and writes nothing, showing the saved values beside the typed ones as before.
+- **Review application (wireframe 09 without approval).** A read-only, private page at `/participant/applications/:id/review`. It shows:
+  - the program, organization and location;
+  - the pinned form version, with a note when a newer version exists;
+  - the saved information and the saved answers.
+
+  It lists what is still missing (unconfirmed information, blank required questions), each linking to its field. It has no form and writes nothing. It says that documents and approval aren't available and nothing can be sent. While the listing isn't shown, it names no program and offers no edit links.
+- **Privacy.** Values travel only in POST bodies. Another participant's draft is a 404 on every new page. No staff, provider or reviewer page reads the new columns; only `src/participant/application-store.js` does (tested).
