@@ -144,16 +144,23 @@ describe("browser: landing page and shared layout", () => {
 
   // ---- the example profile ----
 
+  // The card stays pinned in view while it assembles, so progress is set by how far the page has
+  // scrolled past the point where the stage sticks (the script's --stick and --travel).
   async function scrollToProgress(page, p) {
     await page.evaluate((p) => {
-      const top = document.querySelector("[data-gather]").getBoundingClientRect().top + window.scrollY;
-      window.scrollTo({ top: top - (window.innerHeight * 0.88 - p * window.innerHeight * 0.55), behavior: "instant" });
+      const gather = document.querySelector("[data-gather]");
+      const read = (name) => parseFloat(gather.style.getPropertyValue(name));
+      const top = gather.getBoundingClientRect().top + window.scrollY;
+      const stick = read("--stick");
+      const travel = parseFloat(gather.style.height) - gather.querySelector(".gather__stage").getBoundingClientRect().height;
+      window.scrollTo({ top: top - stick + p * travel * 0.85, behavior: "instant" });
     }, p);
     await page.waitForTimeout(150);
   }
 
   const gatherState = (page) => page.evaluate(() => {
     const gather = document.querySelector("[data-gather]");
+    const stage = gather.querySelector(".gather__stage").getBoundingClientRect();
     const box = gather.getBoundingClientRect();
     const rows = [...gather.querySelectorAll(".gather__row")].map((row) => row.getBoundingClientRect());
     let overlaps = 0;
@@ -164,29 +171,50 @@ describe("browser: landing page and shared layout", () => {
         if (w > 4 && h > 4) overlaps += 1;
       }
     }
+    const answers = [...gather.querySelectorAll(".gather__a")].map((a) => parseFloat(getComputedStyle(a).opacity));
     return {
       p: parseFloat(getComputedStyle(gather).getPropertyValue("--p")),
       overlaps,
       inside: rows.every((r) => r.left >= box.left - 6 && r.right <= box.right + 6),
-      answerOpacity: Math.min(...[...gather.querySelectorAll(".gather__a")].map((a) => parseFloat(getComputedStyle(a).opacity))),
+      pinned: gather.classList.contains("gather--pinned"),
+      stageTop: stage.top,
+      stageBottom: stage.bottom,
+      viewportHeight: window.innerHeight,
+      reach: rows.at(-1).bottom - rows[0].top,
+      answerOpacity: Math.min(...answers),
+      mostHidden: Math.max(...answers),
+      frame: parseFloat(getComputedStyle(gather.querySelector(".gather__card"), "::before").opacity),
+      sameLeft: new Set(rows.map((r) => Math.round(r.left))).size === 1,
     };
   });
 
   for (const viewport of [DESKTOP, PHONE]) {
-    it(`settles the example profile into one tidy card without any question touching another, ${viewport.name}`, async () => {
+    it(`gathers the loose questions into one tidy card as the page scrolls, ${viewport.name}`, async () => {
       const { context, page } = await openPage(viewport, "/");
       try {
+        const steps = [0, 0.2, 0.4, 0.6, 0.8, 1];
+        const seen = [];
         let last = -1;
-        for (const p of [0, 0.2, 0.4, 0.6, 0.8, 1]) {
+        for (const p of steps) {
           await scrollToProgress(page, p);
           const state = await gatherState(page);
+          seen.push(state);
+          assert.equal(state.pinned, true, `${viewport.name}: the card is held in view while it assembles`);
+          assert.ok(state.stageTop >= -1 && state.stageBottom <= state.viewportHeight + 1, `${viewport.name} at ${p}: the whole stage stays on screen (${Math.round(state.stageTop)} to ${Math.round(state.stageBottom)} of ${state.viewportHeight})`);
           assert.ok(Math.abs(state.p - p) < 0.06, `progress ${p} read as ${state.p}`);
           assert.ok(state.p >= last, "progress only moves forward as the page scrolls down");
           last = state.p;
           assert.equal(state.overlaps, 0, `${viewport.name} at ${p}: no two questions overlap`);
           assert.equal(state.inside, true, `${viewport.name} at ${p}: every question stays inside the section`);
         }
-        assert.equal((await gatherState(page)).answerOpacity, 1, "every answer shows once assembled");
+        const [apart, , , , , together] = seen;
+        assert.equal(apart.mostHidden, 0, "apart, no answer shows: the facts are incomplete");
+        assert.equal(apart.frame, 0, "apart, there is no card around them yet");
+        assert.equal(apart.sameLeft, false, "apart, the questions are scattered across the width");
+        assert.ok(apart.reach > together.reach + 60, `apart the questions spread wider than the finished card (${Math.round(apart.reach)} vs ${Math.round(together.reach)})`);
+        assert.equal(together.answerOpacity, 1, "every answer shows once assembled");
+        assert.equal(together.frame, 1, "the card closes around them");
+        assert.equal(together.sameLeft, true, "together, the rows line up");
         await page.screenshot({ path: path.join(SHOTS, `landing-example-${viewport.name}.png`) });
       } finally {
         await context.close();
@@ -197,8 +225,11 @@ describe("browser: landing page and shared layout", () => {
   it("shows the example profile assembled and the map still when motion is reduced", async () => {
     const { context, page } = await openPage(DESKTOP, "/", { reducedMotion: "reduce" });
     try {
-      assert.equal((await gatherState(page)).p, 1, "assembled at the top of the page");
-      assert.equal((await gatherState(page)).answerOpacity, 1);
+      const state = await gatherState(page);
+      assert.equal(state.p, 1, "assembled at the top of the page");
+      assert.equal(state.pinned, false, "nothing is held or moved for someone who asks for less motion");
+      assert.equal(state.answerOpacity, 1);
+      assert.equal(state.sameLeft, true);
       const names = await page.evaluate(() => [".art-route", ".art-stop", ".art-dest", ".art-pulse"].map((s) => getComputedStyle(document.querySelector(s)).animationName));
       assert.deepEqual(names, ["none", "none", "none", "none"], "nothing on the map animates");
       assert.equal(await page.locator(".art-route").first().evaluate((el) => getComputedStyle(el).strokeDashoffset), "0px", "the route is simply drawn");

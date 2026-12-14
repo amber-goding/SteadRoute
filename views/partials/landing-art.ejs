@@ -8,13 +8,15 @@
 <svg class="hero-art" viewBox="0 0 1600 900" preserveAspectRatio="xMaxYMid slice" aria-hidden="true" focusable="false">
   <defs>
     <radialGradient id="art-glow-wide" cx="1330" cy="318" r="780" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#ff8a6b" stop-opacity=".16"/>
-      <stop offset="1" stop-color="#ff8a6b" stop-opacity="0"/>
+      <stop offset="0" stop-color="#b98cff" stop-opacity=".14"/>
+      <stop offset=".5" stop-color="#9b8cff" stop-opacity=".06"/>
+      <stop offset="1" stop-color="#9b8cff" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="art-glow-sun" cx="1330" cy="318" r="300" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#ffb48a" stop-opacity=".55"/>
-      <stop offset=".45" stop-color="#ff8a6b" stop-opacity=".16"/>
-      <stop offset="1" stop-color="#ff8a6b" stop-opacity="0"/>
+    <radialGradient id="art-glow-sun" cx="1330" cy="318" r="340" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffb48a" stop-opacity=".3"/>
+      <stop offset=".3" stop-color="#e79aa6" stop-opacity=".14"/>
+      <stop offset=".65" stop-color="#b58cf0" stop-opacity=".06"/>
+      <stop offset="1" stop-color="#9b8cff" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="art-spot-fade">
       <stop offset="0" stop-color="#fff"/>
@@ -53,7 +55,7 @@
   <circle class="art-fade" cx="1330" cy="318" r="780" fill="url(#art-glow-wide)"/>
   <use class="art-topo" href="#art-topo" stroke="#1e2448"/>
   <use class="art-topo art-topo--lit" href="#art-topo" stroke="#7068e0" mask="url(#art-spot-mask)"/>
-  <circle class="art-fade" cx="1330" cy="318" r="300" fill="url(#art-glow-sun)"/>
+  <circle class="art-fade" cx="1330" cy="318" r="340" fill="url(#art-glow-sun)"/>
   <g class="art-alts" fill="none" stroke="#3c4478" stroke-width="1.5" stroke-dasharray="3 7" stroke-linecap="round">
     <path d="M860 620C826 560 806 500 772 432"/>
     <path d="M1040 500c80 40 140 100 210 150"/>
