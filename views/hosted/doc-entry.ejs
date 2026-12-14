@@ -1,7 +1,9 @@
 <%- include("../partials/top") %>
 <section class="measure">
   <h1>Simulated DOC workstation entry</h1>
-  <p>This address stands in for an approved DOC workstation in the fictional demonstration.</p>
+  <div class="notice notice--simulated">
+    <p><strong>This is a simulation.</strong> This address stands in for an approved DOC workstation in the fictional demonstration. It is not a real DOC connection, and every account behind it is invented.</p>
+  </div>
 <% if (!locals.grants) { %>
   <p>Facility staff sign-in is not available here yet.</p>
 <% } else if (authorizedUntil) { %>

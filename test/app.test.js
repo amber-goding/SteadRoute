@@ -31,7 +31,8 @@ describe("pages and assets", () => {
     // Truthful status: fictional catalog, nothing confirmed, no sign-in.
     assert.match(html, /Fictional demonstration catalog\./);
     assert.match(html, /Nothing here has been confirmed by a housing provider or a corrections agency\./);
-    assert.doesNotMatch(html, /<script/i, "the homepage needs no script");
+    // Search works without script. The only script is the landing page's optional motion, loaded from this site and deferred; none is inline.
+    assert.deepEqual([...html.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]), ['<script src="/assets/js/landing.js" defer>']);
   });
 
   it("serves the stylesheet and icon with correct types", async () => {

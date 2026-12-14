@@ -9,6 +9,7 @@ import path from "node:path";
 import { chromium } from "playwright-core";
 import { startTestServer } from "../helpers.js";
 import { PROJECT_ROOT } from "../../src/config.js";
+import { ids } from "../../prisma/seed-data.js";
 
 const SHOTS = path.join(PROJECT_ROOT, "test-results", "browser");
 
@@ -123,8 +124,9 @@ describe("browser: keyboard and layout", () => {
     }
   });
 
+  // The program profile's source-evidence disclosure (the homepage no longer has one).
   it("opens and closes the disclosure with Enter and Space", async () => {
-    const { context, page } = await openPage(VIEWPORTS[2], "/");
+    const { context, page } = await openPage(VIEWPORTS[2], `/programs/${ids.programLocations.riverbend}`);
     try {
       const summary = page.locator("details.disclosure > summary");
       await summary.focus();

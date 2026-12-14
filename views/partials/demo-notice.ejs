@@ -1,11 +1,5 @@
 <% if (locals.catalogIsDemo) { %>
     <div class="notice demo-notice">
-      <p><strong>Fictional demonstration catalog.</strong> These programs and details are invented for testing and demonstration. Nothing here has been confirmed by a housing provider or a corrections agency.</p>
-<% if (locals.simulatedDate) { %>
-      <p>Listing freshness is checked as of <%= fmt.date(simulatedDate) %>, a fixed simulated date that keeps this demonstration the same whenever it runs.</p>
-<% } %>
-<% if (locals.referenceNotice) { %>
-      <p><%= referenceNotice %></p>
-<% } %>
+      <p><strong>Fictional demonstration catalog.</strong> These programs are invented for testing. Nothing here has been confirmed by a housing provider or a corrections agency.<% if (locals.simulatedDate) { %> Listing freshness is checked as of <%= fmt.date(simulatedDate) %>, a fixed simulated date.<% } %><% if (locals.referenceNotice) { %> <%= referenceNotice %><% } %></p>
     </div>
 <% } %>

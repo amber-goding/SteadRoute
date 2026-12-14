@@ -446,3 +446,36 @@ Amber subsequently approved the corrected plan. Both entries share one fictional
 
   It lists what is still missing (unconfirmed information, blank required questions), each linking to its field. It has no form and writes nothing. It says that documents and approval aren't available and nothing can be sent. While the listing isn't shown, it names no program and offers no edit links.
 - **Privacy.** Values travel only in POST bodies. Another participant's draft is a 404 on every new page. No staff, provider or reviewer page reads the new columns; only `src/participant/application-store.js` does (tested).
+
+## Visual system: Midnight Violet - December 14, 2026
+
+- **Owner selection.** Amber selected the Midnight Violet direction from the interactive previews reviewed in the design chat and asked for it to replace Wayfinder across the application, including a new landing page. This supersedes the December 3 Wayfinder selection. The Wayfinder concept previews under `docs/design-concepts/` stay as evidence and are not edited.
+- **Scope.** Typography, color, spacing and components change everywhere through the shared layout (`views/partials/top.ejs`, `bottom.ejs`) and `public/css/main.css`. Page structure, information hierarchy, workflows and access rules do not change. Database schemas, authentication and deployment settings are untouched.
+- **Tokens.** One source in `:root` of `main.css`; components use tokens and never raw hex values (tested in `test/design-tokens.test.js`).
+
+  | Role | Token | Value |
+  | --- | --- | --- |
+  | Page ground | `--color-bg` | `#0c0f1f` |
+  | Alternate band, filter panel | `--color-panel` | `#11152b` |
+  | Cards | `--color-surface` | `#151a36` |
+  | Inputs, raised rows | `--color-raised` | `#1a2041` |
+  | Text, muted text | `--color-text`, `--color-muted` | `#f1f2fa`, `#aeb3d0` |
+  | Links, link hover | `--color-link`, `--color-link-hover` | `#b5a9ff`, `#d6cfff` |
+  | The one action color | `--color-accent` (hover `#b5a9ff`, text `#0c0f1f`) | `#9b8cff` |
+  | Focus ring | `--color-focus` | `#4fe3b0` |
+  | Outlines, control outlines | `--color-border`, `--color-border-strong` | `#272e55`, `#6069ab` |
+  | Routes and confirmed facts | `--color-go`, `--color-go-text` | `#4fe3b0`, `#9ff0d2` |
+  | Unknown or unconfirmed | `--color-flag-bg`, `-border`, `-text` | `#2e2412`, `#ffb547`, `#ffd38a` |
+  | Error text | `--color-error` | `#ff9aa2` |
+
+- **Type.** Geist for text and Geist Mono for code, variable weight, served from `/assets/fonts` (SIL Open Font License, licenses beside the files). No outside font service is used: the content security policy allows none, and a visit is never reported to a third party. Headings are weight 600 with tight tracking; body text starts at 16 px.
+- **Components.**
+  - One violet primary button per screen; secondary buttons are outlined. Controls are at least 44 px high.
+  - Cards, panels and notices use the 16 px radius; buttons and inputs 10 px; pills and badges are fully round.
+  - Mint means a route or a confirmed fact. Amber means unknown or unconfirmed and always comes with words.
+  - The focus ring is a 3 px mint outline; on the violet closing band it is the dark ink, because mint would not show on violet.
+  - A page that needs an edge-to-edge band marks `fullBleed`; every other page keeps the 72 rem content column.
+- **Accessibility checks.** Every text pairing is at least 4.5:1 and every outline or ring at least 3:1 against the surfaces it sits on, computed from the tokens by `test/design-tokens.test.js`. Motion is CSS-only and switched off for people who ask for reduced motion; the one script (`public/js/landing.js`) only adds motion and a pointer light, and the page is complete without it.
+- **Landing page.** `/` is the search-first home page the PRD requires (section 10): one headline, the existing search form unchanged in fields and order, **Find housing** as its single primary action, and **Browse all programs** beside it. Below it, a short account of why limited information before release makes it hard to plan for costs, work, transportation, recovery and family, an example profile with invented details, three short steps, and a closing band. It makes no promise that an unbuilt workflow exists, and it carries no development label or feature list.
+- **Public copy.** Removed: the "Development build" label and footer line, the planned-feature list on the home page, and the repeated demonstration paragraphs (the local demo catalog's notice is now one paragraph). Kept: the hosted fictional-demonstration banner exactly as before, the "Fictional demonstration" label on each fictional listing, and the simulated-workstation banner and notice at the DOC entry.
+- **Not decided here.** A light variant, a sticky header and a settings page for display preferences. The dark theme is the only theme.

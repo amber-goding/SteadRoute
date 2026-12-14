@@ -118,7 +118,7 @@ describe("browser: waiting-period and intake filters", () => {
           await page.keyboard.type("86442");
           await page.keyboard.press("Tab");
           await page.keyboard.press("ArrowDown"); // 10 -> 25 miles
-          await tabUntil(page, (s) => s.text === "Search programs");
+          await tabUntil(page, (s) => s.text === "Find housing");
           await submitWithEnter(page);
           assert.equal((await cardTitles(page)).length, 4);
 
@@ -197,7 +197,7 @@ describe("browser: waiting-period and intake filters", () => {
           await page.keyboard.type("86442");
           await page.keyboard.press("Tab");
           await page.keyboard.press("ArrowDown"); // 10 -> 25 miles
-          await tabUntil(page, (s) => s.text === "Search programs");
+          await tabUntil(page, (s) => s.text === "Find housing");
           await submitWithEnter(page);
           assert.equal((await cardTitles(page)).length, 4);
 

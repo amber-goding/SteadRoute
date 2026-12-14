@@ -1,8 +1,19 @@
 # Build status
 
-Updated December 11, 2026.
+Updated December 13, 2026.
 
 ## Current handoff
+
+**Hosted web checkpoint (December 13).** `codex/railway-demo-release` is pushed at `d4c1677`. Amber reported the Railway web service Active and generated its HTTPS domain. Hosted browser behavior and the separate DOC service are still unverified. On Neon, the isolated provider draft start/save passed and preserved the published version. Amber's focused provider submission, independent publication and participant search check passed, and `steadroute_demo` was migrated, initialized and verified. The broader real PostgreSQL run had 340 passes and 120 failures; draft and publication HTTP errors, transaction timeouts, schema drift and the stale foundation fixture remain open. Hosted application review also needs the fictional application scenario enabled and rehearsed.
+
+**Next visible feature.** Build the public landing page and clean up outdated public copy on a separate feature branch. Keep a clear notice for hosted sample data and keep the existing authorization and hosted checks. Wayfinder is no longer the chosen design. Continue the housing application flow from exact-version consent through DOC review and provider delivery, then complete the remaining PRD workflows.
+
+**Midnight Violet landing page and shared visual system (Claude, December 14): implemented, unstaged, awaiting Codex review.**
+- Writer: Claude (Sonnet 5.5). Branch `codex/landing-and-public-ui`, from `d4c1677`. Amber's status edit above, the two untracked design-concept previews and `outputs/` were preserved.
+- New landing page at `/` (search-first, **Find housing** primary), the selected Midnight Violet tokens and Geist type (self-hosted), and one restyle of every shared component, so search, results, program profile, comparison, sign-in and the participant, provider, DOC and reviewer workspaces all take the new look. "Development build", the planned-feature list and repeated demonstration paragraphs are removed; the hosted banner and the DOC entry's simulated-workstation notice are kept.
+- Database schemas, authentication, deployment settings, routes' behavior and access rules were not touched. One route line passes the landing script to `/`.
+- Details, exact review steps, checks and limits are in [the next section](#midnight-violet-landing-page-and-visual-system-december-14-ready-for-review). The decision record is in [the decisions file](DECISIONS.md#visual-system-midnight-violet---december-14-2026).
+- Nothing was provisioned, deployed, sent, staged or committed.
 
 **Final Codex review — application review ready to commit on `codex/participant-application-review`.** Independently verified that reopening keeps prior confirmation as status, changed values require a fresh check, stale submissions clear checks, and an unchanged save preserves confirmation. `node --test --test-concurrency=1 test/application-information.test.js test/browser/application-information.test.js`: 10 passed, zero failed or skipped (PGlite and Chrome). See [the repair](#confirmation-repair-claude-december-11-a-fresh-tick-for-changed-information).
 
@@ -99,6 +110,61 @@ Active writer: Claude (Opus 5.5), H7 only (local three-workspace rehearsal). It 
 Amber approved a password-only exception for fictional DOC staff at the simulated facility workstation. Real DOC access policy, managed devices and network controls require agency approval. See [the access decision](DECISIONS.md#doc-facing-capstone-access---december-4-2026).
 
 Amber extended that exception to the one server-designated fictional administrator in the local enrollment demo, so invitations, approval and resets can be tested without an authenticator. See [the decision](DECISIONS.md#designated-demo-administrator-password-only-exception---december-4-2026).
+
+## Midnight Violet landing page and visual system (December 14, ready for review)
+
+Prompt: implement the owner's selected design (Midnight Violet) in the application, including a concise landing page whose primary action is **Find housing**, applied to search, results, program details, comparison, sign-in and the participant, provider, DOC and reviewer workspaces. Keep the accepted wireframes' information hierarchy, existing workflows and access rules. Remove "Development build", outdated feature lists and repeated demonstration wording; keep the hosted sample-data banner and the simulated-workstation notice at the DOC entry. Stop before committing, pushing or deploying.
+
+### What it does
+
+- **Landing page (`/`).** One headline, the existing search form with its fields and order unchanged (the PRD's search-first homepage), **Find housing** as its single primary button and **Browse all programs** beside it. Then a short account of why limited information before release makes it hard to plan for costs, work, transportation, recovery and family (five named areas), an example program profile with invented details whose six questions settle into one ruled card as the page scrolls, three short steps (Find, Compare, Plan with support) and a violet closing band whose **Find housing** returns to the search form. It claims nothing that is not built.
+- **One visual system.** Tokens, Geist type, buttons, cards, pills, notices, forms and focus rings in `public/css/main.css`, used by every page through `views/partials/top.ejs` and `bottom.ejs`. The rules are in [the decisions file](DECISIONS.md#visual-system-midnight-violet---december-14-2026).
+- **Copy removed.** The header "Development build" label and footer line, the home page's planned-feature list (which listed features that now exist), and the repeated demonstration paragraphs (the local demo catalog's notice is now one paragraph). **Kept:** the hosted "Fictional demonstration" banner exactly as before, the per-listing "Fictional demonstration" labels, the sign-in pages' "enter only demo account details" lines, and the DOC entry's simulated-workstation banner. The DOC entry also gains a notice block ("This is a simulation").
+- **Fonts.** Geist and Geist Mono (SIL Open Font License) are served from `public/fonts` with their licenses. The security policy allows no outside fonts, and a visit is never reported to a font service. Four variable-weight files, 84 KB in all, were copied from the `@fontsource-variable` packages at version 5.3.1; nothing was added to `package.json`.
+- **Motion.** CSS-only, off for people who ask for reduced motion. The one script, `public/js/landing.js`, only adds the profile's scroll settling and a pointer light on the map; the page is complete without it.
+- **Button name.** The home form's submit is now **Find housing** (was **Search programs**); the results page's **Apply filters** is unchanged. README, the rehearsal guide and the preview launcher's instructions were updated, and the launcher's toolbar and Overview page now use the new palette (colors only).
+
+### Review it locally
+
+1. **The whole application (Windows):** double-click **Open SteadRoute Preview.cmd**. Overview, Participant, Provider, DOC workstation and Reviewer all use the new design. In Participant choose **Find housing**, enter `86442`, and choose **Find housing** again; open **Canyon Path Residence**; compare two programs.
+2. **Landing, search, program details and comparison only:** run `npm run dev` and open `http://127.0.0.1:3000`. Scroll slowly to watch the example profile settle; move the mouse over the map; narrow the window to about 390 px to see the phone layout.
+3. The landing page also opens at `http://127.0.0.1:3000/#find-housing` to land on the search card.
+
+### Changed paths (all unstaged)
+
+- Modified: `public/css/main.css`, `views/partials/top.ejs`, `views/partials/bottom.ejs`, `views/partials/demo-notice.ejs`, `views/home.ejs`, `views/hosted/doc-entry.ejs`, `src/routes/search.js` (passes `landing.js` to `/`), `scripts/lib/workspace-browser.js` (colors and one instruction), `README.md`, `docs/LOCAL_REHEARSAL.md`, `docs/DECISIONS.md`, this file.
+- New: `views/partials/landing-art.ejs`, `public/js/landing.js`, `public/fonts/` (four fonts, two license files), `test/landing.test.js`, `test/design-tokens.test.js`, `test/browser/landing.test.js`.
+- Tests updated for the new headline, the **Find housing** button, the script-free assertion (now: exactly one external deferred script, none inline), the disclosure keyboard check (now on the program profile's source-evidence disclosure, because the home page no longer has one) and the DOC entry notice: `test/app.test.js`, `test/search-routes.test.js`, `test/hosted-profile.test.js`, `test/browser/pages.test.js`, and ten browser files that tab to or click the home button.
+- Untouched on purpose: `prisma/`, authentication, deployment settings, `docs/design-concepts/`, `outputs/`.
+
+### Checks actually run (Git Bash on Windows; PGlite 0.4.3, Chrome through playwright-core)
+
+| Check | Command or method | Result |
+| --- | --- | --- |
+| Syntax | `node scripts/check-syntax.js` | 244/244 files passed |
+| Route tests touching the home page and layout | `node --test --test-concurrency=1 test/app.test.js test/search-routes.test.js test/hosted-profile.test.js test/landing.test.js test/design-tokens.test.js test/program-routes.test.js test/comparison-routes.test.js` | 87 passed, 0 failed |
+| Full non-browser suite, default concurrency | `npm test` | 1,571 passed, 10 failed, 3 skipped. All ten were resource exhaustion on this 24-core machine ("Deriving bits failed", a WebAssembly out-of-memory abort, one timeout), in nine unrelated files |
+| The nine files that failed, alone | `node --test --test-concurrency=1` on those files | 184 passed, 0 failed, 1 skipped (PostgreSQL-only) |
+| Full browser suite (Chrome) | `node --test --test-concurrency=3 "test/browser/*.test.js"` | 157 passed, 0 failed, 0 skipped. Includes the landing-to-search journey, DOC workstation, hosted access and local rehearsal flows |
+| Tests around the last two tweaks | landing, design tokens, participant access, professional auth, staff and provider workspaces, HTTP and browser | 86 passed, 0 failed |
+| Contrast | `test/design-tokens.test.js`, from the stylesheet's own tokens | Every text pair at least 4.5:1, every outline and ring at least 3:1 (after lightening the control outline from `#5963a0` to `#6069ab`) |
+| Representative screens | Throwaway Chrome script against the preview launcher's own fictional data, in a separate folder that was deleted afterwards. Participant (workspace, planning, application, Your information, review, program), provider (start, overview, listing), DOC (queue, participant access, entry, closed), reviewer (forms, listings), sign-in pages | All 17 screens returned the expected status. At 1440 and 390 px: no horizontal overflow, no console or script error. The first 3 to 12 keyboard stops on each showed a solid ring of at least 2 px |
+
+New tests: `test/landing.test.js` (8: one headline, one primary button, field order, the form's real post to search, five planning areas, under 450 words, no unbuilt promise, no development label or repeated demo wording, one shared header and footer, no inline style or script, self-hosted fonts), `test/design-tokens.test.js` (5) and `test/browser/landing.test.js` (11: keyboard order and rings with and without JavaScript, the button on the first screen at 1440x900 and 1280x800, the closing link, the example profile's six questions never touching at six scroll points on desktop and phone, reduced motion, no JavaScript, and the shared look on four page types at two widths). One of them caught a real defect during the work: an up-and-down start pattern let two questions overlap mid-motion; the start positions now fan out evenly. A manual look at the first screen, the example profile at four scroll points, and the results, comparison and program pages was done from screenshots.
+
+### Limits (actual)
+
+- **Not seen on a real tablet or in Safari or Firefox.** Chrome only; desktop and phone widths were emulated. No screen reader was used. Keyboard order and visible focus were tested; the colors were checked by arithmetic (WCAG ratios), not by people.
+- **The hero's route and glow are decorative.** They are hidden from assistive technology; the meaning is in the headline and text. The pointer light needs a mouse.
+- **Example profile content is invented** and labeled so on the page. The "Bullhead City" example does not describe a real program.
+- **Local demo notice** still shows its one paragraph on the local demo catalog's pages; the hosted capstone shows only the banner (the notice is demo-catalog only, as before).
+- **Wording left as it was on purpose:** per-listing "Fictional demonstration" labels and sign-in "demo account" lines (required to keep fictional data visible), and "Filters for eligibility are planned for a later version." (accurate, and asserted by three filter tests).
+- **The full non-browser suite needs a lower concurrency on this 24-core machine.** At Node's default (23 files at once) ten tests in unrelated areas failed with "Deriving bits failed" and a WebAssembly out-of-memory abort; all nine files pass alone (`--test-concurrency=1`).
+- **Not verified:** the hosted Railway deployment (nothing was deployed), PostgreSQL-only tests (3 skipped, as before), real DOC tablet access.
+
+### Next
+
+Codex review of this checkpoint, then Amber's visual decisions after opening the preview. After that, continue the application flow (exact-version consent through DOC review and provider delivery).
 
 ## Your information and Review application (December 11, ready for review)
 

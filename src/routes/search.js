@@ -115,7 +115,7 @@ export function searchRouter({ catalog, placeIndex, saved }) {
   }
 
   router.get("/", saved.attach, (req, res) => {
-    res.render("home", { ...shared, pageTitle: null, values: formValuesFor(null), errors: [] });
+    res.render("home", { ...shared, pageTitle: null, values: formValuesFor(null), errors: [], scripts: ["/assets/js/landing.js"] });
   });
 
   // Browsing all of Arizona. Query parameters are ignored on purpose:

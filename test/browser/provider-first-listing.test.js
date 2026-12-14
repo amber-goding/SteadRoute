@@ -100,7 +100,7 @@ describe("browser: first-time provider listing publication", () => {
     // 5 miles is the first distance; Home selects it from the keyboard (type-ahead from 10 would reach 50).
     await press(page, page.locator("#radius"), "Home");
     assert.equal(await page.locator("#radius").inputValue(), "5");
-    await pressAndWait(page, page.getByRole("button", { name: "Search programs" }), /\/search$/);
+    await pressAndWait(page, page.getByRole("button", { name: "Find housing" }), /\/search$/);
     return page.locator("main").innerText();
   }
 

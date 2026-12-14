@@ -81,7 +81,7 @@ function addWorkspaceControls({ items, current, allowedOrigin, landing }) {
     bar.id = "preview-workspaces";
     bar.setAttribute("aria-label", "Demo workspaces");
     Object.assign(bar.style, {
-      position: "sticky", top: "0", zIndex: "100", background: "#132d29", color: "white",
+      position: "sticky", top: "0", zIndex: "100", background: "#151a36", color: "#f1f2fa", borderBottom: "1px solid #272e55",
       padding: "12px 16px", display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center",
       font: "600 15px system-ui, sans-serif",
     });
@@ -96,8 +96,8 @@ function addWorkspaceControls({ items, current, allowedOrigin, landing }) {
       button.type = "button";
       button.textContent = label;
       Object.assign(button.style, {
-        font: "inherit", color: "#132d29", background: id === current ? "#aee8d3" : "white",
-        padding: "8px 12px", border: "1px solid transparent", borderRadius: "6px", cursor: "pointer",
+        font: "inherit", color: "#0c0f1f", background: id === current ? "#9b8cff" : "#f1f2fa",
+        padding: "8px 12px", border: "1px solid transparent", borderRadius: "10px", cursor: "pointer",
       });
       if (id === current) button.setAttribute("aria-current", "true");
       button.addEventListener("click", async () => {
@@ -208,7 +208,7 @@ export async function openWorkspaceBrowser({ urls, state, headless = false, prep
     await home.exposeBinding("steadrouteOpenWorkspace", ({ page, frame }, id) =>
       page === home && frame === home.mainFrame() && frame.url() === "about:blank" ? open(id) : false);
     await home.setContent(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>SteadRoute preview</title></head>
-<body style="margin:0;background:#f3f7f5;color:#162d29;font:18px system-ui,sans-serif">
+<body style="margin:0;background:#0c0f1f;color:#f1f2fa;font:18px system-ui,sans-serif">
 <main style="max-width:680px;margin:10vh auto;padding:24px">
 <h1>Explore SteadRoute</h1>
 <p>Choose a workspace above. The first visit signs in with a fictional account. Keep this window open while you explore.</p>
@@ -216,7 +216,7 @@ export async function openWorkspaceBrowser({ urls, state, headless = false, prep
 <h2>Try an application draft</h2>
 ${example ? `<p id="example-status">${escapeHtml(example.message)}</p>` : ""}
 <ol>
-<li>Choose <strong>Participant</strong>, then <strong>Find housing</strong> and <strong>Search</strong>.</li>
+<li>Choose <strong>Participant</strong>, open <strong>Find housing</strong> in the header, enter <strong>86442</strong> and choose <strong>Find housing</strong> under the search fields.</li>
 <li>Open <strong>Canyon Path Residence</strong> and choose <strong>Start application</strong> under Questions and applications.</li>
 <li>Read the questions, choose <strong>Start application</strong>, answer some of them and choose <strong>Save draft</strong>. Required questions can stay blank.</li>
 <li>Go back to <strong>My workspace</strong>: the draft is under <strong>My applications</strong>. Choose <strong>Continue application</strong> to resume it.</li>

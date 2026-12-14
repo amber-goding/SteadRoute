@@ -110,7 +110,7 @@ describe("browser: program profiles", () => {
     await page.keyboard.press("Tab");
     await page.keyboard.press("Space");
     assert.equal(await page.locator("#unknownCost").isChecked(), true);
-    await tabUntil(page, (s) => s.text === "Search programs");
+    await tabUntil(page, (s) => s.text === "Find housing");
     await submitWithEnter(page);
   }
 

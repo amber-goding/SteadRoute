@@ -96,7 +96,7 @@ Authorize the DOC profile as usual (step 2 below) before using its button. The s
 
 **2. Participant (SR Participant)**
 
-1. Choose **Find housing**. Enter ZIP `86442`, choose **Within 25 miles**, then **Search programs**.
+1. Choose **Find housing**. Enter ZIP `86442`, choose **Within 25 miles**, then **Find housing** under the search fields.
 2. Under **Longest wait you would accept after arrival**, enter `14` in **Visitors, in days**, then **Apply filters**. Canyon Path Residence and Riverbend Transition House appear.
 3. Choose **Compare** on both, then **Compare selected**. Visitors: Canyon Path is **Allowed after 7 days**, Riverbend **Allowed after 14 days**. Choose **Back to results**.
 4. Choose **Save** on Canyon Path: "Saved Canyon Path Residence." On a repeat run it may already show **Remove**; leave it saved.

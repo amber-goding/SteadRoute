@@ -55,7 +55,7 @@ describe("search pages", () => {
 
   it("offers a POST search form on the homepage with honest location, cost and freshness guidance", async () => {
     const { html } = await get(server, "/");
-    assert.match(html, /<h1>Find housing that supports your next steps<\/h1>/);
+    assert.match(html, /<h1 id="home-heading">Choose where your next chapter begins\.<\/h1>/);
     assert.match(html, /<form class="search-form search-form--home" action="\/search" method="post"/);
     assert.match(html, /<label class="field__label" for="place">Destination city or ZIP code<\/label>/);
     assert.match(html, /<label class="field__label" for="radius">Within<\/label>/);

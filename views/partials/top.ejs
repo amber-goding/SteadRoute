@@ -6,7 +6,10 @@
   <title><%= locals.pageTitle ? `${locals.pageTitle} · SteadRoute` : "SteadRoute" %></title>
   <meta name="description" content="SteadRoute helps people preparing for release compare Arizona reentry housing programs.">
   <meta name="robots" content="noindex">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0c0f1f">
   <link rel="icon" href="/assets/images/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/assets/css/main.css">
 </head>
 <body>
@@ -24,7 +27,18 @@
 <% } %>
   <header class="site-header">
     <div class="wrap site-header__inner">
-      <a class="wordmark" href="/">SteadRoute</a>
+      <a class="wordmark" href="/">
+        <svg class="wordmark__mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <defs>
+            <linearGradient id="mark-route" x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0" stop-color="#4fe3b0"/>
+              <stop offset="1" stop-color="#ffb48a"/>
+            </linearGradient>
+          </defs>
+          <rect x=".75" y=".75" width="30.5" height="30.5" rx="9" fill="#151a36" stroke="#5963a0" stroke-width="1.5"/>
+          <path d="M8 23.5c3.5 0 4.5-5.5 8-5.5s4.5-5.5 8-7" fill="none" stroke="url(#mark-route)" stroke-width="2.4" stroke-linecap="round"/>
+          <circle cx="24" cy="10.5" r="2.6" fill="#ffb48a"/>
+        </svg>SteadRoute</a>
       <nav class="site-nav" aria-label="Main">
 <% if (locals.publicSearch !== false) { %>
         <a class="site-nav__link" href="/"<% if (locals.currentSection === "search") { %> aria-current="page"<% } %>>Find housing</a>
@@ -36,7 +50,6 @@
           <a class="site-nav__link" href="/participant#saved-programs">Saved programs<span class="saved-count" aria-hidden="true"><%= saved.count %></span><span class="visually-hidden">: <%= saved.count %></span></a>
         <% } %>
       </nav>
-      <p class="build-label">Development build</p>
     </div>
   </header>
-  <main id="main" class="wrap" tabindex="-1">
+  <main id="main" class="<%= locals.fullBleed ? "main--bleed" : "wrap" %>" tabindex="-1">

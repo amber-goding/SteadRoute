@@ -1,34 +1,91 @@
 /*
-  Provisional SteadRoute styles.
-  Neutral and accessible on purpose: this is not a selected visual direction.
-  The owner chooses among the existing concepts after the core research
-  journey works; these tokens will be replaced then.
+  SteadRoute visual system: Midnight Violet, selected by the owner on December 14, 2026.
+  A calm dark ground, Geist type, one violet action color, mint for routes and confirmed
+  facts, and amber for anything unknown or unconfirmed. The tokens below are the single
+  source for color, type, shape and spacing; components use them and never raw values.
+  Tokens and component rules are recorded in docs/DECISIONS.md. Every text and outline
+  pairing was checked for WCAG contrast.
 */
 
+/* Geist and Geist Mono (SIL Open Font License, see /assets/fonts). Served from this
+   site only: the content security policy allows no outside fonts, and a visit to this
+   site is never reported to a font service. */
+@font-face {
+  font-family: "Geist";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/assets/fonts/geist-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Geist";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/assets/fonts/geist-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/assets/fonts/geist-mono-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/assets/fonts/geist-mono-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root {
-  color-scheme: light;
-  --color-bg: #f7f7f5;
-  --color-surface: #ffffff;
-  --color-panel: #eef2f6;
-  --color-text: #1d2329;
-  --color-muted: #47525d;
-  --color-link: #1a4d8f;
-  --color-link-hover: #123a6c;
-  --color-focus: #1a4d8f;
-  --color-border: #c9ced3;
-  --color-border-strong: #5f6b76;
-  --color-notice-bg: #eef2f6;
-  --color-error: #b3261e;
-  --color-flag-bg: #fff4d6;
-  --color-flag-border: #8a5a00;
-  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+  color-scheme: dark;
+  /* Ground, from the page to the most raised surface. */
+  --color-bg: #0c0f1f;
+  --color-panel: #11152b;
+  --color-surface: #151a36;
+  --color-raised: #1a2041;
+  /* Text and links. */
+  --color-text: #f1f2fa;
+  --color-muted: #aeb3d0;
+  --color-link: #b5a9ff;
+  --color-link-hover: #d6cfff;
+  /* The one action color, and the focus ring. */
+  --color-accent: #9b8cff;
+  --color-accent-hover: #b5a9ff;
+  --color-on-accent: #0c0f1f;
+  --color-on-accent-hover: #1c2145;
+  --color-focus: #4fe3b0;
+  /* Outlines. The strong one marks controls and meets 3:1 against every surface. */
+  --color-border: #272e55;
+  --color-border-strong: #6069ab;
+  /* Mint marks routes and confirmed facts. */
+  --color-go: #4fe3b0;
+  --color-go-text: #9ff0d2;
+  /* Notices, errors and flags. Amber means unknown or unconfirmed. */
+  --color-notice-bg: #151a36;
+  --color-error: #ff9aa2;
+  --color-flag-bg: #2e2412;
+  --color-flag-border: #ffb547;
+  --color-flag-text: #ffd38a;
+  --font-body: "Geist", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "Cascadia Mono", Consolas, "Liberation Mono", monospace;
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 1rem;
   --space-4: 1.5rem;
   --space-5: 2.5rem;
-  --radius: 6px;
+  --radius: 10px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
   --target-min: 44px;
   --measure: 46rem;
   --page: 72rem;
@@ -53,6 +110,8 @@ body {
   font-size: clamp(1rem, 0.95rem + 0.25vw, 1.125rem);
   line-height: 1.6;
   overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 .wrap {
@@ -69,8 +128,11 @@ body {
 h1,
 h2,
 h3 {
-  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
   margin: 0 0 var(--space-3);
+  text-wrap: balance;
 }
 
 h1 {
@@ -93,7 +155,8 @@ ol {
 
 a {
   color: var(--color-link);
-  text-underline-offset: 0.15em;
+  text-decoration-thickness: 0.08em;
+  text-underline-offset: 0.18em;
 }
 
 a:hover {
@@ -149,7 +212,7 @@ code {
 }
 
 .site-header {
-  background: var(--color-surface);
+  background: var(--color-bg);
   border-bottom: 1px solid var(--color-border);
 }
 
@@ -164,48 +227,60 @@ code {
 .wordmark {
   display: inline-flex;
   align-items: center;
+  gap: 0.625rem;
   min-height: var(--target-min);
   color: var(--color-text);
   font-size: 1.25rem;
-  font-weight: 700;
-  letter-spacing: 0.01em;
+  font-weight: 600;
+  letter-spacing: -0.02em;
   text-decoration: none;
 }
 
 .wordmark:hover {
-  color: var(--color-link);
+  color: var(--color-link-hover);
+}
+
+.wordmark__mark {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
 }
 
 .site-nav {
+  display: flex;
   flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
 }
 
 .site-nav__link {
   display: inline-flex;
   align-items: center;
   min-height: var(--target-min);
-  font-weight: 600;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  color: var(--color-muted);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.site-nav__link:hover {
+  background: rgb(255 255 255 / 0.07);
+  color: var(--color-text);
 }
 
 .site-nav__link[aria-current="page"] {
+  background: var(--color-raised);
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
   color: var(--color-text);
-  text-decoration-thickness: 3px;
 }
 
-.build-label {
-  margin: 0;
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  color: var(--color-muted);
-  font-size: 0.875rem;
-}
-
-/* Hosted fictional demonstration only: shown above the header on every page. */
+/* Hosted fictional demonstration only: a slim line above the header on every page. */
 .fictional-banner {
   background: var(--color-flag-bg);
-  border-bottom: 2px solid var(--color-flag-border);
-  color: var(--color-text);
+  border-bottom: 1px solid var(--color-flag-border);
+  color: var(--color-flag-text);
+  font-size: 0.9375rem;
 }
 
 .fictional-banner p {
@@ -213,8 +288,17 @@ code {
   padding-block: var(--space-2);
 }
 
+.fictional-banner strong {
+  color: var(--color-text);
+}
+
 main {
   padding-block: var(--space-5);
+}
+
+/* The landing page runs edge to edge and sets its own bands. */
+.main--bleed {
+  padding-block: 0;
 }
 
 .section {
@@ -230,8 +314,20 @@ main {
   margin-block: var(--space-4);
   padding: var(--space-3) var(--space-4);
   background: var(--color-notice-bg);
-  border-left: 4px solid var(--color-link);
-  border-radius: 0 var(--radius) var(--radius) 0;
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--color-accent);
+  border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+}
+
+/* The simulated-workstation notice at the fictional DOC entry. */
+.notice--simulated {
+  background: var(--color-flag-bg);
+  border-color: var(--color-flag-border);
+  color: var(--color-flag-text);
+}
+
+.notice--simulated strong {
+  color: var(--color-text);
 }
 
 .notice > :last-child {
@@ -257,7 +353,7 @@ main {
   margin-top: var(--space-4);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
 }
 
 .disclosure summary {
@@ -295,7 +391,8 @@ main {
   margin-bottom: var(--space-3);
 }
 
-.field__label {
+.field__label,
+.field > label:not(.checkbox-label) {
   display: block;
   margin-bottom: var(--space-1);
   font-weight: 600;
@@ -321,9 +418,20 @@ main {
   padding: var(--space-2) var(--space-3);
   border: 2px solid var(--color-border-strong);
   border-radius: var(--radius);
-  background: var(--color-surface);
+  background: var(--color-raised);
   color: var(--color-text);
   font: inherit;
+  font-weight: 400;
+}
+
+.input::placeholder {
+  color: var(--color-muted);
+  opacity: 1;
+}
+
+.field > label .input,
+.field > label .select {
+  margin-top: var(--space-1);
 }
 
 .field--error .input,
@@ -359,7 +467,7 @@ main {
   width: 1.5rem;
   height: 1.5rem;
   margin: 0.6rem 0 0;
-  accent-color: var(--color-link);
+  accent-color: var(--color-accent);
 }
 
 .checkbox-label {
@@ -388,41 +496,76 @@ main {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: var(--space-2);
   min-height: var(--target-min);
   padding: var(--space-2) var(--space-4);
-  border: 2px solid var(--color-text);
+  border: 2px solid transparent;
   border-radius: var(--radius);
   font: inherit;
   font-weight: 600;
+  letter-spacing: -0.005em;
   text-decoration: none;
   cursor: pointer;
+  transition: background-color 0.2s, border-color 0.2s, box-shadow 0.2s;
 }
 
+/* One primary action per screen. */
 .button--primary {
-  background: var(--color-text);
-  color: #ffffff;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
 }
 
 .button--primary:hover {
-  background: #000000;
-  color: #ffffff;
+  background: var(--color-accent-hover);
+  color: var(--color-on-accent);
+  box-shadow: 0 10px 30px -10px rgb(155 140 255 / 0.6);
 }
 
 .button--secondary {
-  background: var(--color-surface);
+  background: transparent;
+  border-color: var(--color-border-strong);
   color: var(--color-text);
 }
 
 .button--secondary:hover {
-  color: var(--color-link-hover);
-  border-color: var(--color-link-hover);
+  background: rgb(255 255 255 / 0.06);
+  border-color: var(--color-link);
+  color: var(--color-text);
+}
+
+.button--large {
+  min-height: 3.25rem;
+  padding-inline: var(--space-5);
+  font-size: 1.0625rem;
+}
+
+/* A dark button for the violet band. */
+.button--inverse {
+  background: var(--color-on-accent);
+  color: var(--color-accent);
+}
+
+.button--inverse:hover {
+  background: var(--color-on-accent-hover);
+  color: var(--color-accent-hover);
+}
+
+.button svg {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .error-summary {
   margin-block: var(--space-4);
   padding: var(--space-3) var(--space-4);
-  border: 4px solid var(--color-error);
-  border-radius: var(--radius);
+  border: 3px solid var(--color-error);
+  border-radius: var(--radius-lg);
   background: var(--color-surface);
 }
 
@@ -437,21 +580,6 @@ main {
 
 .error-summary > :last-child {
   margin-bottom: 0;
-}
-
-/* Home page: place, distance and budget side by side on wide screens. */
-@media (min-width: 48rem) {
-  .search-form--home .search-fields {
-    display: grid;
-    grid-template-columns: 2fr 1fr 1fr;
-    column-gap: var(--space-3);
-    align-items: end;
-  }
-
-  .search-form--home .field--check,
-  .search-form--home .search-fields__notes {
-    grid-column: 1 / -1;
-  }
 }
 
 /* ---------- Results ---------- */
@@ -501,7 +629,8 @@ main {
 .search-form--panel {
   padding: var(--space-3) var(--space-4);
   background: var(--color-panel);
-  border-radius: var(--radius);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
 }
 
 .search-form__heading {
@@ -632,7 +761,7 @@ main {
   padding: var(--space-3) var(--space-4);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
 }
 
 .result-card__header {
@@ -649,10 +778,12 @@ main {
 
 .badge {
   margin: 0;
-  padding: 0 var(--space-2);
+  padding: 0.0625rem 0.75rem;
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
+  background: var(--color-raised);
   font-size: 0.875rem;
+  font-weight: 500;
 }
 
 .result-card__meta {
@@ -664,6 +795,8 @@ main {
   padding: var(--space-2) var(--space-3);
   background: var(--color-flag-bg);
   border-left: 4px solid var(--color-flag-border);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  color: var(--color-flag-text);
   font-weight: 600;
 }
 
@@ -725,8 +858,9 @@ main {
 .comparison-panel {
   margin-block: 0 1rem;
   padding: 1rem;
-  border: 1px solid currentColor;
-  border-radius: 0.5rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
 }
 
 .comparison-panel h2,
@@ -760,7 +894,7 @@ main {
 
 .comparison-topic {
   padding-block: 1rem;
-  border-top: 1px solid currentColor;
+  border-top: 1px solid var(--color-border);
 }
 
 .comparison-columns {
@@ -881,14 +1015,16 @@ main {
   min-height: var(--target-min);
   padding: var(--space-1) var(--space-3);
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
   background: var(--color-surface);
-  font-weight: 600;
+  color: var(--color-text);
+  font-weight: 500;
   text-decoration: none;
 }
 
 .section-nav__link:hover {
-  text-decoration: underline;
+  background: var(--color-raised);
+  color: var(--color-text);
 }
 
 .profile-section {
@@ -941,10 +1077,11 @@ main {
 
 .tag {
   display: inline-block;
-  padding: 0 var(--space-2);
+  padding: 0.0625rem 0.75rem;
   border: 1px solid var(--color-flag-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
   background: var(--color-flag-bg);
+  color: var(--color-flag-text);
   font-size: 0.875rem;
   font-weight: 600;
 }
@@ -1036,7 +1173,7 @@ main {
   padding: var(--space-3) var(--space-4);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
 }
 
 .staff-row__name {
@@ -1112,11 +1249,11 @@ main {
   min-width: 1.5rem;
   margin-left: var(--space-2);
   padding: 0 var(--space-2);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius);
-  background: var(--color-surface);
-  color: var(--color-text);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
   font-size: 0.875rem;
+  font-weight: 600;
   line-height: 1.5rem;
   text-align: center;
 }
@@ -1129,7 +1266,8 @@ main {
 .saved-notice {
   margin: var(--space-3) 0 0;
   padding: var(--space-2) var(--space-3);
-  border-left: 4px solid var(--color-link);
+  border-left: 4px solid var(--color-accent);
+  border-radius: 0 var(--radius) var(--radius) 0;
   background: var(--color-notice-bg);
   font-weight: 600;
 }
@@ -1168,7 +1306,7 @@ main {
 .saved-list__item {
   padding: var(--space-3);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--color-surface);
 }
 
@@ -1231,7 +1369,7 @@ textarea.input {
   margin-block: var(--space-3);
   padding: var(--space-3);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
 }
 
 .question-saved__title {
@@ -1266,7 +1404,7 @@ textarea.input {
   margin-block: var(--space-3);
   padding: var(--space-3);
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--color-surface);
 }
 
@@ -1292,6 +1430,11 @@ textarea.input {
   margin: 0;
 }
 
+/* Session buttons and other one-button forms stacked in a content section keep a gap. */
+.measure > form + form {
+  margin-top: var(--space-2);
+}
+
 .questions h2:focus:not(:focus-visible),
 .applications h2:focus:not(:focus-visible) {
   outline: none;
@@ -1310,8 +1453,9 @@ textarea.input {
 .form-preview__item {
   margin-block: var(--space-3);
   padding: var(--space-3);
-  border: 1px solid var(--color-border, #c9c9c9);
-  border-radius: var(--radius);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
 }
 
 .form-preview__prompt {
@@ -1322,7 +1466,7 @@ textarea.input {
 
 .form-preview__meta {
   margin-block: var(--space-1);
-  color: var(--color-muted, inherit);
+  color: var(--color-muted);
 }
 
 .form-preview__item .form-actions {
@@ -1418,4 +1562,562 @@ textarea.input {
 
 .application-review .profile-facts dd {
   overflow-wrap: anywhere;
+}
+
+/* ---------- Landing page ---------- */
+
+/* The hero: a contour map with one route behind the headline and the search. */
+.hero {
+  --art-h: clamp(15rem, 58vw, 26rem);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.hero-art {
+  display: block;
+  width: 100%;
+  height: var(--art-h);
+}
+
+/* On narrow screens the map sits above the text and fades into the page. */
+.hero::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: var(--art-h);
+  background: linear-gradient(180deg, transparent 55%, var(--color-bg) 100%);
+  pointer-events: none;
+}
+
+.hero__body {
+  position: relative;
+  display: grid;
+  gap: var(--space-4);
+  padding-block: var(--space-2) var(--space-5);
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin: 0 0 var(--space-2);
+  color: var(--color-muted);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.eyebrow__dot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--color-go);
+  box-shadow: 0 0 0 0.25rem rgb(79 227 176 / 0.16);
+}
+
+.hero h1 {
+  margin-bottom: var(--space-2);
+  font-size: clamp(2.5rem, 1.55rem + 4.4vw, 4rem);
+  line-height: 1.04;
+  letter-spacing: -0.035em;
+}
+
+.hero__lede {
+  max-width: 34rem;
+  margin: 0;
+  color: var(--color-muted);
+  font-size: clamp(1.0625rem, 1rem + 0.4vw, 1.3125rem);
+  line-height: 1.55;
+}
+
+.hero__find {
+  scroll-margin-top: var(--space-4);
+  padding: var(--space-4);
+  background: rgb(21 26 54 / 0.94);
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  box-shadow: 0 30px 60px -30px rgb(0 0 0 / 0.8);
+}
+
+/* The fields join the form's own grid so the notes can follow the buttons. */
+.search-form--home {
+  display: grid;
+  gap: 0 var(--space-3);
+  align-items: end;
+}
+
+.search-form--home .search-fields {
+  display: contents;
+}
+
+.search-form--home .form-actions {
+  order: 5;
+  margin-block: var(--space-2) 0;
+}
+
+.search-form--home .search-fields__notes {
+  order: 6;
+  margin-top: var(--space-3);
+}
+
+.search-form--home .search-fields__notes .field__hint {
+  font-size: 0.875rem;
+}
+
+@media (min-width: 40rem) {
+  .search-form--home {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.15fr);
+  }
+
+  .search-form--home .field--check,
+  .search-form--home .form-actions,
+  .search-form--home .search-fields__notes {
+    grid-column: 1 / -1;
+  }
+}
+
+.hero__find .notice {
+  margin: var(--space-3) 0 0;
+  padding: var(--space-2) var(--space-3);
+  font-size: 0.9375rem;
+}
+
+.hero__find .notice p {
+  margin-bottom: var(--space-1);
+}
+
+@media (min-width: 64rem) {
+  .hero {
+    display: flex;
+    align-items: center;
+    min-height: 40rem;
+  }
+
+  .hero-art {
+    position: absolute;
+    inset: 0;
+    z-index: -2;
+    height: 100%;
+  }
+
+  /* Text stays on a calm ground; the map shows on the right and fades at the foot. */
+  .hero::before {
+    inset: 0;
+    z-index: -1;
+    height: auto;
+    background:
+      linear-gradient(180deg, transparent 82%, var(--color-bg) 100%),
+      linear-gradient(90deg, rgb(12 15 31 / 0.96) 0, rgb(12 15 31 / 0.82) 36%, rgb(12 15 31 / 0) 62%);
+  }
+
+  .hero__body {
+    gap: var(--space-3);
+    width: 100%;
+    padding-block: 2.5rem 4rem;
+  }
+
+  .hero__copy {
+    max-width: 48rem;
+  }
+
+  .hero__find {
+    max-width: 40rem;
+  }
+}
+
+/* The map's motion. Without a preference to reduce it, the map draws itself;
+   with one, it simply appears drawn. */
+.art-route {
+  stroke-dasharray: 1 1;
+}
+
+.art-stop,
+.art-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.art-pulse {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .art-topo,
+  .art-fade {
+    animation: art-fade 1.6s ease-out both;
+  }
+
+  .art-route {
+    animation: art-draw 2.6s 0.3s cubic-bezier(0.65, 0, 0.35, 1) both;
+  }
+
+  .art-stop {
+    animation: art-pop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+  }
+
+  .art-stop:nth-child(1) { animation-delay: 1.25s; }
+  .art-stop:nth-child(2) { animation-delay: 1.55s; }
+  .art-stop:nth-child(3) { animation-delay: 1.8s; }
+  .art-stop:nth-child(4) { animation-delay: 2.05s; }
+
+  .art-alts {
+    animation: art-fade 1.2s 2.1s ease-out both;
+  }
+
+  .art-dest {
+    animation: art-fade 1s 2.4s ease-out both;
+  }
+
+  .art-pulse {
+    animation: art-pulse 3.2s 3s ease-out infinite;
+  }
+}
+
+@keyframes art-fade {
+  from { opacity: 0; }
+}
+
+@keyframes art-draw {
+  from { stroke-dashoffset: 1; }
+}
+
+@keyframes art-pop {
+  from { opacity: 0; transform: scale(0.3); }
+}
+
+@keyframes art-pulse {
+  0% { opacity: 0.7; transform: scale(1); }
+  80%, 100% { opacity: 0; transform: scale(2.6); }
+}
+
+/* Content bands. */
+.band {
+  padding-block: clamp(3.5rem, 8vw, 7rem);
+}
+
+.band--alt {
+  background: var(--color-panel);
+}
+
+.band h2 {
+  max-width: 20ch;
+  margin: 0;
+  font-size: clamp(2rem, 1.2rem + 2.8vw, 3.25rem);
+  line-height: 1.06;
+  letter-spacing: -0.03em;
+}
+
+.band__intro {
+  display: grid;
+  gap: var(--space-3) var(--space-5);
+  align-items: end;
+}
+
+@media (min-width: 56rem) {
+  .band__intro {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  }
+}
+
+.band__lede {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: clamp(1.0625rem, 1rem + 0.35vw, 1.25rem);
+  line-height: 1.55;
+}
+
+.areas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.area {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.5rem 1rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+  font-weight: 500;
+}
+
+.area svg {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none;
+  stroke: var(--color-go-text);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The example profile. Its six questions start in two tidy columns and settle
+   into the card's rows. --p runs from 0 (apart) to 1 (assembled); without the
+   script it stays at 1, so the card is simply shown complete. */
+.gather {
+  --p: 1;
+  container: gather / inline-size;
+  position: relative;
+  margin-top: var(--space-5);
+  padding-block: var(--space-3);
+}
+
+.gather__card {
+  position: relative;
+  max-width: 45rem;
+  margin-inline: auto;
+  padding: 1.375rem;
+}
+
+.gather__card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 22px;
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 1px var(--color-border), 0 40px 80px -30px rgb(0 0 0 / 0.7);
+  opacity: clamp(0, calc((var(--p) - 0.5) * 3), 1);
+}
+
+.gather__head {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.125rem 0.25rem 1.125rem;
+  opacity: clamp(0, calc((var(--p) - 0.55) * 3), 1);
+}
+
+.gather__name {
+  display: block;
+  font-size: 1.1875rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.gather__meta {
+  display: block;
+  color: var(--color-muted);
+  font-size: 0.9375rem;
+}
+
+.gather__fresh {
+  padding: 0.125rem 0.75rem;
+  border-radius: var(--radius-pill);
+  background: rgb(79 227 176 / 0.14);
+  color: var(--color-go-text);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.gather__rows {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gather__row {
+  --w0: 260px;
+  --ch: 52px;
+  --d: 0;
+  --e: clamp(0, calc((var(--p) - var(--d)) * 1.35), 1);
+  --s: calc(var(--e) * var(--e) * (3 - 2 * var(--e)));
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: calc(var(--w0) + (100% - var(--w0)) * var(--s));
+  height: var(--ch);
+  padding: 0 1rem;
+  transform: translate(calc(var(--sx, 0px) * (1 - var(--s))), calc(var(--sy, 0px) * (1 - var(--s)))) rotate(calc(var(--sr, 0) * 1deg * (1 - var(--s))));
+  will-change: transform;
+}
+
+/* The box is only there while the question is apart; it dissolves into a ruled row. */
+.gather__row::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 12px;
+  background: var(--color-raised);
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
+  opacity: clamp(0, calc(1 - var(--s) * 1.5), 1);
+}
+
+.gather__row::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -5px;
+  height: 1px;
+  background: var(--color-border);
+  opacity: clamp(0, calc((var(--s) - 0.55) * 2.2), 1);
+}
+
+.gather__row:last-child::after {
+  display: none;
+}
+
+.gather__row:nth-child(1) { --d: 0; }
+.gather__row:nth-child(2) { --d: 0.07; }
+.gather__row:nth-child(3) { --d: 0.13; }
+.gather__row:nth-child(4) { --d: 0.1; }
+.gather__row:nth-child(5) { --d: 0.19; }
+.gather__row:nth-child(6) { --d: 0.15; }
+
+.gather__q {
+  flex: none;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.gather__a {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  opacity: clamp(0, calc((var(--e) - 0.68) * 4), 1);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gather__a--unknown {
+  color: var(--color-flag-text);
+}
+
+@container gather (max-width: 620px) {
+  .gather__card {
+    padding: 1rem;
+  }
+
+  .gather__row {
+    --w0: 190px;
+    --ch: 68px;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0.125rem;
+  }
+
+  .gather__a {
+    width: 100%;
+    text-align: left;
+  }
+}
+
+.gather__note {
+  margin: var(--space-2) 0 0;
+  color: var(--color-muted);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+/* Three steps. */
+.steps {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-5) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 48rem) {
+  .steps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.step {
+  display: grid;
+  gap: 0.75rem;
+  align-content: start;
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.step h3 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.step p {
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.step__icon {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 12px;
+  background: var(--color-raised);
+}
+
+.step__icon svg {
+  width: 1.5rem;
+  height: 1.5rem;
+  fill: none;
+  stroke: var(--color-go-text);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The closing band: the one violet field on the page. */
+.cta-band {
+  position: relative;
+  overflow: hidden;
+  padding-block: clamp(3rem, 7vw, 5.5rem);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.cta-band__art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.cta-band__inner {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.cta-band h2 {
+  max-width: 16ch;
+  margin: 0;
+  color: var(--color-on-accent);
+  font-size: clamp(2rem, 1.2rem + 2.8vw, 3.25rem);
+  line-height: 1.06;
+  letter-spacing: -0.03em;
+}
+
+/* The mint ring would not stand out on violet, so the band uses the dark ink. */
+.cta-band :focus-visible {
+  outline-color: var(--color-on-accent);
 }

@@ -189,7 +189,7 @@ it("browser: the presenter walkthrough runs through npm run demo:rehearse on one
   await p.getByRole("link", { name: "Find housing" }).first().click();
   await p.getByLabel("Destination city or ZIP code").fill("86442");
   await p.getByLabel("Within").selectOption("25");
-  await p.getByRole("button", { name: "Search programs" }).click();
+  await p.getByRole("button", { name: "Find housing" }).click();
   await applyVisitors(14);
   assert.deepEqual(await titles(p), ["Canyon Path Residence", "Riverbend Transition House"]);
   assert.ok(await noOverflow(p), "results fit the tablet view");
@@ -314,7 +314,7 @@ it("browser: the presenter walkthrough runs through npm run demo:rehearse on one
   await q.getByRole("link", { name: "Find housing" }).first().click();
   await q.getByLabel("Destination city or ZIP code").fill("86442");
   await q.getByLabel("Within").selectOption("25");
-  await q.getByRole("button", { name: "Search programs" }).click();
+  await q.getByRole("button", { name: "Find housing" }).click();
   await q.locator("#waitVisitors").fill("7");
   await q.getByRole("button", { name: "Apply filters" }).click();
   assert.deepEqual(await titles(q), ["Canyon Path Residence"], "back at 7 days, ready for another 7-to-12 run");

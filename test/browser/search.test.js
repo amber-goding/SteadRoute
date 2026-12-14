@@ -127,7 +127,7 @@ describe("browser: housing search", () => {
         assert.equal((await focused(page)).id, "unknownCost");
         await page.keyboard.press("Tab");
         const submit = await focused(page);
-        assert.equal(submit.text, "Search programs");
+        assert.equal(submit.text, "Find housing");
         assert.ok(submit.outline, "submit button shows a focus outline");
         await submitWithEnter(page);
 

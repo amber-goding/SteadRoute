@@ -116,7 +116,7 @@ describe("browser: household and family filters", () => {
           await page.keyboard.type("86442");
           await page.keyboard.press("Tab");
           await page.keyboard.press("ArrowDown"); // 10 -> 25 miles
-          await tabUntil(page, (s) => s.text === "Search programs");
+          await tabUntil(page, (s) => s.text === "Find housing");
           await submitWithEnter(page);
 
           // Visits within 7 days: Canyon Path.

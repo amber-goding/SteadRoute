@@ -29,7 +29,7 @@ Search reads from a catalog source chosen by `CATALOG_SOURCE`: `demo` (the ficti
 
 ### Try it
 
-Run `npm run dev`, open `http://127.0.0.1:3000`, enter `86442`, keep **Within 10 miles**, enter `200` as the maximum weekly cost and select **Search programs**. Two fictional programs appear: Canyon Path Residence (about 2 miles, $175 a week) and Riverbend Transition House (about 4 miles, $150 a week). Clear the budget and apply again to see Desert Crossing Living at $210 a week, converted from $910 per calendar month. Choose **Weekly cost (low to high)** under **Sort results by** and apply, select **View program** on Desert Crossing Living, then **Back to results** to return to the same sorted list. Try `Phoenix` for a search with no matches.
+Run `npm run dev`, open `http://127.0.0.1:3000`, enter `86442`, keep **Within 10 miles**, enter `200` as the maximum weekly cost and select **Find housing**. Two fictional programs appear: Canyon Path Residence (about 2 miles, $175 a week) and Riverbend Transition House (about 4 miles, $150 a week). Clear the budget and apply again to see Desert Crossing Living at $210 a week, converted from $910 per calendar month. Choose **Weekly cost (low to high)** under **Sort results by** and apply, select **View program** on Desert Crossing Living, then **Back to results** to return to the same sorted list. Try `Phoenix` for a search with no matches.
 
 ### Try fictional participant access
 

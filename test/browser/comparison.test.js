@@ -44,6 +44,9 @@ describe("browser: compare programs", () => {
         await button(name).focus();
         await Promise.all([page.waitForNavigation(), page.keyboard.press("Enter")]);
       };
+      // After a navigation the browser moves focus to the page's own target; wait for it to be there
+      // natively (not set by the test) before asserting on it or pressing Tab.
+      const focusedHeadingIs = (id) => page.waitForFunction((expected) => document.activeElement?.id === expected, id);
       const chosen = () => page.locator(".comparison-toggle[aria-pressed='true']").count();
       const selectedNames = () => page.locator(".comparison-selected li > span:first-child").allTextContents();
 
@@ -66,7 +69,8 @@ describe("browser: compare programs", () => {
         assert.equal(await button(`Compare: ${mesa}`).getAttribute("aria-pressed"), "false");
 
         await press(`Compare: ${mesa}`);
-        assert.equal(await page.evaluate(() => document.activeElement.id), "comparison-replace");
+        await focusedHeadingIs("comparison-replace");
+        assert.equal(await page.evaluate(() => document.activeElement.tagName), "H2");
         await page.keyboard.press("Tab");
         assert.equal((await page.locator(":focus").textContent()).trim(), `Replace ${canyon}`);
         if (width === 390) await page.screenshot({ path: path.join(screenshots, "comparison-replacement.png"), fullPage: false });
@@ -90,7 +94,7 @@ describe("browser: compare programs", () => {
         await press(`View program: ${mesa}`);
         await press("Back to comparison");
         await press("Back to results");
-        assert.equal(await page.evaluate(() => document.activeElement.id), "comparison-selection");
+        await focusedHeadingIs("comparison-selection");
         assert.deepEqual(await page.locator(".result-card__title").allTextContents(), original);
         assert.equal(await page.locator("#place").inputValue(), "86442");
         assert.equal(await page.locator("#radius").inputValue(), "25");
