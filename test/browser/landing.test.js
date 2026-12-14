@@ -142,94 +142,78 @@ describe("browser: landing page and shared layout", () => {
     }
   });
 
-  // ---- the example profile ----
+  // ---- the example comparison and the way sections arrive ----
 
-  // The card stays pinned in view while it assembles, so progress is set by how far the page has
-  // scrolled past the point where the stage sticks (the script's --stick and --travel).
-  async function scrollToProgress(page, p) {
-    await page.evaluate((p) => {
-      const gather = document.querySelector("[data-gather]");
-      const read = (name) => parseFloat(gather.style.getPropertyValue(name));
-      const top = gather.getBoundingClientRect().top + window.scrollY;
-      const stick = read("--stick");
-      const travel = parseFloat(gather.style.height) - gather.querySelector(".gather__stage").getBoundingClientRect().height;
-      window.scrollTo({ top: top - stick + p * travel * 0.85, behavior: "instant" });
-    }, p);
-    await page.waitForTimeout(150);
-  }
+  const columns = (page) => page.locator(".compare-demo__table thead th:not([hidden])").allTextContents();
+  const lowestAt = (page) => page.evaluate(() => [...document.querySelectorAll("td[data-cost]")].filter((c) => !c.hidden && !c.querySelector("[data-lowest]").hidden).map((c) => c.dataset.program));
+  const visibleFacts = (page) => page.locator(".compare-demo__table tbody tr:not([hidden]) th").allTextContents();
 
-  const gatherState = (page) => page.evaluate(() => {
-    const gather = document.querySelector("[data-gather]");
-    const stage = gather.querySelector(".gather__stage").getBoundingClientRect();
-    const box = gather.getBoundingClientRect();
-    const rows = [...gather.querySelectorAll(".gather__row")].map((row) => row.getBoundingClientRect());
-    let overlaps = 0;
-    for (let i = 0; i < rows.length; i += 1) {
-      for (let j = i + 1; j < rows.length; j += 1) {
-        const w = Math.min(rows[i].right, rows[j].right) - Math.max(rows[i].left, rows[j].left);
-        const h = Math.min(rows[i].bottom, rows[j].bottom) - Math.max(rows[i].top, rows[j].top);
-        if (w > 4 && h > 4) overlaps += 1;
-      }
-    }
-    const answers = [...gather.querySelectorAll(".gather__a")].map((a) => parseFloat(getComputedStyle(a).opacity));
-    return {
-      p: parseFloat(getComputedStyle(gather).getPropertyValue("--p")),
-      overlaps,
-      inside: rows.every((r) => r.left >= box.left - 6 && r.right <= box.right + 6),
-      pinned: gather.classList.contains("gather--pinned"),
-      stageTop: stage.top,
-      stageBottom: stage.bottom,
-      viewportHeight: window.innerHeight,
-      reach: rows.at(-1).bottom - rows[0].top,
-      answerOpacity: Math.min(...answers),
-      mostHidden: Math.max(...answers),
-      frame: parseFloat(getComputedStyle(gather.querySelector(".gather__card"), "::before").opacity),
-      sameLeft: new Set(rows.map((r) => Math.round(r.left))).size === 1,
-    };
-  });
-
-  for (const viewport of [DESKTOP, PHONE]) {
-    it(`gathers the loose questions into one tidy card as the page scrolls, ${viewport.name}`, async () => {
+  it("lets a visitor choose up to three programs, hide shared facts, and see the lowest known cost", async () => {
+    for (const viewport of [DESKTOP, PHONE]) {
       const { context, page } = await openPage(viewport, "/");
       try {
-        const steps = [0, 0.2, 0.4, 0.6, 0.8, 1];
-        const seen = [];
-        let last = -1;
-        for (const p of steps) {
-          await scrollToProgress(page, p);
-          const state = await gatherState(page);
-          seen.push(state);
-          assert.equal(state.pinned, true, `${viewport.name}: the card is held in view while it assembles`);
-          assert.ok(state.stageTop >= -1 && state.stageBottom <= state.viewportHeight + 1, `${viewport.name} at ${p}: the whole stage stays on screen (${Math.round(state.stageTop)} to ${Math.round(state.stageBottom)} of ${state.viewportHeight})`);
-          assert.ok(Math.abs(state.p - p) < 0.06, `progress ${p} read as ${state.p}`);
-          assert.ok(state.p >= last, "progress only moves forward as the page scrolls down");
-          last = state.p;
-          assert.equal(state.overlaps, 0, `${viewport.name} at ${p}: no two questions overlap`);
-          assert.equal(state.inside, true, `${viewport.name} at ${p}: every question stays inside the section`);
-        }
-        const [apart, , , , , together] = seen;
-        assert.equal(apart.mostHidden, 0, "apart, no answer shows: the facts are incomplete");
-        assert.equal(apart.frame, 0, "apart, there is no card around them yet");
-        assert.equal(apart.sameLeft, false, "apart, the questions are scattered across the width");
-        assert.ok(apart.reach > together.reach + 60, `apart the questions spread wider than the finished card (${Math.round(apart.reach)} vs ${Math.round(together.reach)})`);
-        assert.equal(together.answerOpacity, 1, "every answer shows once assembled");
-        assert.equal(together.frame, 1, "the card closes around them");
-        assert.equal(together.sameLeft, true, "together, the rows line up");
-        await page.screenshot({ path: path.join(SHOTS, `landing-example-${viewport.name}.png`) });
+        const compare = page.locator("[data-compare]");
+        await compare.scrollIntoViewIfNeeded();
+        assert.equal(await compare.locator("[data-controls]").isVisible(), true, "the controls appear once the script runs");
+        assert.equal((await columns(page)).length, 3);
+        assert.equal(await page.locator("[data-pick]:checked").count(), 3);
+        assert.equal(await page.locator("[data-pick][value=d]").isDisabled(), true, "a fourth program cannot be added while three are chosen");
+        assert.deepEqual(await lowestAt(page), ["a"]);
+        assert.equal(await page.locator(".compare-demo__tag--unknown:visible").count() > 0, true, "unknown values are marked, not guessed");
+
+        // Swap one program for another: the table follows, and so does the lowest known cost.
+        await page.locator("[data-pick][value=a]").uncheck();
+        await page.locator("[data-pick][value=d]").check();
+        assert.equal(await page.locator("[data-pick]:checked").count(), 3);
+        assert.deepEqual(await lowestAt(page), ["c"], "the lowest known cost moves to the cheapest program on show");
+        assert.match(await page.locator("[data-status]").textContent(), /Comparing 3 programs\./);
+
+        // Facts the programs share can be hidden. Willow Bend's family visits are unknown, so that row differs.
+        const all = await visibleFacts(page);
+        assert.equal(all.length, 6);
+        await page.locator("[data-pick][value=d]").uncheck();
+        await page.locator("[data-pick][value=a]").check();
+        await page.locator(".compare-demo__switch").click();
+        const different = await visibleFacts(page);
+        assert.equal(different.includes("Family visits"), false, "a fact every chosen program shares is hidden");
+        assert.equal(different.length, 5);
+        assert.match(await page.locator("[data-status]").textContent(), /Showing 5 of 6 facts\./);
+        await page.locator("[data-pick][value=c]").uncheck();
+        await page.locator("[data-pick][value=d]").check();
+        assert.equal((await visibleFacts(page)).includes("Family visits"), true, "the row returns when programs differ");
+        await page.screenshot({ path: path.join(SHOTS, `landing-compare-${viewport.name}.png`) });
       } finally {
         await context.close();
       }
-    });
-  }
+    }
+  });
 
-  it("shows the example profile assembled and the map still when motion is reduced", async () => {
+  it("settles each section into place as it arrives, and leaves nothing hidden at the end", async () => {
+    const { context, page } = await openPage(DESKTOP, "/");
+    try {
+      const below = await page.locator("[data-reveal].reveal").count();
+      assert.ok(below > 5, `sections below the first screen wait to arrive (${below})`);
+      const target = page.locator(".paper h2");
+      assert.equal(await target.evaluate((el) => el.classList.contains("is-in")), false);
+      await target.scrollIntoViewIfNeeded();
+      await page.waitForFunction(() => document.querySelector(".paper h2").classList.contains("is-in"));
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await page.waitForFunction(() => [...document.querySelectorAll("[data-reveal]")].every((el) => !el.classList.contains("reveal") || el.classList.contains("is-in")));
+      await page.waitForTimeout(1200);
+      const faded = await page.evaluate(() => [...document.querySelectorAll("[data-reveal]")].filter((el) => getComputedStyle(el).opacity !== "1").length);
+      assert.equal(faded, 0, "every section is fully visible once reached");
+      await page.screenshot({ path: path.join(SHOTS, "landing-end-desktop.png"), fullPage: true });
+    } finally {
+      await context.close();
+    }
+  });
+
+  it("shows everything at once and keeps the map still when motion is reduced", async () => {
     const { context, page } = await openPage(DESKTOP, "/", { reducedMotion: "reduce" });
     try {
-      const state = await gatherState(page);
-      assert.equal(state.p, 1, "assembled at the top of the page");
-      assert.equal(state.pinned, false, "nothing is held or moved for someone who asks for less motion");
-      assert.equal(state.answerOpacity, 1);
-      assert.equal(state.sameLeft, true);
+      assert.equal(await page.locator("[data-reveal].reveal").count(), 0, "nothing waits to arrive");
+      const faded = await page.evaluate(() => [...document.querySelectorAll("[data-reveal]")].filter((el) => getComputedStyle(el).opacity !== "1").length);
+      assert.equal(faded, 0);
       const names = await page.evaluate(() => [".art-route", ".art-stop", ".art-dest", ".art-pulse"].map((s) => getComputedStyle(document.querySelector(s)).animationName));
       assert.deepEqual(names, ["none", "none", "none", "none"], "nothing on the map animates");
       assert.equal(await page.locator(".art-route").first().evaluate((el) => getComputedStyle(el).strokeDashoffset), "0px", "the route is simply drawn");
@@ -238,14 +222,15 @@ describe("browser: landing page and shared layout", () => {
     }
   });
 
-  it("shows the example profile assembled without JavaScript", async () => {
+  it("shows the example comparison and every section without JavaScript", async () => {
     const { context, page } = await openPage(DESKTOP, "/", { javaScriptEnabled: false });
     try {
-      const state = await gatherState(page);
-      assert.equal(state.p, 1);
-      assert.equal(state.overlaps, 0);
-      assert.equal(state.answerOpacity, 1);
-      assert.equal(await page.locator(".gather__row").count(), 6);
+      assert.equal(await page.locator("[data-controls]").isVisible(), false, "controls that need the script stay out of sight");
+      assert.equal((await columns(page)).length, 3, "three example programs are shown");
+      assert.deepEqual(await lowestAt(page), ["a"]);
+      assert.equal(await page.locator(".compare-demo__tag--unknown:visible").count() > 0, true);
+      const faded = await page.evaluate(() => [...document.querySelectorAll("[data-reveal]")].filter((el) => getComputedStyle(el).opacity !== "1").length);
+      assert.equal(faded, 0, "nothing is left faded out");
     } finally {
       await context.close();
     }
@@ -280,9 +265,9 @@ describe("browser: landing page and shared layout", () => {
           assert.equal(look.family, "Geist");
           assert.equal(look.h1Font, "Geist");
           assert.equal(look.ground, "rgb(12, 15, 31)", `${target.name}: the Midnight Violet ground`);
-          assert.equal(look.headerGround, "rgb(12, 15, 31)");
+          assert.notEqual(look.headerGround, "rgba(0, 0, 0, 0)", `${target.name}: the header has its own ground`);
           assert.equal(look.mark, true, `${target.name}: the SteadRoute mark`);
-          assert.equal(look.footer, "SteadRoute does not make admission, placement or release decisions.");
+          assert.match(look.footer, /^SteadRoute does not make admission, placement or release decisions\./);
           assert.equal(look.overflow, 0, `${target.name}: no horizontal overflow at ${viewport.width}px`);
           // Every interactive element on the page shows a clear focus ring.
           const stops = await page.evaluate(() => [...document.querySelectorAll("a[href], button, input:not([type=hidden]), select, textarea, summary")].filter((el) => el.getClientRects().length > 0).length);

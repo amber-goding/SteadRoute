@@ -82,13 +82,13 @@
     <p>No work items for this facility yet. Your access is working: other tasks will appear here when their facility workflows arrive.</p>
   <% } else { %>
   <div class="notice">
-    <p><strong>Fictional demonstration.</strong> The items below are read-only examples. No real participant, application or task is behind them, and claiming or opening them is not built yet.</p>
+    <p>The items below are read-only examples. No real participant, application or task is behind them, and claiming or opening them is not built yet.</p>
   </div>
   <ul class="staff-list">
     <% for (const item of items) { %>
     <li class="staff-row">
       <h3 class="staff-row__name"><%= item.title %></h3>
-      <p><span class="badge">Demonstration example</span> <%= item.reference %></p>
+      <p><span class="badge">Example</span> <%= item.reference %></p>
       <p class="reference">Read-only. It names no participant, owner or deadline.</p>
     </li>
     <% } %>

@@ -25,7 +25,7 @@
       <p class="profile-header__eyebrow"><%= fmt.category(listing.category) %></p>
       <h1><%= listing.programName %></h1>
       <p class="profile-header__meta"><%= listing.city %>, <%= listing.state %> · <%= fmt.listingType(listing.listingType) %></p>
-      <p class="profile-header__meta">Intake: <%= fmt.intake(listing.intakeStatus) %><% if (listing.isFictional) { %> · Fictional demonstration program<% } %></p>
+      <p class="profile-header__meta">Intake: <%= fmt.intake(listing.intakeStatus) %></p>
 <% if (locals.saved && saved.enabled) { %>
       <div class="profile-save">
 <% if (saved.notice) { %>
@@ -45,7 +45,6 @@
       <p class="profile-header__note">Accepting applications does not mean a bed is available.</p>
 <% } %>
     </div>
-<%- include("partials/demo-notice") %>
 
     <nav class="section-nav" aria-label="Program sections">
       <ul class="section-nav__list">

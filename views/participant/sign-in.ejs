@@ -2,7 +2,6 @@
 <section class="measure">
   <h1>Participant sign-in</h1>
   <p><strong><%= facility.name %></strong> · <%= facility.agency.name %></p>
-  <% if (isDemo) { %><p>Fictional demo. Enter only demo account details.</p><% } %>
   <% if (error) { %><p class="error-summary" role="alert"><%= error %></p><% } %>
   <form method="post" action="<%= action %>">
     <input type="hidden" name="csrf" value="<%= csrf %>">

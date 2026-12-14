@@ -54,7 +54,9 @@ let built;
 if (config.catalogSource === "demo") {
   // The fictional demo catalog and in-memory participant store are loaded only when selected (never in production;
   // configuration refuses that combination). Unchanged by the shared database builder.
-  const catalog = (await import("./catalog/demo-catalog.js")).createDemoCatalog();
+  // The demonstration presents the core fictional programs plus the additional fictional listings.
+  const { extended } = await import("../prisma/seed-data-extended.js");
+  const catalog = (await import("./catalog/demo-catalog.js")).createDemoCatalog({ data: extended });
   const participantStore = await (await import("./auth/demo-store.js")).createDemoParticipantStore(config.demoPasswords);
   const participantAuth = createParticipantAuth(participantStore, { isDemo: true });
   const participantEnrollment = createParticipantEnrollment(participantStore);

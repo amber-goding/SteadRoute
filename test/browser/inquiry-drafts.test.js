@@ -83,7 +83,7 @@ describe("browser: participant question drafts", () => {
         // The form names the exact program and location and says who can see the draft.
         assert.equal(await page.getByRole("heading", { level: 1 }).innerText(), "Ask a question");
         assert.equal(await page.locator(".question-program__name").innerText(), CANYON);
-        assert.match(await page.locator(".question-program__meta").innerText(), /Canyon Path · Bullhead City, AZ · Fictional demonstration program/);
+        assert.match(await page.locator(".question-program__meta").innerText(), /Canyon Path · Bullhead City, AZ/);
         assert.match(await page.locator(".question-private").innerText(), /Only you can see this draft\./);
 
         // Keyboard only: from the back link, Tab to the topic, choose with the arrow keys, Tab past the question to Save.

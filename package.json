@@ -28,6 +28,7 @@
     "db:seed": "prisma db seed",
     "db:verify": "node --env-file-if-exists=.env scripts/verify-seed.js",
     "hosted-demo:init": "node scripts/hosted-demo-init.js",
+    "hosted-demo:add-listings": "node scripts/hosted-demo-add-listings.js",
     "postinstall": "prisma generate"
   },
   "dependencies": {

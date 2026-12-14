@@ -72,7 +72,7 @@ export function baselineOffsetDays(now) {
 }
 
 const shift = (value, days) => (value instanceof Date ? new Date(+value + days * DAY_MS) : value);
-function shiftRow(row, days) {
+export function shiftRow(row, days) {
   return Object.fromEntries(Object.entries(row).map(([key, value]) => [key, shift(value, days)]));
 }
 
@@ -108,7 +108,7 @@ async function tableRowCounts(db) {
 }
 
 // "fresh", "initialized" or "foreign", with the reason for "foreign". Read-only.
-async function classify(db) {
+export async function classify(db) {
   const setup = await db.accessAssignment.findMany({ where: { grantSource: "SETUP_COMMAND" }, select: { accountId: true, verificationReference: true } });
   if (setup.length === 1 && setup[0].accountId === ADMINISTRATOR_ID && setup[0].verificationReference === HOSTED_BASELINE_REFERENCE) {
     return { state: "initialized" };
@@ -123,7 +123,7 @@ async function classify(db) {
 }
 
 // Checks every run makes before deciding anything: the schema is current and every record is fictional.
-async function guard(db, expected) {
+export async function guard(db, expected) {
   const migrations = await migrationStatus(db, expected);
   if (!migrations.current) {
     const parts = [];
@@ -254,7 +254,7 @@ async function describe(db, baseline, now) {
 }
 
 // The baseline offset a database was initialized with, read from the setup-command grant's simulated date.
-async function recordedOffsetDays(db) {
+export async function recordedOffsetDays(db) {
   const grant = await db.accessAssignment.findFirst({ where: { grantSource: "SETUP_COMMAND" }, select: { grantedAt: true } });
   const seeded = fixtures.accessAssignments.find((a) => a.grantSource === "SETUP_COMMAND").grantedAt;
   const days = (+grant.grantedAt - +seeded) / DAY_MS;

@@ -12,7 +12,7 @@
         <div class="field field--place<%= placeError ? " field--error" : "" %>">
           <label class="field__label" for="place">Destination city or ZIP code</label>
 <% if (locals.referenceNotice) { %>
-          <p class="field__hint" id="place-hint">Demo places include <%= placeIndex.cityNames.slice(0, 3).join(", ") %>, and ZIP codes such as <%= placeIndex.zipCodes.slice(0, 3).join(", ") %>.</p>
+          <p class="field__hint" id="place-hint">Try <%= placeIndex.cityNames.slice(0, 3).join(", ") %>, or a ZIP code such as <%= placeIndex.zipCodes.slice(0, 3).join(", ") %>.</p>
 <% } %>
 <% if (placeError) { %>
           <p class="field__error" id="place-error"><span class="visually-hidden">Error: </span><%= placeError %></p>

@@ -1,94 +1,84 @@
 // Landing page enhancements. Everything works without this file: the example
-// profile is then shown assembled, and the map keeps its still light. Nothing
-// here reads or stores anything about the visitor.
+// comparison shows three programs, every section is visible, and the map keeps
+// its still light. Nothing here reads or stores anything about the visitor.
 (() => {
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const clamp = (value) => Math.max(0, Math.min(1, value));
 
-  // The example profile: six loose questions drift together into one card.
-  // While it plays, the card stays in view and the scroll position drives the
-  // motion, so the visitor sets the pace. If the screen is too short to hold
-  // the card and its loose pieces, the motion simply follows the section up
-  // the page instead.
-  const gather = document.querySelector("[data-gather]");
-  if (gather) {
-    const stage = gather.querySelector(".gather__stage");
-    const card = gather.querySelector(".gather__card");
-    const list = gather.querySelector(".gather__rows");
-    const rows = [...list.children];
-    // Where each question starts across the section, and how it leans.
-    const across = [0.03, 0.97, 0.34, 0.74, 0.12, 0.58];
-    const tilt = [-4, 3.5, -2.5, 4, -3.5, 2.5];
-    let pinned = false;
-    let stick = 0;
-    let travel = 0;
-
-    const layout = () => {
-      const width = gather.clientWidth;
-      const narrow = width < 620;
-      const viewport = window.innerHeight;
-
-      if (reduce.matches) {
-        pinned = false;
-        gather.classList.remove("gather--pinned");
-        gather.style.removeProperty("height");
-        gather.style.setProperty("--pad", "0px");
-        return;
-      }
-
-      // Each row starts a little further from its neighbours than it ends, so
-      // the gaps between rows only widen while they are apart and none touch.
-      const oldPad = parseFloat(gather.style.getPropertyValue("--pad")) || 0;
-      const base = stage.offsetHeight - 2 * oldPad;
-      const spread = Math.min(44, (viewport - base - 64) / 5);
-      pinned = spread >= 14;
-      const room = Math.max(spread, 14);
-      const pad = 2.5 * room + 14;
-      gather.style.setProperty("--pad", `${pad.toFixed(0)}px`);
-
-      rows.forEach((row, i) => {
-        const start = parseFloat(getComputedStyle(row).getPropertyValue("--w0")) || 260;
-        const home = row.offsetLeft + list.offsetLeft + card.offsetLeft;
-        const left = across[i % across.length] * Math.max(0, width - start);
-        row.style.setProperty("--sx", `${(left - home).toFixed(1)}px`);
-        row.style.setProperty("--sy", `${((i - 2.5) * room).toFixed(1)}px`);
-        row.style.setProperty("--sr", String(tilt[i % tilt.length] * (narrow ? 0.7 : 1)));
-      });
-
-      if (pinned) {
-        const height = base + 2 * pad;
-        stick = Math.max(8, (viewport - height) / 2);
-        travel = viewport * 0.9;
-        gather.classList.add("gather--pinned");
-        gather.style.setProperty("--stick", `${stick.toFixed(0)}px`);
-        gather.style.height = `${(height + travel).toFixed(0)}px`;
-      } else {
-        gather.classList.remove("gather--pinned");
-        gather.style.removeProperty("height");
-      }
-    };
-
-    const progress = () => {
-      let p = 1;
-      if (!reduce.matches) {
-        const { top } = gather.getBoundingClientRect();
-        p = pinned
-          ? clamp((stick - top) / (travel * 0.85))
-          : clamp((window.innerHeight * 0.88 - top) / (window.innerHeight * 0.55));
-      }
-      gather.style.setProperty("--p", p.toFixed(3));
-    };
-
-    const refresh = () => { layout(); progress(); };
+  // Sections settle into place as they arrive. Only things still below the
+  // fold are touched, so nothing is ever left hidden, and people who ask for
+  // less motion see everything at once.
+  if (!reduce.matches) {
+    let waiting = [];
+    for (const el of document.querySelectorAll("[data-reveal]")) {
+      if (el.getBoundingClientRect().top < window.innerHeight) continue;
+      el.style.setProperty("--i", el.dataset.i || "0");
+      el.classList.add("reveal");
+      waiting.push(el);
+    }
+    // Anything the visitor has reached or scrolled past arrives, even when a jump skipped it.
     let queued = 0;
-    window.addEventListener("scroll", () => {
-      if (!queued) queued = requestAnimationFrame(() => { queued = 0; progress(); });
-    }, { passive: true });
-    window.addEventListener("resize", refresh);
-    new ResizeObserver(refresh).observe(stage);
-    if (reduce.addEventListener) reduce.addEventListener("change", refresh);
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(refresh);
-    refresh();
+    const arrive = () => {
+      queued = 0;
+      const line = window.innerHeight * 0.92;
+      waiting = waiting.filter((el) => {
+        if (el.getBoundingClientRect().top >= line) return true;
+        el.classList.add("is-in");
+        return false;
+      });
+      if (!waiting.length) {
+        window.removeEventListener("scroll", ask);
+        window.removeEventListener("resize", ask);
+      }
+    };
+    function ask() {
+      if (!queued) queued = requestAnimationFrame(arrive);
+    }
+    window.addEventListener("scroll", ask, { passive: true });
+    window.addEventListener("resize", ask);
+  }
+
+  // The example comparison: choose up to three programs, and hide the facts
+  // they share. The table is plain markup, so this only shows and hides cells.
+  const compare = document.querySelector("[data-compare]");
+  if (compare) {
+    const controls = compare.querySelector("[data-controls]");
+    const picks = [...compare.querySelectorAll("[data-pick]")];
+    const only = compare.querySelector("[data-differences]");
+    const status = compare.querySelector("[data-status]");
+    const facts = [...compare.querySelectorAll("tr[data-fact]")];
+    const limit = 3;
+
+    const update = (announce) => {
+      const chosen = new Set(picks.filter((box) => box.checked).map((box) => box.value));
+      for (const box of picks) box.disabled = !box.checked && chosen.size >= limit;
+      for (const cell of compare.querySelectorAll("[data-program]")) cell.hidden = !chosen.has(cell.dataset.program);
+
+      let shownFacts = 0;
+      for (const row of facts) {
+        const values = [...row.querySelectorAll("td[data-program]")].filter((cell) => !cell.hidden)
+          .map((cell) => cell.textContent.replace(/\s+/g, " ").replace(/Lowest known/, "").trim());
+        const same = values.length > 1 && values.every((value) => value === values[0]);
+        row.hidden = only.checked && same;
+        if (!row.hidden) shownFacts += 1;
+      }
+
+      // The lowest weekly cost among the programs on show, once there are two to compare.
+      const costs = [...compare.querySelectorAll("td[data-cost]")].filter((cell) => !cell.hidden);
+      const low = costs.length > 1 ? Math.min(...costs.map((cell) => Number(cell.dataset.cost))) : null;
+      for (const cell of costs) cell.querySelector("[data-lowest]").hidden = Number(cell.dataset.cost) !== low;
+      for (const cell of compare.querySelectorAll("td[data-cost]")) if (cell.hidden) cell.querySelector("[data-lowest]").hidden = true;
+
+      if (announce) {
+        status.textContent = chosen.size === 0
+          ? "Choose at least one program to compare."
+          : `Comparing ${chosen.size} ${chosen.size === 1 ? "program" : "programs"}. Showing ${shownFacts} of ${facts.length} facts.`;
+      }
+    };
+
+    for (const box of picks) box.addEventListener("change", () => update(true));
+    only.addEventListener("change", () => update(true));
+    controls.hidden = false;
+    update(false);
   }
 
   // The map: a soft light follows a mouse pointer. Touch and keyboard users

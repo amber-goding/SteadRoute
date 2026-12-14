@@ -391,7 +391,7 @@ describe("planning information and Your information (HTTP)", () => {
     const reviewText = text(review.html);
     assert.match(reviewText, /Review your application Draft · Not sent .*Reviewing doesn't approve, lock or send anything\. Only you can see this application\./);
     assert.deepEqual(reviewRows(review.html, "recipient"), [
-      ["Program", "Canyon Path Residence Fictional demonstration program"], ["Organization", "Canyon Path"], ["Location", "Bullhead City, AZ"], ["Form", "Application form version 1"],
+      ["Program", "Canyon Path Residence"], ["Organization", "Canyon Path"], ["Location", "Bullhead City, AZ"], ["Form", "Application form version 1"],
     ]);
 
     // Every information row is the draft's saved value, read back from the database.

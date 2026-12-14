@@ -44,6 +44,11 @@ describe("design tokens", () => {
     assert.ok(contrast("go-text", "bg") >= 4.5 && contrast("go-text", "surface") >= 4.5);
   });
 
+  it("keeps the light band readable and its focus ring visible", () => {
+    for (const fg of ["paper-text", "paper-muted", "paper-link"]) assert.ok(contrast(fg, "paper") >= 4.5 && contrast(fg, "paper-card") >= 4.5, `${fg} on the light band and its cards`);
+    assert.ok(contrast("paper-link", "paper") >= 3, "the focus ring on the light band");
+  });
+
   it("keeps button text and flag text readable", () => {
     assert.ok(contrast("on-accent", "accent") >= 4.5, "primary button text");
     assert.ok(contrast("on-accent", "accent-hover") >= 4.5, "primary button hover text");

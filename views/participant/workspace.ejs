@@ -1,7 +1,7 @@
 <%- include("../partials/top") %>
 <section class="measure">
   <h1>My workspace</h1>
-  <p>Signed in through <strong><%= facility.name %></strong>.<% if (isDemo) { %> Fictional demo account. Saved programs are kept in memory and reset when the server restarts.<% } %></p>
+  <p>Signed in through <strong><%= facility.name %></strong>.<% if (isDemo) { %> Saved programs are kept in memory and reset when the server restarts.<% } %></p>
 </section>
 <% if (applications) { %>
 <section class="measure applications" aria-labelledby="applications">

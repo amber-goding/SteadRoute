@@ -107,8 +107,7 @@ it("browser: invited staff reach their own facility workspaces, a supervisor sus
     assert.equal(new URL(officer.page.url()).pathname, "/staff/queue/" + ids.facilities.saguaro);
     const queueText = await officer.page.locator("main").textContent();
     assert.match(queueText, /Saguaro Demonstration Facility \(fictional\)/);
-    assert.match(queueText, /Demonstration example/);
-    assert.match(queueText, /Fictional demonstration/);
+    assert.match(queueText, /Example/);
     assert.equal(await noOverflow(officer.page), true);
 
     // Another facility's direct URL and a supervisor-only page are refused.

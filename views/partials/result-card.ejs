@@ -95,7 +95,7 @@
                 </div>
 <% } %>
               </dl>
-              <p class="result-card__source"><%= fmt.reviewLabel(listing) %><% if (listing.isFictional) { %> · Fictional demonstration<% } %></p>
+              <p class="result-card__source"><%= fmt.reviewLabel(listing) %></p>
 <% if (locals.saved && saved.notice && saved.notice.programLocationId === listing.programLocationId) { %>
               <p class="saved-notice saved-notice--<%= saved.notice.kind %>" id="saved-status-<%= listing.programLocationId %>" role="<%= saved.notice.kind === "error" ? "alert" : "status" %>"><%= saved.notice.message %></p>
 <% } %>

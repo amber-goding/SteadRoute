@@ -14,13 +14,15 @@
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
-<% if (locals.hostedDemoSurface) { %>
+<% if (locals.hostedDemoSurface || locals.demoBannerText) { %>
   <div class="fictional-banner">
     <div class="wrap">
 <% if (hostedDemoSurface === "doc") { %>
       <p><strong>Simulated approved DOC workstation.</strong> Fictional demonstration; this connection is not a verified DOC entry. Every person, facility and account here is invented.</p>
-<% } else { %>
+<% } else if (hostedDemoSurface === "web") { %>
       <p><strong>Fictional demonstration.</strong> Every program, person, facility and account here is invented. This site is not connected to a corrections agency or housing provider, and nothing here is a real application, approval or placement.</p>
+<% } else { %>
+      <p><strong>Fictional demonstration.</strong> <%= demoBannerText %></p>
 <% } %>
     </div>
   </div>

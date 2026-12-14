@@ -54,6 +54,11 @@ export function createApp({ config, logger, checkDatabase, checkHosted, catalog,
   // Shown on every page of the hosted profile, including error pages (views/partials/top.ejs).
   app.locals.hostedDemoSurface = hostedSurface;
   app.locals.publicSearch = hostedSurface !== "doc";
+  // The local demonstration catalog has no hosted banner, so the same slim line states it (one place, every page),
+  // with the fixed simulated date its listing freshness is checked against.
+  app.locals.demoBannerText = !hostedSurface && !config.isProduction && catalog.isDemo
+    ? `Every program, person, facility and account here is invented. Listing dates are checked as of ${fmt.date(catalog.simulatedDate)}, a fixed simulated date.`
+    : null;
 
   app.use(securityHeaders(config));
   app.use(requestContext(logger));
@@ -143,6 +148,7 @@ export function createApp({ config, logger, checkDatabase, checkHosted, catalog,
       app.locals.professionalEnrollment = true;
       app.use("/professional/access", professionalEnrollmentRouter(professionalEnrollment, professionalAuth, config));
     }
+    app.locals.professionalSignIn = true;
     app.use("/professional", professionalRouter(professionalAuth, config, { providerWorkspaces: providerWorkspaces ?? null, enrollment: hostedEnrollment }));
   }
   // The presenter console: hosted web address only, and only with the hosted composition's presenter mailbox.
@@ -177,6 +183,8 @@ export function createApp({ config, logger, checkDatabase, checkHosted, catalog,
         app.use(demoStaffRouter(professionalAuth, config, participantAuth, participantEnrollment));
       }
     }
+    // The landing page offers a professional sign-in link only where this address mounts one.
+    app.locals.professionalSignIn = true;
     app.use("/professional", professionalRouter(professionalAuth, config, {
       workspaces: professionalAuth.mixedWorkstation && demoWorkspaces ? staffWorkspaces : null,
       providerWorkspaces: professionalAuth.mixedWorkstation && demoProviderWorkspaces ? providerWorkspaces : null,

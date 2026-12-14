@@ -34,6 +34,7 @@ import { checkedInMigrationNames, createHostedHealthChecks, hostedStartupProblem
 import { createHostedServices } from "../../src/hosted/services.js";
 import { migrationSql } from "./migrations.js";
 import { initializeHostedDemo, reportLines } from "./hosted-init.js";
+import { addDemoListings } from "./hosted-listings.js";
 import { REHEARSAL_PEOPLE, newPassphrase, prepareRehearsal } from "./rehearsal-prepare.js";
 import { DEFAULT_DATA_DIR, LOCK_DIR_NAME, RehearsalRefused, TAKEOVER_DIR_NAME, assertOwnFile, managedPathProblem, rehearsalFolderProblem, rehearsalPaths } from "./rehearsal-paths.js";
 import { acquireLock } from "./rehearsal-lock.js";
@@ -345,6 +346,10 @@ export async function startRehearsal({ dataDir = DEFAULT_DATA_DIR, webPort = DEF
     const report = check.status === "fresh" ? await initializeHostedDemo({ db, readAdminPassword: async () => state.adminPassword }) : check;
     if (report.problems.length > 0) refuse(`The H4 baseline check found problems:\n${reportLines(report).join("\n")}`);
     if (report.status === "initialized") say("Created the fictional baseline (H4 initialization).");
+    // This local preview shows the fuller fictional directory: the additional listings are added once, to this folder's
+    // own private database only (never to a hosted one), dated to match the baseline.
+    const listings = await addDemoListings({ db });
+    if (listings.written) say(`Added ${listings.listings} more fictional listings to the preview.`);
     // Normal day-60 freshness applies on the real clock (PRD section 9). Publishing a change does not renew it.
     if (report.earliestExpiry) say(`Fictional listings stay in search until ${ARIZONA_TIME.format(report.earliestExpiry)} MST (day 60 after their last confirmation).`);
     if (report.freshFixtureListings < report.publishedFixtureListings) {

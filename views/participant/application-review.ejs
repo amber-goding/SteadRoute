@@ -15,7 +15,7 @@
     <h2 class="question-section-title" id="review-recipient">Program and form</h2>
     <dl class="profile-facts" data-review="recipient">
 <% if (program) { %>
-      <div class="profile-facts__row"><dt>Program</dt><dd><%= program.programName %><% if (program.isFictional) { %> <span class="profile-facts__detail">Fictional demonstration program</span><% } %></dd></div>
+      <div class="profile-facts__row"><dt>Program</dt><dd><%= program.programName %></dd></div>
       <div class="profile-facts__row"><dt>Organization</dt><dd><%= program.organizationName %></dd></div>
       <div class="profile-facts__row"><dt>Location</dt><dd><%= program.city %>, <%= program.state %></dd></div>
 <% } else { %>

@@ -139,7 +139,7 @@ describe("hosted DOC workstation grant", () => {
     const page = await b.get("/professional/sign-in");
     assert.equal(page.status, 200);
     assert.match(page.html, /<h1>DOC workstation sign-in<\/h1>/);
-    assert.match(plain(page.html), /Facility COIIIs and supervisors sign in with their own fictional account and password/);
+    assert.match(plain(page.html), /Facility COIIIs and supervisors sign in with their own account and password/);
     assert.doesNotMatch(page.html, /authenticator/i);
     const result = await b.post("/professional/sign-in", { csrf: /name="csrf" value="([^"]+)"/.exec(page.html)[1], email: s.officer.email, password: s.officer.password });
     assert.equal(result.status, 303);

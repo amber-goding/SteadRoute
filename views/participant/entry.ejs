@@ -3,7 +3,6 @@
   <h1>Participant access</h1>
   <% if (message) { %><p role="status"><%= message %></p><% } %>
   <% if (isDemo) { %>
-    <p>These are fictional facilities for testing. Use a demo account.</p>
     <ul>
       <% for (const facility of facilities) { %>
         <li><a href="/participant/sign-in/<%= facility.id %>"><%= facility.name %> sign-in</a></li>

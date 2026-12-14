@@ -28,9 +28,8 @@ describe("pages and assets", () => {
     assert.equal((html.match(/<h1[\s>]/g) ?? []).length, 1, "exactly one h1");
     assert.match(html, /<link rel="stylesheet" href="\/assets\/css\/main.css">/);
     assert.match(html, /<form class="search-form search-form--home" action="\/search" method="post"/);
-    // Truthful status: fictional catalog, nothing confirmed, no sign-in.
-    assert.match(html, /Fictional demonstration catalog\./);
-    assert.match(html, /Nothing here has been confirmed by a housing provider or a corrections agency\./);
+    // Truthful status: a fictional catalog, stated once in the banner.
+    assert.match(html, /<strong>Fictional demonstration\.<\/strong> Every program, person, facility and account here is invented\./);
     // Search works without script. The only script is the landing page's optional motion, loaded from this site and deferred; none is inline.
     assert.deepEqual([...html.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]), ['<script src="/assets/js/landing.js" defer>']);
   });

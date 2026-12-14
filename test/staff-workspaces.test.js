@@ -53,7 +53,7 @@ it("sends an approved COIII to their own facility queue, marks the fictional exa
   const html = await queue.text();
   assert.equal(queue.status, 200);
   assert.equal(queue.headers.get("cache-control"), "no-store");
-  for (const text of ["Saguaro Demonstration Facility (fictional)", "Application review", "Demonstration example", "Fictional demonstration"]) assert.ok(html.includes(text), text);
+  for (const text of ["Saguaro Demonstration Facility (fictional)", "Application review", "Example"]) assert.ok(html.includes(text), text);
   assert.ok(!html.includes("Mesquite"));
 
   const mesquiteSupervisor = await w.onboard(w.admin.session, address("sup.mesquite"), facilityKey("SUPERVISOR", "mesquite"));

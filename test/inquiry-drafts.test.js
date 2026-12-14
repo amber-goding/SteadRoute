@@ -173,7 +173,7 @@ describe("participant inquiry drafts on the database store (PGlite)", () => {
     const form = await request(`/participant/questions/new/${pl.canyon}`, { cookie });
     assert.equal(form.status, 200);
     assert.match(form.html, /<p class="question-program__name">Canyon Path Residence<\/p>/);
-    assert.match(form.html, /<p class="question-program__meta">Canyon Path · Bullhead City, AZ · Fictional demonstration program<\/p>/);
+    assert.match(form.html, /<p class="question-program__meta">Canyon Path · Bullhead City, AZ<\/p>/);
     assert.match(form.html, /<strong>Only you can see this draft\.<\/strong>/);
     assert.match(form.html, /<form class="question-form" method="post"/);
     assert.doesNotMatch(form.html, /method="get"/i);

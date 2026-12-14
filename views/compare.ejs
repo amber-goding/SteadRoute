@@ -11,7 +11,6 @@
       <a class="button button--secondary" href="/search">Browse all programs</a>
 <% } %>
     </div>
-<%- include("partials/demo-notice") %>
 <% if (unavailable) { %>
     <p class="comparison-panel" role="status">One or more selected programs are no longer available. Only published, current listings can be compared.</p>
 <% } %>
@@ -28,7 +27,7 @@
 <% for (const { listing } of profiles) { %>
         <div class="comparison-column">
           <h3><%= listing.programName %></h3>
-          <p><%= listing.city %>, <%= listing.state %> · <%= fmt.category(listing.category) %><% if (listing.isFictional) { %> · Fictional demonstration<% } %></p>
+          <p><%= listing.city %>, <%= listing.state %> · <%= fmt.category(listing.category) %></p>
           <form action="/programs/<%= listing.programLocationId %>" method="post">
 <% if (appliedQuery !== null) { %>
             <input type="hidden" name="applied" value="<%= appliedQuery %>">

@@ -82,7 +82,7 @@ describe("program profiles", () => {
     assert.match(html, /<title>Desert Crossing Living: Program profile · SteadRoute<\/title>/);
     assert.match(html, /<h1>Desert Crossing Living<\/h1>/);
     assert.match(html, /Fort Mohave, AZ · Provider-managed/);
-    assert.match(html, /Intake: Waitlist only · Fictional demonstration program/);
+    assert.match(html, /Intake: Waitlist only/);
     const expected = [["overview", "Overview"], ["eligibility", "Eligibility"], ["costs", "Costs"], ["daily-rules", "Daily rules"], ["services", "Services and accessibility"], ["questions", "Questions and applications"], ["sources", "Sources and reporting"]];
     assert.deepEqual(sectionLinks(html), expected, "section links in wireframe order");
     assert.deepEqual(sectionHeadings(html), expected, "each link targets its focusable section heading");

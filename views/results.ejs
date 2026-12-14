@@ -13,7 +13,6 @@
     </p>
     <p class="results-jump"><a class="action-link" href="#results-heading">Go to results</a></p>
 <% } %>
-<%- include("partials/demo-notice") %>
 <%- include("partials/comparison-picker") %>
     <div class="results-layout">
       <form class="search-form search-form--panel" action="/search" method="post" aria-labelledby="filters-heading" data-search-form>
@@ -82,7 +81,7 @@
         <p class="results__note"><%= fmt.plural(unmappedCount, "published program has", "published programs have") %> no mapped location, so distance searches cannot include them. Searching all of Arizona does.</p>
 <% } %>
 <% } else { %>
-        <h2 id="results-heading" tabindex="-1"><%= showingPrevious ? "From your last applied search: " : "" %><%= fmt.plural(search.counts.total, search.counts.fictional === search.counts.total ? "fictional program" : "program", search.counts.fictional === search.counts.total ? "fictional programs" : "programs") %></h2>
+        <h2 id="results-heading" tabindex="-1"><%= showingPrevious ? "From your last applied search: " : "" %><%= fmt.plural(search.counts.total, "program", "programs") %></h2>
 <% if (search.counts.unconfirmedCost > 0) { %>
         <p class="results__note"><%= fmt.plural(search.counts.unconfirmedCost, "program has", "programs have") %> an unconfirmed weekly cost and <%= search.counts.unconfirmedCost === 1 ? "is" : "are" %> marked below.</p>
 <% } %>

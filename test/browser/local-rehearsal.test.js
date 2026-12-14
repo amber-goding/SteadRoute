@@ -142,7 +142,7 @@ it("browser: the presenter walkthrough runs through npm run demo:rehearse on one
   await s.getByRole("button", { name: "Sign in" }).click();
   await s.getByRole("heading", { name: "Facility work queue" }).waitFor();
   assert.equal(new URL(s.url()).pathname, `/staff/queue/${SAGUARO}`);
-  assert.match(await mainText(s), /Saguaro Demonstration Facility \(fictional\)[\s\S]*read-only examples[\s\S]*Demonstration example/);
+  assert.match(await mainText(s), /Saguaro Demonstration Facility \(fictional\)[\s\S]*read-only examples[\s\S]*Example/);
   // A fresh browser at the same DOC address is refused.
   const fresh = await profile();
   await fresh.page.goto(`${doc}/`);
@@ -191,7 +191,10 @@ it("browser: the presenter walkthrough runs through npm run demo:rehearse on one
   await p.getByLabel("Within").selectOption("25");
   await p.getByRole("button", { name: "Find housing" }).click();
   await applyVisitors(14);
-  assert.deepEqual(await titles(p), ["Canyon Path Residence", "Riverbend Transition House"]);
+  // The preview also carries the added fictional listings, so the shortlist is checked by what it must and must not hold.
+  const shortlist = await titles(p);
+  assert.ok(shortlist.includes("Canyon Path Residence") && shortlist.includes("Riverbend Transition House"), "both programs with a confirmed visitor wait of 14 days or less are listed");
+  assert.ok(!shortlist.includes("Mesa Grove House") && !shortlist.includes("Desert Crossing Living"), "programs whose visitor wait is longer or unknown are not listed");
   assert.ok(await noOverflow(p), "results fit the tablet view");
   await p.getByRole("button", { name: /^Compare: Canyon Path Residence/ }).click();
   await p.getByRole("button", { name: /^Compare: Riverbend Transition House/ }).click();
@@ -202,7 +205,7 @@ it("browser: the presenter walkthrough runs through npm run demo:rehearse on one
   await p.getByRole("button", { name: /^Save program: Canyon Path Residence/ }).click();
   await p.getByText("Saved Canyon Path Residence. It is in your saved programs.").waitFor();
   await applyVisitors(7);
-  assert.deepEqual(await titles(p), ["Canyon Path Residence"], "Canyon Path still qualifies at 7 days");
+  assert.ok((await titles(p)).includes("Canyon Path Residence"), "Canyon Path still qualifies at 7 days");
 
   // ---- Scene 3: the editor proposes 12 days with dated fictional support and submits ----
   async function professional(who) {
@@ -253,7 +256,7 @@ it("browser: the presenter walkthrough runs through npm run demo:rehearse on one
   await proposeVisitors(editor, 12, 2, 7);
   // Before publication C's 7-day search still shows Canyon Path.
   await applyVisitors(7);
-  assert.deepEqual(await titles(p), ["Canyon Path Residence"], "submitting publishes nothing");
+  assert.ok((await titles(p)).includes("Canyon Path Residence"), "submitting publishes nothing");
 
   // ---- Scene 4: a different, designated reviewer approves; C reruns the search ----
   async function approve(page, version) {
@@ -274,9 +277,9 @@ it("browser: the presenter walkthrough runs through npm run demo:rehearse on one
   await approve(reviewer, 3);
   // If C's five-minute session lapsed, the ordinary sign-in brings them back; search itself is public.
   await applyVisitors(7);
-  assert.equal(await p.locator("#results-heading").innerText(), "No published programs match all of your criteria", "Canyon Path drops out at 7 days");
+  assert.ok(!(await titles(p)).includes("Canyon Path Residence"), "Canyon Path drops out at 7 days");
   await applyVisitors(12);
-  assert.deepEqual(await titles(p), ["Canyon Path Residence"], "and returns at 12");
+  assert.ok((await titles(p)).includes("Canyon Path Residence"), "and returns at 12");
   await p.goto(`${web}/participant`);
   if (!await p.getByRole("heading", { name: "My workspace" }).isVisible()) await participantSignIn(p);
   await p.locator("#saved-programs").locator("..").getByRole("link", { name: "Canyon Path Residence" }).click();
@@ -317,7 +320,7 @@ it("browser: the presenter walkthrough runs through npm run demo:rehearse on one
   await q.getByRole("button", { name: "Find housing" }).click();
   await q.locator("#waitVisitors").fill("7");
   await q.getByRole("button", { name: "Apply filters" }).click();
-  assert.deepEqual(await titles(q), ["Canyon Path Residence"], "back at 7 days, ready for another 7-to-12 run");
+  assert.ok((await titles(q)).includes("Canyon Path Residence"), "back at 7 days, ready for another 7-to-12 run");
   await q.goto(`${web}/participant`);
   await q.locator("#saved-programs").locator("..").getByRole("link", { name: "Canyon Path Residence" }).click();
   await assertProfile(q, 7);

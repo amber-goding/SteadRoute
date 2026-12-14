@@ -15,7 +15,6 @@
               <a class="button button--secondary" href="/search">Browse all programs</a>
             </div>
           </form>
-<%- include("partials/demo-notice") %>
         </div>
       </div>
     </section>
@@ -35,52 +34,146 @@
             </ul>
           </div>
         </div>
+      </div>
+    </section>
 
-        <div class="gather" data-gather>
-         <div class="gather__stage">
-          <div class="gather__card" role="group" aria-label="Example program profile">
-            <div class="gather__head">
-              <div>
-                <strong class="gather__name">Example program</strong>
-                <span class="gather__meta">Bullhead City · sober living</span>
-              </div>
-              <span class="gather__fresh">Confirmed 12 days ago</span>
-            </div>
-            <ul class="gather__rows">
-              <li class="gather__row"><span class="gather__q">What will it cost?</span><span class="gather__a">$150 a week</span></li>
-              <li class="gather__row"><span class="gather__q">Can I keep working?</span><span class="gather__a">Allowed from day one</span></li>
-              <li class="gather__row"><span class="gather__q">How do I get around?</span><span class="gather__a">Bus stop nearby</span></li>
-              <li class="gather__row"><span class="gather__q">Is there recovery support?</span><span class="gather__a">Peer support on site</span></li>
-              <li class="gather__row"><span class="gather__q">Can my family visit?</span><span class="gather__a">On weekends</span></li>
-              <li class="gather__row"><span class="gather__q">Are there openings?</span><span class="gather__a gather__a--unknown">Unknown. Ask the program.</span></li>
-            </ul>
+    <section class="band band--alt" aria-labelledby="compare-heading" data-compare>
+      <div class="wrap">
+        <h2 id="compare-heading" data-reveal>See every option the same way.</h2>
+        <p class="band__lede" data-reveal>Programs describe themselves in different ways. SteadRoute lines them up fact by fact, and marks anything that has not been confirmed as unknown instead of guessing. These four are examples.</p>
+        <div class="compare-demo" data-reveal>
+          <div class="compare-demo__controls" data-controls hidden>
+            <fieldset class="compare-demo__picker">
+              <legend>Compare up to three</legend>
+              <label class="compare-demo__chip"><input type="checkbox" value="a" checked data-pick>Riverside</label>
+              <label class="compare-demo__chip"><input type="checkbox" value="b" checked data-pick>Cedar Court</label>
+              <label class="compare-demo__chip"><input type="checkbox" value="c" checked data-pick>Mesa Path</label>
+              <label class="compare-demo__chip"><input type="checkbox" value="d" data-pick>Willow Bend</label>
+            </fieldset>
+            <label class="compare-demo__switch"><input type="checkbox" role="switch" data-differences><span class="compare-demo__track" aria-hidden="true"></span>Only differences</label>
           </div>
-          <p class="gather__note">SteadRoute gathers those facts into one clear picture and marks what isn't known yet. The details in this example are invented.</p>
-         </div>
+          <p class="visually-hidden" role="status" data-status></p>
+          <div class="compare-demo__scroll" role="region" aria-label="Example comparison" tabindex="0">
+            <table class="compare-demo__table">
+              <caption class="visually-hidden">Four example programs compared on the same facts</caption>
+              <thead>
+              <tr>
+                <td class="visually-hidden">Fact</td>
+                <th scope="col" data-program="a">Riverside Transition House<small>Bullhead City · transitional</small></th>
+                <th scope="col" data-program="b">Cedar Court Sober Living<small>Fort Mohave · sober living</small></th>
+                <th scope="col" data-program="c">Mesa Path Residence<small>Kingman · transitional</small></th>
+                <th scope="col" data-program="d" hidden>Willow Bend Recovery House<small>Flagstaff · sober living</small></th>
+              </tr>
+              </thead>
+              <tbody>
+              <tr data-fact>
+                <th scope="row">Weekly cost</th>
+                <td data-program="a" data-cost="140">$140 a week<span class="compare-demo__tag compare-demo__tag--lowest" data-lowest>Lowest known</span></td>
+                <td data-program="b" data-cost="175">$175 a week<span class="compare-demo__tag compare-demo__tag--lowest" data-lowest hidden>Lowest known</span></td>
+                <td data-program="c" data-cost="160">$160 a week<span class="compare-demo__tag compare-demo__tag--lowest" data-lowest hidden>Lowest known</span></td>
+                <td data-program="d" data-cost="190" hidden>$190 a week<span class="compare-demo__tag compare-demo__tag--lowest" data-lowest hidden>Lowest known</span></td>
+              </tr>
+              <tr data-fact>
+                <th scope="row">Upfront charges</th>
+                <td data-program="a">$100 deposit</td>
+                <td data-program="b"><span class="compare-demo__tag compare-demo__tag--unknown">Unknown</span></td>
+                <td data-program="c">$150 deposit</td>
+                <td data-program="d" hidden>No deposit</td>
+              </tr>
+              <tr data-fact>
+                <th scope="row">Working while you live there</th>
+                <td data-program="a">Allowed from day one</td>
+                <td data-program="b">Allowed from day one</td>
+                <td data-program="c">After 14 days</td>
+                <td data-program="d" hidden>Allowed from day one</td>
+              </tr>
+              <tr data-fact>
+                <th scope="row">Getting around</th>
+                <td data-program="a">Bus stop nearby</td>
+                <td data-program="b"><span class="compare-demo__tag compare-demo__tag--unknown">Unknown</span></td>
+                <td data-program="c">Bus stop nearby</td>
+                <td data-program="d" hidden>Rides to work</td>
+              </tr>
+              <tr data-fact>
+                <th scope="row">Recovery support</th>
+                <td data-program="a">Peer support on site</td>
+                <td data-program="b">Weekly meetings</td>
+                <td data-program="c">Peer support on site</td>
+                <td data-program="d" hidden>Weekly meetings</td>
+              </tr>
+              <tr data-fact>
+                <th scope="row">Family visits</th>
+                <td data-program="a">Weekends</td>
+                <td data-program="b">Weekends</td>
+                <td data-program="c">Weekends</td>
+                <td data-program="d" hidden><span class="compare-demo__tag compare-demo__tag--unknown">Unknown</span></td>
+              </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="compare-demo__note">Real listings work the same way, with up to three programs side by side. <a href="/search">Browse all programs</a>.</p>
         </div>
       </div>
     </section>
 
-    <section class="band band--alt" aria-labelledby="how-heading">
+    <section class="band" aria-labelledby="how-heading">
       <div class="wrap">
         <h2 id="how-heading">Find it. Compare it. Plan with support.</h2>
         <ol class="steps">
-          <li class="step">
+          <li class="step" data-reveal data-i="0">
             <span class="step__icon"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg></span>
             <h3>Find</h3>
             <p>Search by city or ZIP code and weekly cost. No account is needed, and a search is never shared with a program.</p>
           </li>
-          <li class="step">
+          <li class="step" data-reveal data-i="1">
             <span class="step__icon"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="4.5" width="7" height="15" rx="1.5"/><rect x="13.5" y="4.5" width="7" height="15" rx="1.5"/></svg></span>
             <h3>Compare</h3>
             <p>Put up to three programs side by side. Every listing shows when it was last confirmed and by whom, either the provider or a SteadRoute review of its public sources. Anything not confirmed stays marked unknown instead of being guessed.</p>
           </li>
-          <li class="step">
+          <li class="step" data-reveal data-i="2">
             <span class="step__icon"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 21s-7-3.6-7-9.5V6l7-2.5L19 6v5.5C19 17.4 12 21 12 21z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg></span>
             <h3>Plan with support</h3>
             <p>Sign in through your facility to save programs and keep private drafts. Your information stays private, and nothing is shared with a program unless you approve it.</p>
           </li>
         </ol>
+      </div>
+    </section>
+
+    <section class="band band--alt" aria-labelledby="trust-heading">
+      <div class="wrap">
+        <h2 id="trust-heading" data-reveal>Honest about what is known. Careful with what is yours.</h2>
+        <ul class="trust">
+          <li data-reveal data-i="0"><h3>No guesswork</h3><p>A missing fact is shown as unknown. It never becomes a zero cost or an open door.</p></li>
+          <li data-reveal data-i="1"><h3>Details with dates</h3><p>Each listing shows when it was last confirmed, and a listing that goes out of date is taken down.</p></li>
+          <li data-reveal data-i="2"><h3>Nothing sent without you</h3><p>Searching is private. A program sees your information only after you approve exactly what is shared.</p></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="paper" aria-labelledby="who-heading">
+      <div class="wrap">
+        <h2 id="who-heading" data-reveal>For the person moving forward, and everyone helping them get there.</h2>
+        <ul class="paper__cards">
+          <li data-reveal data-i="0"><div class="paper__card">
+            <h3>People preparing for release</h3>
+            <p>Search and compare programs without an account.</p>
+            <a class="paper__link" href="/search">Search programs</a>
+          </div></li>
+<% if (locals.participantAccess) { %>
+          <li data-reveal data-i="1"><div class="paper__card">
+            <h3>Participants with a facility sign-in</h3>
+            <p>Save programs and keep private drafts.</p>
+            <a class="paper__link" href="/participant">Participant sign-in</a>
+          </div></li>
+<% } %>
+<% if (locals.professionalSignIn) { %>
+          <li data-reveal data-i="2"><div class="paper__card">
+            <h3>Housing programs and reviewers</h3>
+            <p>Manage program listings and forms, or review a listing.</p>
+            <a class="paper__link" href="/professional/sign-in">Program sign-in</a>
+          </div></li>
+<% } %>
+        </ul>
       </div>
     </section>
 

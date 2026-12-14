@@ -292,7 +292,10 @@ describe("standard profile is unchanged by the hosted additions", () => {
       try {
         const home = await fetch(`${server.baseUrl}/`);
         const html = await home.text();
-        assert.doesNotMatch(html, /fictional-banner/);
+        // The hosted banners never appear. The local demo catalog carries its own slim line outside production.
+        assert.doesNotMatch(html, DOC_BANNER);
+        assert.doesNotMatch(html, /not connected to a corrections agency/);
+        if (label === "standard production") assert.doesNotMatch(html, /fictional-banner/);
         assert.match(html, />Find housing</);
         assert.match(html, /<meta name="robots" content="noindex">/);
         assert.equal(home.headers.get("x-robots-tag"), null);

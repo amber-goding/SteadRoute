@@ -63,8 +63,8 @@ describe("search pages", () => {
     assert.match(html, /<label class="checkbox-label" for="unknownCost">/);
     assert.match(html, /not your device location\. It is approximate straight-line distance, not driving distance\./);
     assert.match(html, /Upfront charges are shown separately and are not included\./);
-    assert.match(html, /approximate demonstration reference points, not an official dataset/);
-    assert.match(html, /Listing freshness is checked as of Nov 24, 2026, a fixed simulated date/);
+    assert.match(html, /Listing dates are checked as of Nov 24, 2026, a fixed simulated date/);
+    assert.match(html, /Try [^<]+, or a ZIP code such as/);
     assert.equal(selectedRadius(html), "10");
     assert.match(html, /href="\/search">Browse all programs<\/a>/);
     assertNoCriteriaInUrls(html);
@@ -76,7 +76,7 @@ describe("search pages", () => {
     assert.equal(res.headers.get("cache-control"), "no-store");
     assert.deepEqual(cards(html), ["Canyon Path Residence", "Riverbend Transition House"]);
     assert.deepEqual(appliedItems(html), ["Within 10 miles of ZIP 86442", "Up to $200 a week", "Sort: Nearest first (automatic)"]);
-    assert.match(html, /<h2 id="results-heading" tabindex="-1">2 fictional programs<\/h2>/);
+    assert.match(html, /<h2 id="results-heading" tabindex="-1">2 programs<\/h2>/);
     assert.match(html, /About 2 miles from the ZIP 86442 reference point/);
     assert.match(html, /Distances are approximate straight-line distances from the ZIP 86442 reference point, not driving distances or your device location\./);
     assert.match(html, /The budget compares required recurring housing charges converted to a weekly amount\. Upfront charges are shown separately and are not included\./);
@@ -101,7 +101,7 @@ describe("search pages", () => {
     // Each card shows its version's recorded review date, not the later
     // provider confirmation (Desert Crossing: reviewed Nov 5, confirmed Nov 19).
     const reviewLabels = [...html.matchAll(/<p class="result-card__source">([^<]+)<\/p>/g)].map((m) => m[1]);
-    assert.deepEqual(reviewLabels, ["Reviewed Nov 19, 2026 · Fictional demonstration", "Reviewed Nov 19, 2026 · Fictional demonstration", "Reviewed Nov 5, 2026 · Fictional demonstration"]);
+    assert.deepEqual(reviewLabels, ["Reviewed Nov 19, 2026", "Reviewed Nov 19, 2026", "Reviewed Nov 5, 2026"]);
   });
 
   it("browses all of Arizona alphabetically with GET, ignoring any criteria in the URL", async () => {
@@ -164,7 +164,7 @@ describe("search pages", () => {
     assert.match(html, /id="place"[^>]*aria-describedby="[^"]*place-error[^"]*"[^>]*aria-invalid="true"/);
     assert.match(html, /Nothing was changed\. The results below are from your last applied search\./);
     assert.deepEqual(cards(html), ["Canyon Path Residence", "Riverbend Transition House", "Desert Crossing Living"]);
-    assert.match(html, /From your last applied search: 3 fictional programs/);
+    assert.match(html, /From your last applied search: 3 programs/);
     assert.deepEqual(appliedItems(html), ["Within 10 miles of ZIP 86442", "Any weekly cost", "Sort: Nearest first (automatic)"]);
     assert.equal(hiddenApplied(html), "place=86442&radius=10");
     assert.match(html, /value="cancel">Cancel changes<\/button>/);
@@ -264,7 +264,7 @@ describe("day-60 freshness at the search action", () => {
       assert.deepEqual(cards(browse.html), ["Canyon Path Residence", "Desert Crossing Living", "Mesa Grove House", "Riverbend Transition House"]);
       assert.match(browse.html, /Provider-managed/);
       assert.match(browse.html, /Reviewed research listing/);
-      assert.match(browse.html, /Listing freshness is checked as of Jan 18, 2027/);
+      assert.match(browse.html, /Listing dates are checked as of Jan 18, 2027/);
       const searched = await post(server, { place: "86442", radius: "10" });
       assert.equal(cards(searched.html).length, 3);
     });

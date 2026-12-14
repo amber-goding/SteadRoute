@@ -1,9 +1,9 @@
 <%- include("../partials/top") %>
 <section class="measure">
   <h1><%= pageTitle %></h1>
-  <% if (workstationOnly) { %><p>Fictional DOC facility workstation. Sign in with your individual demo staff account.</p>
-  <% } else if (locals.hostedDoc) { %><p>Fictional DOC facility workstation. Facility COIIIs and supervisors sign in with their own fictional account and password. Other roles use the main demonstration address.</p>
-  <% } else if (isDemo) { %><p>Fictional demo. Use only your demo account.</p><% } %>
+  <% if (workstationOnly) { %><p>Sign in with your individual staff account.</p>
+  <% } else if (locals.hostedDoc) { %><p>Facility COIIIs and supervisors sign in with their own account and password. Other roles use the main address.</p>
+  <% } %>
   <% if (locals.refusesDoc) { %><p>Provider, reviewer and administrator accounts sign in here with an authenticator app. DOC facility staff sign in at the simulated DOC workstation instead.</p><% } %>
   <% if (notice) { %><p role="status"><%= notice %></p><% } %>
   <% if (error) { %><p class="error-summary" role="alert" tabindex="-1" autofocus><%= error %></p><% } %>

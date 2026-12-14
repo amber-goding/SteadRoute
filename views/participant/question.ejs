@@ -26,7 +26,7 @@
 <% if (program) { %>
   <div class="question-program">
     <p class="question-program__name"><%= program.programName %></p>
-    <p class="question-program__meta"><%= program.organizationName %> · <%= program.city %>, <%= program.state %><% if (program.isFictional) { %> · Fictional demonstration program<% } %></p>
+    <p class="question-program__meta"><%= program.organizationName %> · <%= program.city %>, <%= program.state %></p>
   </div>
 <% } else if (locked) { %>
   <div class="question-program">
