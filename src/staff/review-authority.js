@@ -9,7 +9,7 @@ import { lockSession } from "./transaction.js";
 // the row is kept either way. It grants no access to drafts.
 
 // A current, usable COIII assignment of this account at this facility.
-const liveCoiii = (accountId, facilityId, now) => ({
+export const liveCoiii = (accountId, facilityId, now) => ({
   accountId, facilityId, permissionGroup: "COIII", scopeType: "FACILITY", status: "ACTIVE", grantedAt: { lte: now },
   AND: [
     { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: now } }] },

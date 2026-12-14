@@ -265,7 +265,7 @@ describe("application drafts: races, privacy and form versions", () => {
 
     // Only the participant application store reads or writes draft content. The staff submission step reaches the draft only to count it,
     // change its status and consent state, and ask the store for the exact approved version; it never selects answers or information itself.
-    // Both modules are named so a new reader of the draft tables fails this test.
+    // The DOC review step reaches the draft only to lock it and move a returned version to RETURNED in the decision transaction; it reads content through the store. The modules are named so a new reader of the draft tables fails this test.
     const readers = [];
     const walk = (dir) => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -275,7 +275,9 @@ describe("application drafts: races, privacy and form versions", () => {
       }
     };
     walk("src");
-    assert.deepEqual(readers.sort(), ["src/participant/application-store.js", "src/staff/application-submissions.js"]);
+    assert.deepEqual(readers.sort(), ["src/participant/application-store.js", "src/staff/application-reviews.js", "src/staff/application-submissions.js"]);
+    const reviewSource = readFileSync("src/staff/application-reviews.js", "utf8");
+    assert.ok(!/participantApplicationAnswer|participant_application_answers/i.test(reviewSource), "the review step doesn't read answer rows itself");
     const staffSource = readFileSync("src/staff/application-submissions.js", "utf8");
     assert.ok(!/participantApplicationAnswer|participant_application_answers|\.findMany\(\{[^}]*draft/i.test(staffSource), "the submission step doesn't read answer rows");
   });

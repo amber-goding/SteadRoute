@@ -426,6 +426,8 @@ model Facility {
   /// authorized reviewer may review a question they entered into review. true: a different authorized reviewer is
   /// required. Enforced at the participant's CURRENT facility when the review is opened and decided.
   independentInquiryReview Boolean @default(false) @map("independent_inquiry_review")
+  /// The same policy for applications in DOC review, separate from the question policy (default off).
+  independentApplicationReview Boolean @default(false) @map("independent_application_review")
   isFictional         Boolean      @default(false) @map("is_fictional")
   createdAt           DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -443,6 +445,8 @@ model Facility {
   sensitiveAccessEvents   SensitiveAccessEvent[]
   applicationsSubmitted   ApplicationReviewItem[]
   applicationEvents       ApplicationEvent[]
+  applicationReviewAuthorizations ApplicationReviewAuthorization[]
+  applicationReviewDecisions      ApplicationReviewDecision[]
 
   @@unique([agencyId, code])
   @@map("facilities")
@@ -507,6 +511,10 @@ model Account {
   applicationsSubmitted       ApplicationReviewItem[]       @relation("ApplicationReviewSubmitter")
   applicationEventsAbout      ApplicationEvent[]            @relation("ApplicationEventParticipant")
   applicationEventsActed      ApplicationEvent[]            @relation("ApplicationEventActor")
+  applicationReviewAuthorizationsHeld    ApplicationReviewAuthorization[] @relation("ApplicationReviewAuthorizationHolder")
+  applicationReviewAuthorizationsGranted ApplicationReviewAuthorization[] @relation("ApplicationReviewAuthorizationGrantor")
+  applicationReviewAuthorizationsRevoked ApplicationReviewAuthorization[] @relation("ApplicationReviewAuthorizationRevoker")
+  applicationReviewDecisions             ApplicationReviewDecision[]
   listingVersionsCreated ListingVersion[]              @relation("ListingCreatedBy")
   listingVersionsReview  ListingVersion[]              @relation("ListingReviewedBy")
   listingVersionsPublish ListingVersion[]              @relation("ListingPublishedBy")
@@ -812,6 +820,8 @@ model AccessAssignment {
   capabilityDelegations CapabilityDelegation[]
   reviewAuthorizations  InquiryReviewAuthorization[]
   reviewDecisions       InquiryReviewDecision[]
+  applicationReviewAuthorizations ApplicationReviewAuthorization[]
+  applicationReviewDecisions      ApplicationReviewDecision[]
   sensitiveAccessEvents SensitiveAccessEvent[]
 
   @@unique([grantSource], map: "access_assignments_one_setup_command_grant", where: raw("grant_source = 'SETUP_COMMAND'"))
@@ -1269,9 +1279,10 @@ model InquiryReviewDecision {
   @@map("inquiry_review_decisions")
 }
 
-/// The sensitive record a logged access opened. Only DOC review of a submitted question is logged so far.
+/// The sensitive record a logged access opened: DOC review of a submitted question or application.
 enum SensitiveRecordType {
   INQUIRY_REVIEW_ITEM
+  APPLICATION_REVIEW_ITEM
 }
 
 /// What the access was. OPENED_FOR_REVIEW: an authorized reviewer opened the fixed submitted version.
@@ -2296,10 +2307,16 @@ model ParticipantApplicationDraft {
   infoReleaseDate          DateTime?             @map("info_release_date") @db.Date
   infoReleaseDateCertainty ReleaseDateCertainty? @map("info_release_date_certainty")
   infoConfirmedRevision    Int?                  @map("info_confirmed_revision")
+  /// The RETURNED version this draft corrects, set once at creation. A correction is a NEW row that starts as a DRAFT
+  /// on the same recipient and form version, so the returned version, its consent, review item and decision stay
+  /// exactly as they were. One correction per returned version.
+  correctsDraftId          String?               @unique @map("corrects_draft_id") @db.Uuid
 
   account         Account                        @relation(fields: [accountId], references: [id], onDelete: Restrict)
   programLocation ProgramLocation                @relation(fields: [programLocationId], references: [id], onDelete: Restrict)
   formVersion     ApplicationFormVersion         @relation(fields: [formVersionId], references: [id], onDelete: Restrict)
+  corrects        ParticipantApplicationDraft?   @relation("ApplicationCorrection", fields: [correctsDraftId], references: [id], onDelete: Restrict)
+  correction      ParticipantApplicationDraft?   @relation("ApplicationCorrection")
   answers         ParticipantApplicationAnswer[]
   consents        ParticipantApplicationConsent[]
   reviewItem      ApplicationReviewItem?
@@ -2337,12 +2354,17 @@ model ParticipantApplicationAnswer {
 /// DRAFT: private and editable by its participant. APPROVED: the participant
 /// approved this exact version; it is locked until Make changes (back to DRAFT)
 /// or queue entry. SUBMITTED: an authorized COIII entered it into facility
-/// review; it never changes again. Later slices add delivery, withdrawal and
+/// review; it never changes again, except that a DOC reviewer's "return for
+/// correction" moves it once to RETURNED (also final: the returned version, its
+/// consent and its decision are kept as they were, and the participant corrects
+/// a NEW draft row that points back to it). A rejected or approved-for-delivery
+/// application stays SUBMITTED. Later slices add delivery, withdrawal and
 /// closure.
 enum ApplicationDraftStatus {
   DRAFT
   APPROVED
   SUBMITTED
+  RETURNED
 }
 
 /// APPROVED is open (unused; its window is judged at each action). REVOKED:
@@ -2361,9 +2383,14 @@ enum ApplicationConsentMethod {
   DIGITAL
 }
 
-/// AWAITING_REVIEW from queue entry. DOC review decisions are a later slice.
+/// AWAITING_REVIEW from queue entry until one reviewer decision (application_review_decisions) moves it, once, to
+/// that decision's outcome. APPROVED_FOR_DELIVERY is not delivery: nothing is delivered or provider-visible yet.
+/// RETURNED_FOR_CORRECTION keeps the submitted version unchanged; a corrected application needs fresh consent.
 enum ApplicationReviewStatus {
   AWAITING_REVIEW
+  APPROVED_FOR_DELIVERY
+  RETURNED_FOR_CORRECTION
+  REJECTED
 }
 
 /// What the append-only application history records (no content): the
@@ -2425,8 +2452,9 @@ model ParticipantApplicationConsent {
 /// business days, 5 PM America/Phoenix) and never recomputed, so a transfer
 /// preserves it. Nothing here is delivered to or readable by a provider.
 /// Triggers: inserted only for a consent consumed inside its window, for the
-///         submitted draft at the consent's revision plus one; never updated or
-///         deleted in this slice (DOC review decisions are a later slice).
+///         submitted draft at the consent's revision plus one; never deleted.
+///         The one permitted update moves status from AWAITING_REVIEW to the
+///         outcome of its recorded decision, once.
 model ApplicationReviewItem {
   id                  String                  @id @default(uuid(7)) @db.Uuid
   consentId           String                  @unique @map("consent_id") @db.Uuid
@@ -2447,10 +2475,78 @@ model ApplicationReviewItem {
   formVersion       ApplicationFormVersion        @relation(fields: [formVersionId], references: [id], onDelete: Restrict)
   submittedBy       Account                       @relation("ApplicationReviewSubmitter", fields: [submittedById], references: [id], onDelete: Restrict)
   submittedFacility Facility                      @relation(fields: [submittedFacilityId], references: [id], onDelete: Restrict)
+  decision          ApplicationReviewDecision?
 
   @@index([accountId])
   @@index([status, reviewDueAt])
   @@map("application_review_items")
+}
+
+/// PRD sections 3, 6 and 12: the required review permission for participant applications, recorded by a facility
+/// supervisor on one COIII facility assignment, with reason; revocable with reason. It is separate from the question
+/// review authority (inquiry_review_authorizations) and from the capability-management delegation: none implies another.
+/// A COIII assignment, supervisor or administrator role alone never carries it. It cannot be used while its assignment
+/// is suspended or not current, and grants no draft access.
+/// CHECKs: reasons are real; revocation is recorded once (actor, time, reason); nobody authorizes themselves.
+/// Partial unique index: one open authorization per assignment.
+/// Triggers: only a COIII facility assignment carries it, granted and revoked by a supervisor of that facility;
+///         rows are never deleted and only the revocation is ever recorded.
+model ApplicationReviewAuthorization {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  assignmentId     String    @map("assignment_id") @db.Uuid
+  facilityId       String    @map("facility_id") @db.Uuid
+  accountId        String    @map("account_id") @db.Uuid
+  grantedById      String    @map("granted_by_id") @db.Uuid
+  grantedAt        DateTime  @map("granted_at") @db.Timestamptz(3)
+  grantReason      String    @map("grant_reason") @db.VarChar(500)
+  revokedById      String?   @map("revoked_by_id") @db.Uuid
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revocationReason String?   @map("revocation_reason") @db.VarChar(500)
+
+  assignment AccessAssignment             @relation(fields: [assignmentId, facilityId, accountId], references: [id, facilityId, accountId], onDelete: Restrict)
+  facility   Facility                     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  account    Account                      @relation("ApplicationReviewAuthorizationHolder", fields: [accountId], references: [id], onDelete: Restrict)
+  grantedBy  Account                      @relation("ApplicationReviewAuthorizationGrantor", fields: [grantedById], references: [id], onDelete: Restrict)
+  revokedBy  Account?                     @relation("ApplicationReviewAuthorizationRevoker", fields: [revokedById], references: [id], onDelete: Restrict)
+  decisions  ApplicationReviewDecision[]
+
+  @@unique([assignmentId], map: "application_review_authorizations_one_open", where: raw("revoked_at IS NULL"))
+  @@index([facilityId, grantedAt])
+  @@map("application_review_authorizations")
+}
+
+/// PRD sections 6, 12 and 13: the one reviewer decision on an application in DOC review, with a required reason. The
+/// reviewer, their COIII assignment and review authorization, the participant's current facility (whose queue and
+/// policy applied), that policy and whether the reviewer had also entered it into review (overlap, visible in
+/// restricted review history) are recorded beside the time. The submitted version, consumed consent, queue-entry time
+/// and due time stay on the review item, unchanged. A decision delivers nothing and makes nothing provider-visible.
+/// Unique review_item_id: one decision per review item.
+/// CHECKs: decided outcome only; the reason is 1 to 1000 characters, trimmed, with no control characters other than
+///         line feed and tab; an independent-review policy and a reviewer who submitted it never coincide.
+/// Triggers: inserted only for an item awaiting review, at its participant's current facility, by a reviewer whose open
+///         authorization rests on their own COIII assignment there, with the facility's policy and the overlap as
+///         recorded; never updated or deleted.
+model ApplicationReviewDecision {
+  id                        String                  @id @default(uuid(7)) @db.Uuid
+  reviewItemId              String                  @unique @map("review_item_id") @db.Uuid
+  outcome                   ApplicationReviewStatus
+  reason                    String                  @db.VarChar(1000)
+  reviewerId                String                  @map("reviewer_id") @db.Uuid
+  reviewerAssignmentId      String                  @map("reviewer_assignment_id") @db.Uuid
+  reviewAuthorizationId     String                  @map("review_authorization_id") @db.Uuid
+  facilityId                String                  @map("facility_id") @db.Uuid
+  independentReviewRequired Boolean                 @map("independent_review_required")
+  reviewerSubmitted         Boolean                 @map("reviewer_submitted")
+  decidedAt                 DateTime                @map("decided_at") @db.Timestamptz(3)
+
+  reviewItem    ApplicationReviewItem          @relation(fields: [reviewItemId], references: [id], onDelete: Restrict)
+  reviewer      Account                        @relation(fields: [reviewerId], references: [id], onDelete: Restrict)
+  assignment    AccessAssignment               @relation(fields: [reviewerAssignmentId, facilityId, reviewerId], references: [id, facilityId, accountId], onDelete: Restrict)
+  authorization ApplicationReviewAuthorization @relation(fields: [reviewAuthorizationId], references: [id], onDelete: Restrict)
+  facility      Facility                       @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+
+  @@index([facilityId, decidedAt])
+  @@map("application_review_decisions")
 }
 
 /// PRD sections 6 and 12: append-only application history. Who did what to an

@@ -35,6 +35,20 @@
 <% } else if (entry.stage === "expired") { %>
       <p class="results__note">Your approval expired before staff submitted it. Nothing was sent. Open it to approve it again or make changes.</p>
       <p><a class="button button--secondary" href="<%= entry.url %>">Open application<span class="visually-hidden">: <%= entry.available ? entry.listing.programName : `application ${index + 1}` %></span></a></p>
+<% } else if (entry.stage === "review-approved") { %>
+      <p class="results__note">Approved in DOC review <%= fmt.dateTime(entry.decision.decidedAt) %>. <strong>It has not been delivered to the program yet.</strong> Approval for delivery is not delivery.</p>
+      <p class="results__note">Reviewer's note: <%= entry.decision.reason %></p>
+      <p><a class="button button--secondary" href="<%= entry.url %>">View application<span class="visually-hidden">: <%= entry.available ? entry.listing.programName : `application ${index + 1}` %></span></a></p>
+<% } else if (entry.stage === "returned") { %>
+      <p class="results__note">Returned for correction<%= entry.decision ? " " + fmt.dateTime(entry.decision.decidedAt) : "" %>. Nothing was sent to the program.</p>
+<% if (entry.decision) { %>
+      <p class="results__note">Reason: <%= entry.decision.reason %></p>
+<% } %>
+      <p><a class="button button--secondary" href="<%= entry.url %>">Open application to correct it<span class="visually-hidden">: <%= entry.available ? entry.listing.programName : `application ${index + 1}` %></span></a></p>
+<% } else if (entry.stage === "rejected") { %>
+      <p class="results__note">Not approved in DOC review <%= fmt.dateTime(entry.decision.decidedAt) %>. Nothing was sent to the program.</p>
+      <p class="results__note">Reason: <%= entry.decision.reason %></p>
+      <p><a class="button button--secondary" href="<%= entry.url %>">View application<span class="visually-hidden">: <%= entry.available ? entry.listing.programName : `application ${index + 1}` %></span></a></p>
 <% } else if (entry.stage === "submitted") { %>
       <p class="results__note">Entered into DOC review <%= fmt.dateTime(entry.review.submittedAt) %>. It has not been sent to the program.</p>
       <p><a class="button button--secondary" href="<%= entry.url %>">View application<span class="visually-hidden">: <%= entry.available ? entry.listing.programName : `application ${index + 1}` %></span></a></p>

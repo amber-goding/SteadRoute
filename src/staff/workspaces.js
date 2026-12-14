@@ -6,6 +6,8 @@ import { createInquirySubmissions, facilityInquiries } from "./inquiry-submissio
 import { createApplicationSubmissions, facilityApplications } from "./application-submissions.js";
 import { createInquiryReviews, facilityReviews } from "./inquiry-reviews.js";
 import { createReviewAuthority, reviewAuthorityHistory } from "./review-authority.js";
+import { createApplicationReviews, facilityApplicationReviews } from "./application-reviews.js";
+import { applicationReviewAuthorityHistory, createApplicationReviewAuthority } from "./application-review-authority.js";
 
 export { StaffProblem };
 
@@ -26,6 +28,10 @@ const assignmentFields = {
     select: { delegatedAt: true, delegationReason: true, delegatedBy: { select: { displayName: true } } },
   },
   reviewAuthorizations: {
+    where: { revokedAt: null }, take: 1,
+    select: { grantedAt: true, grantReason: true, grantedBy: { select: { displayName: true } } },
+  },
+  applicationReviewAuthorizations: {
     where: { revokedAt: null }, take: 1,
     select: { grantedAt: true, grantReason: true, grantedBy: { select: { displayName: true } } },
   },
@@ -66,6 +72,18 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
     };
   }
 
+  // Application review authority (src/staff/application-review-authority.js): a separate permission from question review,
+  // COIII rows only, on record while its assignment is suspended but unusable then; the supervisor can still revoke it.
+  function applicationReviewOf(raw, state, { manages, self, accountActive }) {
+    if (raw.permissionGroup !== "COIII") return { applicationReview: null, canAuthorizeApplicationReview: false, canRevokeApplicationReview: false };
+    const open = raw.applicationReviewAuthorizations[0] ?? null;
+    return {
+      applicationReview: open && { at: open.grantedAt, by: open.grantedBy.displayName, reason: open.grantReason, usable: state.key === "active" && accountActive },
+      canAuthorizeApplicationReview: manages && !self && !open && state.key === "active" && accountActive,
+      canRevokeApplicationReview: manages && !self && !!open,
+    };
+  }
+
   function row(raw, now, actor, { manages }) {
     const state = stateOf(raw, now);
     const self = raw.account.id === actor.id;
@@ -79,6 +97,7 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
       canRestore: manages && !self && raw.status === "SUSPENDED" && accountActive,
       ...delegationOf(raw, state, { manages, self, accountActive }),
       ...reviewOf(raw, state, { manages, self, accountActive }),
+      ...applicationReviewOf(raw, state, { manages, self, accountActive }),
     };
   }
 
@@ -95,7 +114,9 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
     ...createInquirySubmissions({ read, atomic, catalogClock }),
     ...createApplicationSubmissions({ read, atomic, catalogClock }),
     ...createInquiryReviews({ read, atomic }),
+    ...createApplicationReviews({ read, atomic }),
     ...createReviewAuthority({ atomic }),
+    ...createApplicationReviewAuthority({ atomic }),
 
     // The workspaces this account's current assignments authorize. A facility appears only when held.
     async destinations(token) {
@@ -124,6 +145,7 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
           ...await facilityInquiries(tx, facilityId, now),
           ...await facilityApplications(tx, facilityId, now),
           ...await facilityReviews(tx, actor, facilityId, now),
+          ...await facilityApplicationReviews(tx, actor, facilityId, now),
         };
       });
     },
@@ -146,7 +168,7 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
       if (!idPattern.test(facilityId)) throw denied();
       return read(token, async (tx, actor, now) => {
         if (!holds(actor, "SUPERVISOR", facilityId)) throw denied();
-        const facility = await tx.facility.findUnique({ where: { id: facilityId }, select: { id: true, name: true, independentInquiryReview: true } });
+        const facility = await tx.facility.findUnique({ where: { id: facilityId }, select: { id: true, name: true, independentInquiryReview: true, independentApplicationReview: true } });
         if (!facility) throw denied();
         const rows = await tx.accessAssignment.findMany({
           where: { facilityId, permissionGroup: { in: ["COIII", "SUPERVISOR"] }, status: { in: ["ACTIVE", "SUSPENDED"] } },
@@ -159,6 +181,7 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
           changes: await recentChanges(tx, { facilityId, permissionGroup: "COIII" }),
           delegationChanges: await delegationHistory(tx, facilityId),
           reviewAuthorityChanges: await reviewAuthorityHistory(tx, facilityId),
+          applicationReviewAuthorityChanges: await applicationReviewAuthorityHistory(tx, facilityId),
         };
       });
     },

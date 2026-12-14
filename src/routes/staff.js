@@ -123,6 +123,39 @@ export function staffRouter(auth, workspaces, config) {
     }
   });
 
+  // DOC review of an application already in the facility queue. The URL names a candidate facility and review item; the
+  // service re-checks application review authority at the participant's current facility, the facility's application
+  // independence policy and the item. Opening the page logs the access before any content is read.
+  const applicationReviewPage = (req, res, extra) => render(req, res, "staff/application-review", async (token) => ({
+    pageTitle: "Review a participant application", queuePath: `/staff/queue/${req.params.facilityId}`,
+    ...await workspaces.applicationReviewPage(token, req.params.facilityId, req.params.itemId),
+  }), extra);
+  router.get("/queue/:facilityId/application-reviews/:itemId", (req, res) => applicationReviewPage(req, res));
+  router.post("/queue/:facilityId/application-reviews/:itemId/decide", decisionForm, async (req, res) => {
+    const token = sessionToken(req);
+    const { facilityId, itemId } = req.params;
+    if (!token) throw new StaffProblem("session", "Your session ended.");
+    if (!sameSecret(req.body?.csrf, actionToken(`staff-decide-application-${itemId}`, token))) throw notAvailable();
+    const typed = {
+      outcome: typeof req.body.outcome === "string" ? req.body.outcome.slice(0, 20) : "",
+      reason: typeof req.body.reason === "string" ? req.body.reason.replace(/\r\n?/g, "\n").slice(0, 1200) : "",
+      confirm: req.body.confirm === "yes",
+    };
+    try {
+      const result = await workspaces.decideApplication({ token, facilityId, itemId, outcome: req.body.outcome, reason: req.body.reason, confirmed: req.body.confirm === "yes" });
+      const next = result.outcome === "APPROVED_FOR_DELIVERY"
+        ? "Approval for delivery is not delivery: nothing has been sent to the program."
+        : result.outcome === "RETURNED_FOR_CORRECTION" ? "The participant can correct it and approve a new version. Nothing has been sent to the program."
+          : "Nothing has been sent to the program.";
+      return await queuePage(req, res, {
+        notice: `Decision recorded for ${result.name}'s application: ${result.label}, at ${formatTime(result.decidedAt)}. The participant can see the outcome and your reason. ${next}`,
+      });
+    } catch (error) {
+      if (!(error instanceof StaffProblem) || !["invalid", "changed"].includes(error.kind)) throw error;
+      return applicationReviewPage(req, res, { status: error.kind === "invalid" ? 400 : 409, problem: error, typed });
+    }
+  });
+
   const coverage = (req, res, extra) => render(req, res, "staff/coverage", async (token) => ({
     pageTitle: "Facility coverage and authorizations", basePath: `/staff/coverage/${req.params.facilityId}/assignments`,
     ...await workspaces.coverage(token, req.params.facilityId),
@@ -202,6 +235,30 @@ export function staffRouter(auth, workspaces, config) {
       try {
         const result = await workspaces.changeReviewAuthority({ token, facilityId, assignmentId, action, reason: req.body.reason });
         return await coverage(req, res, { notice: reviewAuthorityNotice(result) });
+      } catch (error) {
+        if (!(error instanceof StaffProblem) || !["invalid", "changed"].includes(error.kind)) throw error;
+        return coverage(req, res, {
+          status: error.kind === "invalid" ? 400 : 409, problem: error,
+          typed: { assignmentId, action: path, reason: typeof req.body.reason === "string" ? req.body.reason.slice(0, 500) : "" },
+        });
+      }
+    });
+  }
+
+  // Application review authority: a supervisor authorizes or revokes one COIII assignment's review of participant
+  // applications. It is separate from question review authority and from the permission-management delegation.
+  const applicationReviewAuthorityNotice = (result) => result.authorized
+    ? `${result.name} can now review participant applications in DOC review at this facility. This doesn't give question review authority or access to drafts, and doesn't let them manage participant permissions.`
+    : `${result.name} can no longer review participant applications. Decisions already recorded are unchanged.`;
+  for (const [path, action] of [["authorize-application-review", "authorize"], ["revoke-application-review", "revoke"]]) {
+    router.post(`/coverage/:facilityId/assignments/:assignmentId/${path}`, form, async (req, res) => {
+      const token = sessionToken(req);
+      const { assignmentId, facilityId } = req.params;
+      if (!token) throw new StaffProblem("session", "Your session ended.");
+      if (!sameSecret(req.body?.csrf, actionToken(`staff-${path}-${assignmentId}`, token))) throw notAvailable();
+      try {
+        const result = await workspaces.changeApplicationReviewAuthority({ token, facilityId, assignmentId, action, reason: req.body.reason });
+        return await coverage(req, res, { notice: applicationReviewAuthorityNotice(result) });
       } catch (error) {
         if (!(error instanceof StaffProblem) || !["invalid", "changed"].includes(error.kind)) throw error;
         return coverage(req, res, {

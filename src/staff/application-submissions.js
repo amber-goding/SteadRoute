@@ -112,29 +112,19 @@ function describe(consent) {
   };
 }
 
-// The application sections of one facility's queue, read inside the caller's transaction, for participants currently at
-// this facility only: approved applications awaiting submission, and applications awaiting DOC review. Names, DOC
-// numbers, times and status only: no answers, no information, and nothing from an application never approved.
+// The submission section of one facility's queue, read inside the caller's transaction, for participants currently at
+// this facility only: approved applications awaiting submission. Names, DOC numbers, times and status only: no answers,
+// no information, and nothing from an application never approved. Applications already in DOC review are listed by
+// src/staff/application-reviews.js.
 export async function facilityApplications(tx, facilityId, now) {
-  const [approved, inReview] = await Promise.all([
-    tx.participantApplicationConsent.findMany({
-      where: { status: "APPROVED", account: participantAt(facilityId) },
-      orderBy: [{ expiresAt: "asc" }, { id: "asc" }],
-      select: { id: true, approvedAt: true, expiresAt: true, account: { select: { displayName: true, docNumber: true } } },
-    }),
-    tx.applicationReviewItem.findMany({
-      where: { status: "AWAITING_REVIEW", account: participantAt(facilityId) },
-      orderBy: [{ reviewDueAt: "asc" }, { id: "asc" }],
-      select: { id: true, submittedAt: true, reviewDueAt: true, account: { select: { displayName: true, docNumber: true } }, submittedBy: { select: { displayName: true } } },
-    }),
-  ]);
+  const approved = await tx.participantApplicationConsent.findMany({
+    where: { status: "APPROVED", account: participantAt(facilityId) },
+    orderBy: [{ expiresAt: "asc" }, { id: "asc" }],
+    select: { id: true, approvedAt: true, expiresAt: true, account: { select: { displayName: true, docNumber: true } } },
+  });
   return {
     approvedApplications: approved.map((c) => ({
       id: c.id, name: c.account.displayName, docNumber: c.account.docNumber, approvedAt: c.approvedAt, expiresAt: c.expiresAt, usable: consentUsable(c, now),
-    })),
-    reviewApplications: inReview.map((r) => ({
-      id: r.id, name: r.account.displayName, docNumber: r.account.docNumber, submittedAt: r.submittedAt, reviewDueAt: r.reviewDueAt,
-      submittedBy: r.submittedBy.displayName, overdue: +r.reviewDueAt <= +now,
     })),
   };
 }

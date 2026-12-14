@@ -60,7 +60,7 @@
   <% } %>
 
   <h2 id="review-applications">Applications awaiting DOC review</h2>
-  <p class="reference">Entered into review by a COIII. Opening an application for review and recording decisions aren't built yet, so these items wait here. Nothing in review has been sent to a program.</p>
+  <p class="reference"><%= canReviewApplications ? "You hold application review authority here." : "Opening an application for review needs application review authority from a facility supervisor." %> Facility policy: <%= independentApplicationReview ? "independent reviewer required" : "assisted review permitted" %>. Opening an application is logged.</p>
   <% if (!reviewApplications.length) { %>
     <p>No applications are awaiting DOC review.</p>
   <% } else { %>
@@ -68,15 +68,38 @@
     <% for (const item of reviewApplications) { %>
     <li class="staff-row">
       <h3 class="staff-row__name"><%= item.name %> · DOC <%= item.docNumber %></h3>
-      <p><span class="badge">Awaiting DOC review</span> Unassigned<% if (item.overdue) { %> · <strong>Past due</strong><% } %></p>
+      <p><span class="badge">Awaiting DOC review</span> Unassigned<% if (item.resubmission) { %> · <span class="badge">Corrected version</span><% } %><% if (item.overdue) { %> · <strong>Past due</strong><% } %></p>
       <dl class="staff-facts">
         <div><dt>Task</dt><dd>Review participant application</dd></div>
         <div><dt>Entered review</dt><dd><%= formatTime(item.submittedAt) %> by <%= item.submittedBy %></dd></div>
         <div><dt>Due</dt><dd><%= formatTime(item.reviewDueAt) %></dd></div>
       </dl>
+      <% if (item.canOpen) { %>
+      <p><a class="action-link" href="/staff/queue/<%= facility.id %>/application-reviews/<%= item.id %>">Open application review<span class="visually-hidden"> for <%= item.name %></span></a></p>
+      <% } else if (item.needsOther) { %>
+      <p class="reference">This facility requires an independent reviewer, and you entered this application into review. Another authorized reviewer reviews it.</p>
+      <% } %>
+      <% if (item.noEligibleReviewer) { %>
+      <p class="reference">No eligible application reviewer is available at this facility now, so it stays pending. Supervisor escalation isn't built yet.</p>
+      <% } %>
     </li>
     <% } %>
   </ul>
+  <p class="reference">Claiming reviews isn't built yet. Nothing in review has been sent to a program.</p>
+  <% } %>
+
+  <% if (decidedApplications.length) { %>
+  <h2 id="decided-applications">Recently decided applications</h2>
+  <ul class="staff-list">
+    <% for (const item of decidedApplications) { %>
+    <li class="staff-row">
+      <h3 class="staff-row__name"><%= item.name %> · DOC <%= item.docNumber %></h3>
+      <p><span class="badge"><%= item.outcome %></span> <%= formatTime(item.decidedAt) %> by <%= item.reviewer %></p>
+      <% if (item.canOpen) { %><p><a class="action-link" href="/staff/queue/<%= facility.id %>/application-reviews/<%= item.id %>">Open decided application review<span class="visually-hidden"> for <%= item.name %></span></a></p><% } %>
+    </li>
+    <% } %>
+  </ul>
+  <p class="reference">Approval for delivery is not delivery. Delivery to programs isn't built yet.</p>
   <% } %>
 
   <h2 id="review-questions">Questions awaiting DOC review</h2>

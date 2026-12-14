@@ -234,8 +234,18 @@ ${example ? `<p id="example-status">${escapeHtml(example.message)}</p>` : ""}
 <li>As the <strong>Participant</strong>, answer the required questions (the city and the move-in window) and choose <strong>Save draft</strong>. Confirm <strong>Your information</strong> and save it. Then choose <strong>Review application</strong>.</li>
 <li>Tick <strong>I reviewed this recipient, my information and these answers, and I approve this version</strong> and choose <strong>Approve this version</strong>. The page is now locked and shows the original 24-hour deadline. <strong>Make changes</strong> withdraws the approval and lets you edit again.</li>
 <li>Choose <strong>DOC workstation</strong>. Under <strong>Applications approved by participants</strong>, choose <strong>Open application submission step</strong>. The COIII sees the participant, the program and the form version, but not the answers.</li>
-<li>Choose <strong>Submit for DOC review</strong>. The application then waits under <strong>Applications awaiting DOC review</strong>. DOC review decisions and delivery to the program aren't built yet, so nothing is sent.</li>
+<li>Choose <strong>Submit for DOC review</strong>. The application then waits under <strong>Applications awaiting DOC review</strong>. Nothing is sent to the program.</li>
 <li>Choose <strong>Participant</strong> and open <strong>My workspace</strong>: the application shows <strong>Awaiting DOC review</strong>.</li>
+</ol>
+<h2>Decide it as the application reviewer, then see the outcome</h2>
+<p>The Saguaro supervisor already gave the preview's COIII <strong>application review authority</strong> on the coverage page. It is separate from question review authority.</p>
+<ol>
+<li>Choose <strong>DOC workstation</strong>. Under <strong>Applications awaiting DOC review</strong>, choose <strong>Open application review</strong>. Opening it is logged. The page shows the exact recipient, form version, information and answers, and no way to edit them.</li>
+<li>Choose <strong>Return for correction</strong> under <strong>Outcome</strong>, write a reason, tick the confirmation and choose <strong>Record review decision</strong>. (<strong>Approve for delivery</strong> and <strong>Reject</strong> work the same way.) Nothing is sent to the program.</li>
+<li>Choose <strong>Participant</strong> and open <strong>My workspace</strong>: the application shows <strong>Returned for correction</strong> and the reason. Choose <strong>Open application to correct it</strong>, then <strong>Start a correction</strong>. The earlier version stays as it was, with its decision.</li>
+<li>Edit the new draft, confirm <strong>Your information</strong> again, choose <strong>Review application</strong>, tick the confirmation and choose <strong>Approve this version</strong>. This is a fresh approval with a new 24-hour window.</li>
+<li>As the COIII, submit it again under <strong>Applications approved by participants</strong>. It appears as a <strong>Corrected version</strong> with a new review clock. Open it, choose <strong>Approve for delivery</strong> with a reason and record it.</li>
+<li>As the <strong>Participant</strong>, the application shows <strong>Approved in DOC review</strong> and <strong>It has not been delivered to the program yet</strong>. Delivery to the program isn't built yet.</li>
 </ol>
 <p>Everything is fictional and nothing is sent to anyone.</p>
 </main></body></html>`);

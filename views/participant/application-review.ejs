@@ -8,7 +8,11 @@
   const confirmError = errors.find((error) => error.field === "confirm");
   const draftStage = stage === "draft";
   const open = draftStage || stage === "expired";
-  const heading = draftStage ? "Review your application" : stage === "submitted" ? "Application awaiting DOC review" : stage === "approved" ? "Approved version" : "Approval expired";
+  // After DOC review: "review-approved" (approved for delivery, NOT delivered), "returned" (returned for correction) and
+  // "rejected". `decision` carries the reviewer's outcome, the reason written for the participant and the time.
+  const headings = { draft: "Review your application", submitted: "Application awaiting DOC review", approved: "Approved version", expired: "Approval expired",
+    "review-approved": "Approved in DOC review", returned: "Returned for correction", rejected: "Not approved in DOC review" };
+  const heading = headings[stage];
 %>
 <div class="measure question-page application-page application-review">
   <p class="question-page__back">
@@ -34,6 +38,13 @@
     <p class="error-summary__note">Your application was not approved.</p>
   </div>
 <% } %>
+<% if (locals.earlierReturn) { %>
+  <section class="question-status application-needed" aria-labelledby="earlier-return">
+    <h2 class="question-status__title" id="earlier-return">This is a correction</h2>
+    <p>A DOC reviewer returned the earlier version on <%= fmt.dateTime(earlierReturn.decidedAt) %>. <strong>Reason:</strong> <span class="question-text"><%= earlierReturn.reason %></span></p>
+    <p>Nothing has been sent. The earlier version is kept as it was. This new version needs your confirmation of your information and a fresh approval before it can go back to DOC review.</p>
+  </section>
+<% } %>
 <% if (draftStage) { %>
   <p>Check the program, your information and your answers. Approval locks this exact version. It does not send the application.</p>
   <p class="question-private"><strong>Only you can see this application.</strong> It has not been sent to the program or to staff.</p>
@@ -55,13 +66,67 @@
 <% } %>
     <p>Your application is kept, unchanged. To send it, review and approve it again, or make changes first. Approving again starts a new 24-hour window.</p>
   </section>
+<% } else if (stage === "review-approved") { %>
+  <section class="question-status question-status--approved" aria-labelledby="application-stage">
+    <h2 class="question-status__title" id="application-stage"><%= stageLabels["review-approved"] %></h2>
+    <p>A DOC reviewer approved your application for delivery on <%= fmt.dateTime(decision.decidedAt) %>. <strong>It has not been delivered to the program yet.</strong> Approval for delivery is not delivery, and it doesn't mean the program has accepted you.</p>
+    <p><strong>Reviewer's note:</strong> <span class="question-text"><%= decision.reason %></span></p>
+    <p>This application no longer changes here. Delivery to the program, withdrawal and the program's response aren't available in SteadRoute yet.</p>
+  </section>
+  <p class="question-private">DOC reviewers at your facility can read this application as part of review. The program can't see it yet.</p>
+<% } else if (stage === "returned") { %>
+  <section class="question-status question-status--expired" aria-labelledby="application-stage">
+    <h2 class="question-status__title" id="application-stage"><%= stageLabels.returned %></h2>
+<% if (decision) { %>
+    <p>A DOC reviewer returned this version on <%= fmt.dateTime(decision.decidedAt) %>. <strong>Nothing was sent to the program.</strong></p>
+    <p><strong>Reason:</strong> <span class="question-text"><%= decision.reason %></span></p>
+<% } else { %>
+    <p>A DOC reviewer returned this version for correction. Nothing was sent to the program.</p>
+<% } %>
+    <p>This version is kept exactly as you approved it, with the reviewer's decision. To fix it, start a correction: you get a new draft with your earlier answers and information, edit it, confirm your information again, review it and approve it again. A COIII then submits the new version for DOC review, which starts a new review.</p>
+  </section>
+<% if (correctUrl) { %>
+  <div class="form-actions">
+    <form method="post" action="<%= correctUrl %>#application-status" class="inline-form">
+      <input type="hidden" name="csrf" value="<%= correctCsrf %>">
+      <button class="button button--primary" type="submit">Start a correction</button>
+    </form>
+  </div>
+<% } else if (correctionUrl) { %>
+  <p><a class="button button--primary" href="<%= correctionUrl %>">Open your correction</a></p>
+<% } %>
+<% } else if (stage === "rejected") { %>
+  <section class="question-status question-status--expired" aria-labelledby="application-stage">
+    <h2 class="question-status__title" id="application-stage"><%= stageLabels.rejected %></h2>
+    <p>A DOC reviewer did not approve this application on <%= fmt.dateTime(decision.decidedAt) %>. <strong>Nothing was sent to the program.</strong></p>
+    <p><strong>Reason:</strong> <span class="question-text"><%= decision.reason %></span></p>
+    <p>This application no longer changes here. Asking DOC to reconsider isn't available in SteadRoute yet.</p>
+  </section>
 <% } else { %>
   <section class="question-status question-status--submitted" aria-labelledby="application-stage">
     <h2 class="question-status__title" id="application-stage"><%= stageLabels.submitted %></h2>
     <p>An authorized COIII entered your application into DOC review on <%= fmt.dateTime(review.submittedAt) %>. It has not been sent to the program.</p>
-    <p>DOC staff review it before anything is delivered, and your approval stays valid through review. This application no longer changes here. Withdrawing it, DOC review decisions and delivery aren't available in SteadRoute yet.</p>
+    <p>DOC staff review it before anything is delivered, and your approval stays valid through review. This application no longer changes here. Withdrawing it and delivery aren't available in SteadRoute yet.</p>
   </section>
   <p class="question-private">DOC reviewers at your facility can read this application as part of review. The program can't see it yet.</p>
+<% } %>
+<% if (history.length) { %>
+  <section class="application-review__section" aria-labelledby="review-history">
+    <h2 class="question-section-title" id="review-history">Earlier versions</h2>
+    <p class="results__note">Each earlier version is kept as it was, with the decision on it.</p>
+    <ol class="saved-list" data-review="history">
+<% for (const version of history) { %>
+      <li class="saved-list__item">
+        <p><strong>Version <%= version.number %></strong> (application form version <%= version.formVersion %>)<% if (version.submittedAt) { %> · Entered DOC review <%= fmt.dateTime(version.submittedAt) %><% } %></p>
+<% if (version.decision) { %>
+        <p><span class="badge"><%= version.decision.outcome === "RETURNED_FOR_CORRECTION" ? "Returned for correction" : version.decision.outcome === "REJECTED" ? "Not approved" : "Approved for delivery" %></span> <%= fmt.dateTime(version.decision.decidedAt) %></p>
+        <p class="question-text"><%= version.decision.reason %></p>
+<% } %>
+        <p><a class="action-link" href="/participant/applications/<%= version.id %>/review">View version <%= version.number %></a></p>
+      </li>
+<% } %>
+    </ol>
+  </section>
 <% } %>
 
   <section class="application-review__section" aria-labelledby="review-recipient">
@@ -173,7 +238,7 @@
     <h2 class="question-status__title" id="review-later">Not available yet</h2>
     <ul>
       <li>Supporting documents, added with staff help</li>
-      <li>DOC review decisions and delivery to the program</li>
+      <li>Delivery to the program</li>
     </ul>
   </section>
 <% } %>

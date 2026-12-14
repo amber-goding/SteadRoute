@@ -208,6 +208,15 @@
 <% } else if (apply.stage === "expired") { %>
           <p><a class="button button--primary" href="<%= apply.draftUrl %>">Open your application<span class="visually-hidden">: <%= listing.programName %></span></a></p>
           <p class="profile-section__note measure">Approval expired · Not sent. You can approve it again or make changes.</p>
+<% } else if (apply.stage === "returned") { %>
+          <p><a class="button button--primary" href="<%= apply.draftUrl %>">Open your application to correct it<span class="visually-hidden">: <%= listing.programName %></span></a></p>
+          <p class="profile-section__note measure">Returned for correction in DOC review. Nothing was sent. Open it to read the reviewer's reason.</p>
+<% } else if (apply.stage === "rejected") { %>
+          <p><a class="button button--primary" href="<%= apply.draftUrl %>">View your application<span class="visually-hidden">: <%= listing.programName %></span></a></p>
+          <p class="profile-section__note measure">Not approved in DOC review. Nothing was sent. Open it to read the reviewer's reason.</p>
+<% } else if (apply.stage === "review-approved") { %>
+          <p><a class="button button--primary" href="<%= apply.draftUrl %>">View your application<span class="visually-hidden">: <%= listing.programName %></span></a></p>
+          <p class="profile-section__note measure">Approved in DOC review. It has not been delivered to the program yet.</p>
 <% } else { %>
           <p><a class="button button--primary" href="<%= apply.draftUrl %>">View your application<span class="visually-hidden">: <%= listing.programName %></span></a></p>
           <p class="profile-section__note measure">Awaiting DOC review since <%= fmt.dateTime(apply.draft.review.submittedAt) %>. It has not been sent to the program.</p>

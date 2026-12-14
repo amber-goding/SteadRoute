@@ -1,7 +1,7 @@
 import { rm } from "node:fs/promises";
 import path from "node:path";
 import { PROJECT_ROOT } from "../src/config.js";
-import { readState, startRehearsal } from "./lib/rehearsal.js";
+import { SAGUARO_ID, readState, startRehearsal } from "./lib/rehearsal.js";
 import { openWorkspaceBrowser } from "./lib/workspace-browser.js";
 import { CANYON_LOCATION, previewPreparation } from "./lib/preview-application.js";
 
@@ -106,6 +106,45 @@ try {
     await programPage.goto(`${rehearsal.urls.web}/participant`);
     if (!/Canyon Path Residence[\s\S]*Awaiting DOC review/.test(await programPage.locator("section.applications").innerText())) throw new Error("Workspace check failed: the participant doesn't see Awaiting DOC review");
     console.log("Workspace check passed: the Saguaro COIII submits the approved application and the participant sees Awaiting DOC review");
+    // DOC review decisions: the COIII holds application review authority (granted by the Saguaro supervisor during preparation).
+    // First a return for correction, then the participant's correction, fresh approval and resubmission, then approval for
+    // delivery. Nothing is delivered to the program at any point.
+    const decide = async (outcome, reason, label) => {
+      await staffPage.goto(`${rehearsal.urls.doc}/staff/queue/${SAGUARO_ID}`);
+      await Promise.all([staffPage.waitForURL(/\/application-reviews\/[0-9a-f-]{36}$/), staffPage.getByRole("link", { name: /^Open application review/ }).first().click()]);
+      const shown = await staffPage.locator("main").innerText();
+      if (!/Kingman|Within a month|Not sure yet|Canyon Path Residence/.test(shown)) throw new Error("Workspace check failed: the review doesn't show the submitted version");
+      await staffPage.getByLabel("Outcome").selectOption(outcome);
+      await staffPage.getByLabel(/^Reason/).fill(reason);
+      await staffPage.getByLabel(/^I checked authority/).check();
+      await Promise.all([staffPage.waitForLoadState(), staffPage.getByRole("button", { name: "Record review decision" }).click()]);
+      if (!new RegExp(`^Decision recorded for .*: ${label}, at .* [Nn]othing has been sent to the program\\.$`).test(await staffPage.locator("#queue-status").innerText())) throw new Error("Workspace check failed: the decision was not confirmed for " + label);
+    };
+    await decide("return", "Fictional preview reason: please name the employer in the city answer.", "Returned for correction");
+    await programPage.goto(`${rehearsal.urls.web}/participant`);
+    const returned = await programPage.locator("section.applications").innerText();
+    if (!/Returned for correction[\s\S]*Fictional preview reason: please name the employer/.test(returned)) throw new Error("Workspace check failed: the participant doesn't see the return and its reason");
+    await Promise.all([programPage.waitForURL(/\/review$/), programPage.getByRole("link", { name: /^Open application to correct it/ }).click()]);
+    await Promise.all([programPage.waitForLoadState(), programPage.getByRole("button", { name: "Start a correction" }).click()]);
+    await programPage.getByRole("heading", { name: "This is a correction" }).waitFor();
+    await programPage.locator('input[type="text"]').first().fill("Kingman, working at a fictional bakery");
+    await Promise.all([programPage.waitForLoadState(), programPage.getByRole("button", { name: "Save draft" }).click()]);
+    await Promise.all([programPage.waitForURL(/\/information$/), programPage.getByRole("link", { name: "Review your information" }).click()]);
+    const correctionUrl = programPage.url().replace(/\/information$/, "");
+    await programPage.locator("#information-confirm").check();
+    await Promise.all([programPage.waitForLoadState(), programPage.getByRole("button", { name: "Save your information" }).click()]);
+    await programPage.goto(`${correctionUrl}/review`);
+    await programPage.locator("#confirm").check();
+    await Promise.all([programPage.waitForLoadState(), programPage.getByRole("button", { name: "Approve this version" }).click()]);
+    if (!/^Approved — awaiting staff submission\./.test(await programPage.locator("#application-status").innerText())) throw new Error("Workspace check failed: the correction was not freshly approved");
+    await staffPage.goto(`${rehearsal.urls.doc}/staff/queue/${SAGUARO_ID}`);
+    await Promise.all([staffPage.waitForURL(/\/applications\/[0-9a-f-]{36}$/), staffPage.getByRole("link", { name: /^Open application submission step/ }).first().click()]);
+    await Promise.all([staffPage.waitForLoadState(), staffPage.getByRole("button", { name: "Submit for DOC review" }).click()]);
+    if (!/Corrected version/.test(await staffPage.locator("main").innerText())) throw new Error("Workspace check failed: the queue doesn't mark the corrected version");
+    await decide("approve", "Fictional preview reason: the corrected answer is complete.", "Approved for delivery");
+    await programPage.goto(`${rehearsal.urls.web}/participant`);
+    if (!/Approved in DOC review[\s\S]*It has not been delivered to the program yet/.test(await programPage.locator("section.applications").innerText())) throw new Error("Workspace check failed: the participant doesn't see approval for delivery without delivery");
+    console.log("Workspace check passed: the COIII returns the application, the participant corrects and freshly approves it, and approval for delivery is shown as not delivered");
     await Promise.all([programPage.waitForURL(/\/participant\/planning$/), programPage.getByRole("link", { name: "Update planning information" }).click()]);
     await programPage.getByRole("heading", { level: 1, name: "Your planning information" }).waitFor();
     await programPage.close();

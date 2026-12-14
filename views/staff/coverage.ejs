@@ -18,6 +18,12 @@
   <% if (!coiiis.length) { %><p>No COIII is assigned to this facility yet.</p><% } else { %>
     <%- include("review-authority-rows", { rows: coiiis }) %>
   <% } %>
+  <h2 id="application-review">Application review authority</h2>
+  <p>Authorize specific COIIIs to open, read and decide participant applications in DOC review for participants currently at this facility. This is separate from question review authority, and a COIII assignment alone does not allow it, nor does submitting an application, owning a task, permission management, or a supervisor or administrator role. Each opening of an application is logged.</p>
+  <p class="reference">Facility policy: <%= facility.independentApplicationReview ? "independent reviewer required. The COIII who entered an application into review can't review it." : "assisted review permitted. A reviewer may review an application they entered into review; the overlap is recorded." %> Changing this policy isn't built yet.</p>
+  <% if (!coiiis.length) { %><p>No COIII is assigned to this facility yet.</p><% } else { %>
+    <%- include("application-review-authority-rows", { rows: coiiis }) %>
+  <% } %>
   <% if (locals.professionalEnrollment) { %><p><a class="action-link" href="/professional/access/manage">Invite a COIII and review enrollment</a></p><% } %>
   <h2>Facility supervisors</h2>
   <p>A designated administrator manages supervisor access.</p>
@@ -25,6 +31,7 @@
   <%- include("changes") %>
   <%- include("delegation-changes") %>
   <%- include("review-authority-changes") %>
+  <%- include("application-review-authority-changes") %>
   <h2>Escalations and oversight</h2>
   <p>Facility transfers, task coverage and handoff are not built yet. Supervisor status does not grant access to applications, drafts, messages or attachments, and access-log inspection needs a separate oversight permission.</p>
   <%- include("../professional/session-controls") %>

@@ -48,15 +48,18 @@ const QUESTION_SELECT = {
 };
 const VERSION_SELECT = { id: true, versionNumber: true, status: true, publishedAt: true, supersededAt: true };
 const INFO_SELECT = Object.fromEntries([...PLANNING_FIELDS.map((f) => [f.info, true]), ["infoReleaseDate", true], ["infoReleaseDateCertainty", true], ["infoConfirmedRevision", true]]);
-const draftFields = { id: true, programLocationId: true, formVersionId: true, status: true, revision: true, createdAt: true, lastEditedAt: true, ...INFO_SELECT };
+const draftFields = { id: true, programLocationId: true, formVersionId: true, status: true, revision: true, createdAt: true, lastEditedAt: true, correctsDraftId: true, ...INFO_SELECT };
 // A draft with its exact form version, that version's questions in order, and its saved answers.
 const draftDetail = {
   ...draftFields,
   formVersion: { select: { ...VERSION_SELECT, questions: { orderBy: { position: "asc" }, select: QUESTION_SELECT } } },
   answers: { select: { questionId: true, answerText: true, answerNumber: true } },
-  // The open approval (if any) and, once submitted, the review item's times and status (never who submitted it).
+  // The open approval (if any) and, once submitted, the review item's times and status (never who submitted it) with the
+  // reviewer's decision (outcome, the reason written for the participant and the time; never who decided it).
   consents: { where: { status: "APPROVED" }, select: { id: true, approvedAt: true, expiresAt: true, draftRevision: true }, take: 1 },
-  reviewItem: { select: { submittedAt: true, reviewDueAt: true, status: true } },
+  reviewItem: { select: { submittedAt: true, reviewDueAt: true, status: true, decision: { select: { outcome: true, reason: true, decidedAt: true } } } },
+  // The correction of this (returned) version, if the participant already started one.
+  correction: { select: { id: true } },
 };
 // A draft's own information: the six fields, the release date with its certainty (null certainty: left out), and the
 // revision at which the participant confirmed they reviewed it (null: not confirmed for the information as it is now).
@@ -67,9 +70,9 @@ const infoOf = (row) => ({
 });
 const shaped = (row) => {
   if (!row) return null;
-  const { formVersion, answers, consents, reviewItem, ...draft } = row;
+  const { formVersion, answers, consents, reviewItem, correction, ...draft } = row;
   const { questions, ...version } = formVersion;
-  return { ...draft, version, questions, saved: answerMap(answers), info: infoOf(draft), consent: consents?.[0] ?? null, review: reviewItem ?? null };
+  return { ...draft, version, questions, saved: answerMap(answers), info: infoOf(draft), consent: consents?.[0] ?? null, review: reviewItem ?? null, correction: correction ?? null };
 };
 // The participant's reusable planning information, as the planning page and the copy read it.
 const PLANNING_SELECT = { ...Object.fromEntries(PLANNING_KEYS.map((key) => [key, true])), releaseDate: true, releaseDateCertainty: true, planningRevision: true, planningUpdatedAt: true };
@@ -78,8 +81,10 @@ const planningOf = (row) => row && {
   release: { date: row.releaseDate ?? null, certainty: row.releaseDateCertainty },
   revision: row.planningRevision, updatedAt: row.planningUpdatedAt ?? null,
 };
-// Every application the participant still has: an editable draft, an approved application or one awaiting DOC review.
-const ACTIVE = { in: ["DRAFT", "APPROVED", "SUBMITTED"] };
+// The applications the participant still has as the current version of each: an editable draft, an approved application,
+// one in or past DOC review, or a returned version that hasn't been corrected yet. A returned version whose correction
+// exists is history, not current, and is read through getDraft and earlierVersions.
+const CURRENT = { OR: [{ status: { in: ["DRAFT", "APPROVED", "SUBMITTED"] } }, { status: "RETURNED", correction: { is: null } }] };
 
 // Why a new application can't be started for this program now, with the published form when it can. Read inside the
 // caller's transaction. `catalogNow` judges listing freshness with the catalog's clock; `now` judges provider
@@ -137,6 +142,17 @@ export async function loadApprovedVersion(tx, consent) {
   }));
 }
 
+// The exact version a DOC review item names, read only by an eligible reviewer after the access is logged (src/staff/
+// application-reviews.js): the application row the item was entered for, still locked as SUBMITTED (or RETURNED once a
+// return decision is recorded), on the item's recipient and form version, with its questions, saved answers and
+// information. A DRAFT or APPROVED row never matches, so a private draft can't be read through a review item.
+export async function loadSubmittedVersion(tx, item) {
+  return shaped(await tx.participantApplicationDraft.findFirst({
+    where: { id: item.draftId, status: { in: ["SUBMITTED", "RETURNED"] }, accountId: item.accountId, programLocationId: item.programLocationId, formVersionId: item.formVersionId },
+    select: draftDetail,
+  }));
+}
+
 // A published listing that is current at `catalogNow`: the exact program and location can still be shown.
 async function stillVisible(tx, programLocationId, catalogNow) {
   return (await tx.listingVersion.count({ where: { ...publishedListingWhere(catalogNow), programLocationId } })) === 1;
@@ -156,7 +172,7 @@ const lockOwnProfile = (tx, accountId) => tx.$queryRaw`
 // The participant's own application, whatever its stage. Callers decide by its status after every lock is held.
 const lockOwnDraft = (tx, accountId, draftId) => tx.$queryRaw`
   SELECT id FROM participant_application_drafts
-  WHERE id = ${draftId}::uuid AND account_id = ${accountId}::uuid AND status IN ('DRAFT', 'APPROVED', 'SUBMITTED')
+  WHERE id = ${draftId}::uuid AND account_id = ${accountId}::uuid AND status IN ('DRAFT', 'APPROVED', 'SUBMITTED', 'RETURNED')
   FOR UPDATE
 `;
 // The application's open approval, locked for update after the application row (the order staff submission also uses).
@@ -197,19 +213,41 @@ export function createDatabaseApplicationStore(getClient) {
       }
     }
   }
-  const findActive = (client, where) => client.participantApplicationDraft.findFirst({ where: { ...where, status: ACTIVE }, select: draftDetail });
+  // The participant's current version for a program (or a given row): see CURRENT.
+  const findActive = (client, where) => client.participantApplicationDraft.findFirst({ where: { AND: [where, CURRENT] }, select: draftDetail });
+  // One of the participant's own rows, whatever its status (history included). Callers pass the owner in `where`.
+  const findAny = (client, where) => client.participantApplicationDraft.findFirst({ where, select: draftDetail });
 
   return {
     // The participant's applications, most recently edited first, each with its form version's questions and answers.
     async listDrafts(accountId) {
       const db = await getClient();
       return (await db.participantApplicationDraft.findMany({
-        where: { accountId, status: ACTIVE }, orderBy: [{ lastEditedAt: "desc" }, { id: "desc" }], select: draftDetail,
+        where: { accountId, ...CURRENT }, orderBy: [{ lastEditedAt: "desc" }, { id: "desc" }], select: draftDetail,
       })).map(shaped);
     },
-    // One of this participant's applications, or null (also for another participant's).
+    // One of this participant's applications, whatever its stage (a returned earlier version included), or null (also for
+    // another participant's).
     async getDraft(accountId, draftId) {
-      return shaped(await findActive(await getClient(), { id: draftId, accountId }));
+      return shaped(await findAny(await getClient(), { id: draftId, accountId }));
+    },
+    // The earlier versions this application corrects, oldest first: each with when it entered DOC review and the
+    // decision on it (outcome, the reason written for the participant, the time). Follows the correction links back from
+    // the given application; only the participant's own rows. No answers or information are read.
+    async earlierVersions(accountId, draftId) {
+      const db = await getClient();
+      const versions = [];
+      let next = (await db.participantApplicationDraft.findFirst({ where: { id: draftId, accountId }, select: { correctsDraftId: true } }))?.correctsDraftId ?? null;
+      while (next && versions.length < 25) {
+        const row = await db.participantApplicationDraft.findFirst({
+          where: { id: next, accountId },
+          select: { id: true, correctsDraftId: true, formVersion: { select: { versionNumber: true } }, reviewItem: { select: { submittedAt: true, status: true, decision: { select: { outcome: true, reason: true, decidedAt: true } } } } },
+        });
+        if (!row) break;
+        versions.unshift({ id: row.id, formVersion: row.formVersion.versionNumber, submittedAt: row.reviewItem?.submittedAt ?? null, decision: row.reviewItem?.decision ?? null });
+        next = row.correctsDraftId;
+      }
+      return versions.map((v, index) => ({ ...v, number: index + 1 }));
     },
     async openDraftFor(accountId, programLocationId) {
       return shaped(await findActive(await getClient(), { accountId, programLocationId }));
@@ -256,7 +294,7 @@ export function createDatabaseApplicationStore(getClient) {
             data: { accountId, programLocationId, formVersionId, revision: 1, createdAt: now, lastEditedAt: now }, select: { id: true },
           });
           await touch(tx, tokenHash, now);
-          return { status: "created", draft: shaped(await findActive(tx, { id: created.id })) };
+          return { status: "created", draft: shaped(await findAny(tx, { id: created.id })) };
         });
       } catch (error) {
         if (error?.code === "P2002") {
@@ -281,7 +319,7 @@ export function createDatabaseApplicationStore(getClient) {
         // The write decision, with a reading taken after every lock was granted.
         const { now, catalogNow } = readClock(clock);
         if (!await liveSession(tx, { tokenHash, accountId, now })) return { status: "session" };
-        const current = shaped(await findActive(tx, { id: draftId }));
+        const current = shaped(await findAny(tx, { id: draftId }));
         if (current.status !== "DRAFT") return { status: "locked", draft: current };
         if (sameAnswers(current.saved, answers)) return { status: "unchanged", draft: current };
         if (current.revision !== revision) return { status: "stale", draft: current };
@@ -299,7 +337,7 @@ export function createDatabaseApplicationStore(getClient) {
         }
         await tx.participantApplicationDraft.update({ where: { id: draftId }, data: { revision: current.revision + 1, lastEditedAt: now } });
         await touch(tx, tokenHash, now);
-        return { status: "saved", draft: shaped(await findActive(tx, { id: draftId })) };
+        return { status: "saved", draft: shaped(await findAny(tx, { id: draftId })) };
       });
     },
 
@@ -352,7 +390,7 @@ export function createDatabaseApplicationStore(getClient) {
         // The write decision, with a reading taken after every lock was granted.
         const { now, catalogNow } = readClock(clock);
         if (!await liveSession(tx, { tokenHash, accountId, now })) return { status: "session" };
-        const current = shaped(await findActive(tx, { id: draftId }));
+        const current = shaped(await findAny(tx, { id: draftId }));
         if (current.status !== "DRAFT") return { status: "locked", draft: current };
         const copying = copy.length > 0 || release === "profile";
         let planning = null;
@@ -383,9 +421,65 @@ export function createDatabaseApplicationStore(getClient) {
         });
         await touch(tx, tokenHash, now);
         return {
-          status: "saved", draft: shaped(await findActive(tx, { id: draftId })),
+          status: "saved", draft: shaped(await findAny(tx, { id: draftId })),
           confirmDeferred: confirm && !confirmNow, cleared: confirmed && !confirmNow,
         };
+      });
+    },
+
+    // Starts the correction of a version a DOC reviewer returned: a NEW draft row (correctsDraftId) on the same recipient
+    // and form version, holding copies of the returned version's answers and information, so the returned version, its
+    // consent, review item and decision stay exactly as they were. The copy starts unconfirmed (the participant confirms
+    // the information again) and unapproved, so it needs a fresh review, a fresh approval and a fresh COIII submission;
+    // nothing about the earlier consent carries over. The release date is copied only while the profile still records
+    // exactly it (the database refuses any other release date in a draft); otherwise it is left out (`releaseDropped`).
+    // Correcting continues an application the participant already has, so, like editing a draft, it needs only the listing
+    // to be shown and the returned version's form still to be the program's published one (the database starts a draft
+    // only on the published version); it doesn't need the application permission or the program's application setting.
+    // Approval and submission judge those again, as they do for every application. Locks, in the order approval uses: the
+    // start advisory lock (so a start and a correction for one program queue), the session, the returned row, then the
+    // program and its published form. Statuses: "created", "exists" (a correction is already open: it is returned),
+    // "not-returned", "form-superseded", "unavailable", "session" or "missing".
+    async startCorrection({ tokenHash, accountId, draftId, clock }) {
+      const target = await (await getClient()).participantApplicationDraft.findFirst({ where: { id: draftId, accountId }, select: { programLocationId: true } });
+      if (!target) return { status: "missing" };
+      return serializable(async (tx) => {
+        // Locks (these may wait).
+        await lockStart(tx, accountId, target.programLocationId);
+        await lockSession(tx, tokenHash);
+        if (!await liveSession(tx, { tokenHash, accountId, now: clock.now() })) return { status: "session" };
+        if ((await lockOwnDraft(tx, accountId, draftId)).length !== 1) return { status: "missing" };
+        await lockProgramPlace(tx, target.programLocationId);
+        await lockPublishedForm(tx, target.programLocationId);
+        // The write decision, with a reading taken after every lock was granted.
+        const { now, catalogNow } = readClock(clock);
+        if (!await liveSession(tx, { tokenHash, accountId, now })) return { status: "session" };
+        const returned = shaped(await findAny(tx, { id: draftId }));
+        if (returned.status !== "RETURNED") return { status: "not-returned", draft: returned };
+        if (returned.correction) return { status: "exists", draft: shaped(await findAny(tx, { id: returned.correction.id, accountId })) };
+        if (!await stillVisible(tx, returned.programLocationId, catalogNow)) return { status: "unavailable", draft: returned };
+        const published = await tx.applicationFormVersion.findFirst({ where: { programLocationId: returned.programLocationId, status: "PUBLISHED" }, select: { id: true } });
+        if (published?.id !== returned.formVersionId) return { status: "form-superseded", draft: returned };
+        const created = await tx.participantApplicationDraft.create({
+          data: { accountId, programLocationId: returned.programLocationId, formVersionId: returned.formVersionId, revision: 1, createdAt: now, lastEditedAt: now, correctsDraftId: returned.id },
+          select: { id: true },
+        });
+        // The information (the database starts a draft's information empty and unconfirmed, so it is copied in a second
+        // write at revision 2), then the answers. Nothing is confirmed or approved.
+        const profile = await tx.participantProfile.findUnique({ where: { accountId }, select: { releaseDate: true, releaseDateCertainty: true } });
+        const keepRelease = returned.info.release.certainty === null
+          || (sameRelease(returned.info.release, { date: profile.releaseDate, certainty: profile.releaseDateCertainty }));
+        const copy = Object.fromEntries(PLANNING_FIELDS.map((f) => [f.info, returned.info.values[f.key] ?? null]));
+        await tx.participantApplicationDraft.update({
+          where: { id: created.id },
+          data: { ...copy, ...(keepRelease ? { infoReleaseDate: returned.info.release.date ?? null, infoReleaseDateCertainty: returned.info.release.certainty ?? null } : {}), revision: 2, lastEditedAt: now },
+        });
+        for (const q of returned.questions) {
+          const value = returned.saved.get(q.id) ?? null;
+          if (value !== null) await tx.participantApplicationAnswer.create({ data: { draftId: created.id, questionId: q.id, ...row(q.id, value) } });
+        }
+        await touch(tx, tokenHash, now);
+        return { status: "created", releaseDropped: !keepRelease, draft: shaped(await findAny(tx, { id: created.id })) };
       });
     },
 
@@ -394,7 +488,7 @@ export function createDatabaseApplicationStore(getClient) {
     // digest of the recipient, confirmed information, answers and attachments, the approval time and the original
     // 24-hour window. An approval whose window has passed is marked EXPIRED and replaced by this fresh one; the content
     // is unchanged, so the participant approves it again knowingly. Statuses: "approved", "already" (an approval is
-    // still usable), "stale" (the page showed another revision), "submitted", "unavailable" (the listing is not shown),
+    // still usable), "stale" (the page showed another revision), "submitted", "returned", "unavailable" (the listing is not shown),
     // "program" / "permission" (as for a new application), "form-superseded" (the program published a newer form
     // version), "incomplete" (with `reasons`), "session" or "missing". Nothing is written for any of them but "approved".
     async approve({ tokenHash, accountId, draftId, revision, clock }) {
@@ -413,8 +507,9 @@ export function createDatabaseApplicationStore(getClient) {
         // provider representation are all judged at it (again on every retry).
         const { now, catalogNow } = readClock(clock);
         if (!await liveSession(tx, { tokenHash, accountId, now })) return { status: "session" };
-        const current = shaped(await findActive(tx, { id: draftId }));
+        const current = shaped(await findAny(tx, { id: draftId }));
         if (current.status === "SUBMITTED") return { status: "submitted", draft: current };
+        if (current.status === "RETURNED") return { status: "returned", draft: current };
         if (current.revision !== revision) return { status: "stale", draft: current };
         if (current.status === "APPROVED" && open && consentUsable(open, now)) return { status: "already", draft: current };
         if (!await stillVisible(tx, current.programLocationId, catalogNow)) return { status: "unavailable", draft: current };
@@ -438,7 +533,7 @@ export function createDatabaseApplicationStore(getClient) {
         });
         await tx.applicationEvent.create({ data: { draftId, consentId: consent.id, accountId, actorId: accountId, kind: "APPROVED", occurredAt: now } });
         await touch(tx, tokenHash, now);
-        return { status: "approved", draft: shaped(await findActive(tx, { id: draftId })) };
+        return { status: "approved", draft: shaped(await findAny(tx, { id: draftId })) };
       });
     },
 
@@ -447,7 +542,7 @@ export function createDatabaseApplicationStore(getClient) {
     // under the locks: a page left open on an earlier approval can never revoke a newer one. An approval whose window
     // had already passed is recorded as EXPIRED rather than revoked. An application already entered into review is never
     // changed here. Statuses: "reopened" (with `revoked`), "stale" (the open approval is not the one the page showed),
-    // "editable" (it was already a draft), "submitted", "session" or "missing".
+    // "editable" (it was already a draft), "submitted", "returned", "session" or "missing".
     async makeChanges({ tokenHash, accountId, draftId, consentId, clock }) {
       return serializable(async (tx) => {
         // Locks (these may wait).
@@ -458,8 +553,9 @@ export function createDatabaseApplicationStore(getClient) {
         // The write decision, with a reading taken after every lock was granted.
         const { now } = readClock(clock);
         if (!await liveSession(tx, { tokenHash, accountId, now })) return { status: "session" };
-        const current = shaped(await findActive(tx, { id: draftId }));
+        const current = shaped(await findAny(tx, { id: draftId }));
         if (current.status === "SUBMITTED") return { status: "submitted", draft: current };
+        if (current.status === "RETURNED") return { status: "returned", draft: current };
         if (current.status === "DRAFT") return { status: "editable", draft: current };
         if (!open || open.id !== consentId) return { status: "stale", draft: current };
         const revoked = consentUsable(open, now);
@@ -470,7 +566,7 @@ export function createDatabaseApplicationStore(getClient) {
         await tx.participantApplicationDraft.update({ where: { id: draftId }, data: { status: "DRAFT", revision: current.revision + 1 } });
         await tx.applicationEvent.create({ data: { draftId, consentId: open.id, accountId, actorId: accountId, kind: "CHANGES_MADE", occurredAt: now } });
         await touch(tx, tokenHash, now);
-        return { status: "reopened", revoked, draft: shaped(await findActive(tx, { id: draftId })) };
+        return { status: "reopened", revoked, draft: shaped(await findAny(tx, { id: draftId })) };
       });
     },
   };

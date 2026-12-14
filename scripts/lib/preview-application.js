@@ -1,5 +1,5 @@
 // The fictional application example for the one-click workspace preview (Open SteadRoute Preview.cmd). It runs at each
-// launch, before the preview window opens, against the launcher-owned preview database, but each of its three steps is
+// launch, before the preview window opens, against the launcher-owned preview database, but each of its four steps is
 // done ONCE. When a step finishes, the preview records it in the rehearsal's private state (`applicationExample` in
 // private/secrets.json), and a recorded step never runs again. So a setting or permission someone turns off afterward,
 // in the preview or directly, stays off at the next launch; the overview says it is off. A step that didn't finish (the
@@ -16,7 +16,10 @@
 //    Saguaro supervisor signs in at a separately authorized DOC browser and authorizes it with a recorded reason (the
 //    grant is then revoked); the COIII then turns on Participant C's application permission with a recorded reason.
 //    Participant C is activated first through the usual staff-issued code if needed.
-// 3. A reviewed application form, through the ordinary provider and reviewer pages: when Canyon Path has no form at all,
+// 3. Application review authority, through the ordinary DOC coverage page: the Saguaro supervisor authorizes the preview's
+//    Saguaro COIII to review participant applications in DOC review, with a recorded reason, unless that authority is
+//    already open. This is separate from question review authority and from the permission delegation above.
+// 4. A reviewed application form, through the ordinary provider and reviewer pages: when Canyon Path has no form at all,
 //    the Canyon Path listing editor drafts four fictional questions and submits them, and the designated reviewer (who
 //    didn't work on it) confirms the three checks and publishes it. The version this step starts is recorded at once, so
 //    an interrupted draft or review is finished next time. If a form is already published it is used as it is; an open
@@ -46,6 +49,7 @@ export const EXAMPLE_QUESTIONS = Object.freeze([
   Object.freeze({ type: "NUMBER", prompt: "How many weeks do you expect to stay?", numberMin: "1", numberMax: "52", numberUnit: "weeks" }),
 ]);
 const REASON = "Fictional preview: enable the application draft walkthrough";
+const APPLICATION_REVIEW_REASON = "Fictional preview: authorize the application review walkthrough";
 
 const decode = (value) => value.replaceAll("&#39;", "'").replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
 
@@ -119,6 +123,26 @@ async function enablePermission({ db, urls, state, api, helpers }) {
   expectOk(await submit(doc.request, urls.doc, page, `${page}/applications`, { reason: REASON }), "Turning on Participant C's application permission");
 }
 
+// Application review authority for the preview's Saguaro COIII (the supervisor grants it on the coverage page).
+async function authorizeApplicationReview({ db, urls, state, api, helpers }) {
+  const coiii = await db.account.findUnique({ where: { organizationalEmail: state.people.coiii.email }, select: { id: true } });
+  const assignment = coiii && await db.accessAssignment.findFirst({ where: { accountId: coiii.id, permissionGroup: "COIII", facilityId: SAGUARO_ID, status: "ACTIVE" }, select: { id: true } });
+  if (!assignment) fail("The preview's Saguaro COIII has no active assignment.");
+  if (await db.applicationReviewAuthorization.count({ where: { assignmentId: assignment.id, revokedAt: null } })) return;
+  const station = await api.newContext();
+  try {
+    const request = station.request;
+    if ((await helpers.statusOf(await helpers.postForm(request, urls.doc, "/workstation/authorize", { secret: state.workstationSecret }, "/workstation"))) !== 303) fail("The supervisor's DOC browser couldn't be authorized.");
+    await helpers.signInProfessional(station, urls.doc, state.people.supervisor);
+    const coverage = `/staff/coverage/${SAGUARO_ID}`;
+    expectOk(await submit(request, urls.doc, coverage, `${coverage}/assignments/${assignment.id}/authorize-application-review`, { reason: APPLICATION_REVIEW_REASON }), "Authorizing the COIII to review applications");
+    await submit(request, urls.doc, "/professional", "/professional/sign-out").catch(() => {});
+    await request.post(urls.doc + "/workstation/revoke", { form: { secret: state.workstationSecret }, maxRedirects: 0 }).then((r) => r.dispose());
+  } finally {
+    await station.close();
+  }
+}
+
 // 3. A reviewed Canyon Path form, through the provider and reviewer pages. `progress.formVersionId` names a version this
 // step started earlier; it is resumed. Returns a note when an open form someone else started is left alone.
 async function publishExampleForm({ db, urls, state, api, helpers, progress, record }) {
@@ -174,7 +198,7 @@ async function currentlyOff(db) {
 }
 const list = (items) => (items.length < 3 ? items.join(" and ") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 
-export const EXAMPLE_STEPS = Object.freeze(["channels", "permission", "form"]);
+export const EXAMPLE_STEPS = Object.freeze(["channels", "permission", "review", "form"]);
 
 // The steps an earlier launcher (which kept no record) finished, read from what it left in the database. Its steps ran
 // in order (settings, then permission, then form) and each left a fictional trace except the settings:
@@ -221,6 +245,7 @@ export async function prepareApplicationExample({ db, urls, state, api, helpers,
       say("Preparing the fictional application example (only what isn't done yet; nothing is reset)…");
       if (!done.has("channels")) { await enableChannels(db); await finish("channels"); }
       if (!done.has("permission")) { await enablePermission({ db, urls, state, api, helpers }); await finish("permission"); }
+      if (!done.has("review")) { await authorizeApplicationReview({ db, urls, state, api, helpers }); await finish("review"); }
       if (!done.has("form")) {
         const pending = await publishExampleForm({ db, urls, state, api, helpers, progress, record });
         if (pending) return { ready: false, message: pending };

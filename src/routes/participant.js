@@ -202,6 +202,7 @@ export function participantRouter(auth, config, enrollment, saved, inquiries = N
     router.get("/applications/:draftId/review", async (req, res) => reply(req, res)(await applications.review(req, req.params.draftId)));
     router.post("/applications/:draftId/review", readForm, async (req, res) => reply(req, res)(await applications.approve(req, req.params.draftId, req.body)));
     router.post("/applications/:draftId/changes", readForm, async (req, res) => reply(req, res)(await applications.makeChanges(req, req.params.draftId, req.body)));
+    router.post("/applications/:draftId/correct", readForm, async (req, res) => reply(req, res)(await applications.correct(req, req.params.draftId, req.body)));
     // The participant's own reusable planning information.
     router.get("/planning", async (req, res) => reply(req, res)(await applications.planning(req)));
     router.post("/planning", readPlanningForm, async (req, res) => reply(req, res)(await applications.savePlanning(req, req.body)));

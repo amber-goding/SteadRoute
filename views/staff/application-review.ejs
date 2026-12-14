@@ -1,0 +1,121 @@
+<%- include("../partials/top") %>
+<%
+  const fields = locals.problem && problem.kind === "invalid" ? problem.fields : {};
+  const typedValues = locals.typed ?? { outcome: "", reason: "", confirm: false };
+  const outcomes = [["approve", "Approve for delivery"], ["return", "Return for correction"], ["reject", "Reject"]];
+  const describedBy = (...ids) => ids.filter(Boolean).join(" ");
+  const shown = (entry) => entry.text ?? (entry.key === "release" ? "Not included" : "Not filled in");
+%>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <p><a class="action-link" href="<%= queuePath %>">Back to the facility queue</a></p>
+  <h1>Review a participant application</h1>
+  <p class="lede"><strong><%= item.participant.name %></strong> · DOC <%= item.participant.docNumber %><% if (item.recipient) { %> · <%= item.recipient.programName %> · Application form version <%= item.formVersion %><% } %></p>
+  <p class="reference"><%= facility.name %> · Signed in as <%= name %></p>
+  <% if (locals.problem && problem.kind === "changed") { %>
+  <div class="error-summary" role="alert" tabindex="-1" autofocus aria-labelledby="review-error-title">
+    <h2 class="error-summary__title" id="review-error-title">Your decision was not recorded</h2>
+    <p><%= problem.message %></p>
+  </div>
+  <% } else if (locals.problem) { %>
+  <div class="error-summary" role="alert" tabindex="-1" autofocus aria-labelledby="review-error-title">
+    <h2 class="error-summary__title" id="review-error-title">There is a problem with this decision</h2>
+    <p>Nothing was recorded.</p>
+    <ul class="error-summary__list">
+      <% if (fields.outcome) { %><li><a href="#outcome"><%= fields.outcome %></a></li><% } %>
+      <% if (fields.reason) { %><li><a href="#reason"><%= fields.reason %></a></li><% } %>
+      <% if (fields.confirm) { %><li><a href="#confirm"><%= fields.confirm %></a></li><% } %>
+    </ul>
+  </div>
+  <% } %>
+
+  <% if (blocked) { %>
+  <p class="notice" role="status"><%= blocked %></p>
+  <dl class="staff-facts">
+    <div><dt>Entered review</dt><dd><%= formatTime(item.submittedAt) %></dd></div>
+    <div><dt>Due</dt><dd><%= formatTime(item.reviewDueAt) %></dd></div>
+  </dl>
+  <p class="reference">The application isn't shown to you, and nothing was logged as opened. If no other authorized reviewer is available, it stays pending; supervisor escalation isn't built yet.</p>
+  <% } else { %>
+  <% if (item.earlierReturn) { %>
+  <p class="notice" role="status">This is a corrected version. The earlier version was returned for correction on <%= formatTime(item.earlierReturn.decidedAt) %>. Reason given: <%= item.earlierReturn.reason %></p>
+  <% } %>
+  <h2 id="submitted-application">Submitted application</h2>
+  <% if (!item.exact) { %>
+  <p class="notice" role="alert">The stored version doesn't match what the participant approved, so it isn't shown and a decision can't be recorded. Opening it was logged.</p>
+  <% } else { %>
+  <dl class="staff-facts" data-review="recipient">
+    <div><dt>Recipient</dt><dd><%= item.recipient.programName %></dd></div>
+    <div><dt>Location</dt><dd><%= item.recipient.organizationName %> · <%= item.recipient.city %>, <%= item.recipient.state %></dd></div>
+    <div><dt>Form</dt><dd>Application form version <%= item.formVersion %></dd></div>
+    <div><dt>Documents</dt><dd>None. This application includes no documents.</dd></div>
+  </dl>
+  <h3 id="application-information">Participant's information</h3>
+  <dl class="staff-facts" data-review="information">
+    <% for (const entry of item.information) { %>
+    <div data-key="<%= entry.key %>"><dt><%= entry.label %></dt><dd class="question-text"><%= shown(entry) %></dd></div>
+    <% } %>
+  </dl>
+  <h3 id="application-answers">Answers to the program's questions</h3>
+  <dl class="staff-facts" data-review="answers">
+    <% for (const entry of item.answers) { %>
+    <div><dt><%= entry.number %>. <%= entry.prompt %> (<%= entry.required ? "Required" : "Optional" %>)</dt><dd class="question-text"><%= entry.answer ?? "Not answered" %></dd></div>
+    <% } %>
+  </dl>
+  <p class="reference">This is the exact version the participant approved and staff submitted. It can't be edited here: to ask for a change, return it for correction. Opening it was logged.</p>
+  <% } %>
+
+  <h2 id="consent-authority">Consent and authority</h2>
+  <ul>
+    <li>The participant approved this exact version on <%= formatTime(item.approvedAt) %>. It entered DOC review on <%= formatTime(item.submittedAt) %>, inside the original 24-hour window that ended <%= formatTime(item.consentExpiresAt) %>. That approval stays valid through review.</li>
+    <li>Entered into review by <%= item.submittedBy %>.<% if (item.reviewerSubmitted) { %> That was you; you also hold application review authority, so this overlap is recorded with your decision.<% } %></li>
+    <li><strong>Facility policy:</strong> <%= item.independentReview ? "Independent reviewer required." : "Assisted review permitted." %></li>
+    <li>Reconsideration, when it's built, requires a different reviewer.</li>
+  </ul>
+
+  <h2 id="review-clock">Review clock</h2>
+  <p>Entered review <%= formatTime(item.submittedAt) %>. Due <%= formatTime(item.reviewDueAt) %>.<% if (item.overdue && !item.decision) { %> <strong>Past due.</strong><% } %></p>
+  <p class="reference">Opening, claiming and staff changes don't restart this deadline. A corrected version that is submitted again starts a new review interval.</p>
+
+  <% if (item.decision) { %>
+  <h2 id="review-decision">Review decision</h2>
+  <dl class="staff-facts">
+    <div><dt>Outcome</dt><dd><span class="badge"><%= item.decision.label %></span></dd></div>
+    <div><dt>Reason</dt><dd class="question-text"><%= item.decision.reason %></dd></div>
+    <div><dt>Reviewer</dt><dd><%= item.decision.reviewer %> · <%= formatTime(item.decision.decidedAt) %></dd></div>
+    <% if (item.decision.reviewerSubmitted) { %><div><dt>Overlap</dt><dd>The reviewer also entered this application into review.</dd></div><% } %>
+  </dl>
+  <p class="reference">A recorded decision can't be changed here.<% if (item.decision.outcome === "APPROVED_FOR_DELIVERY") { %> Approval for delivery is not delivery: nothing has been sent to the program.<% } else if (item.decision.outcome === "RETURNED_FOR_CORRECTION") { %> The submitted version is kept. A corrected application needs the participant's fresh approval.<% } %></p>
+  <% } else if (item.exact) { %>
+  <h2 id="review-decision">Review decision</h2>
+  <form class="staff-form" method="post" action="<%= queuePath %>/application-reviews/<%= item.id %>/decide" novalidate>
+    <input type="hidden" name="csrf" value="<%= formToken("decide-application", item.id) %>">
+    <div class="field<%= fields.outcome ? " field--error" : "" %>">
+      <label class="field__label" for="outcome">Outcome</label>
+      <% if (fields.outcome) { %><p class="field__error" id="outcome-error"><%= fields.outcome %></p><% } %>
+      <select class="select" id="outcome" name="outcome"<%- fields.outcome ? ' aria-invalid="true" aria-describedby="outcome-error"' : "" %>>
+        <option value=""<%= typedValues.outcome ? "" : " selected" %>>Choose an outcome</option>
+        <% for (const [value, label] of outcomes) { %><option value="<%= value %>"<%= typedValues.outcome === value ? " selected" : "" %>><%= label %></option><% } %>
+      </select>
+    </div>
+    <div class="field<%= fields.reason ? " field--error" : "" %>">
+      <label class="field__label" for="reason">Reason (required)</label>
+      <p class="field__hint" id="reason-hint">Explain the decision. The participant sees this reason in their workspace. Don't rewrite their answers here; return the application for correction instead. Up to 1,000 characters.</p>
+      <% if (fields.reason) { %><p class="field__error" id="reason-error"><%= fields.reason %></p><% } %>
+      <textarea class="input" id="reason" name="reason" rows="5" maxlength="1000" aria-describedby="<%= describedBy("reason-hint", fields.reason && "reason-error") %>"<%- fields.reason ? ' aria-invalid="true"' : "" %>><%= typedValues.reason %></textarea>
+    </div>
+    <div class="field field--check<%= fields.confirm ? " field--error" : "" %>">
+      <input class="checkbox" type="checkbox" id="confirm" name="confirm" value="yes"<%= typedValues.confirm ? " checked" : "" %><%- fields.confirm ? ' aria-invalid="true" aria-describedby="confirm-error"' : "" %>>
+      <label class="checkbox-label" for="confirm">I checked authority, exact-version consent, required content, and applicable communication rules.</label>
+      <% if (fields.confirm) { %><p class="field__error" id="confirm-error"><%= fields.confirm %></p><% } %>
+    </div>
+    <p class="reference">Recording a decision doesn't send anything. Approval for delivery is separate from delivery to the program, which isn't built yet.</p>
+    <div class="form-actions">
+      <button class="button button--primary" type="submit">Record review decision</button>
+      <a class="button button--secondary" href="<%= queuePath %>">Cancel</a>
+    </div>
+  </form>
+  <% } %>
+  <% } %>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

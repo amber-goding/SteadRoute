@@ -3,7 +3,7 @@
 // database), the preview's browser contexts in headless Chrome and the same preparation hook the launcher uses.
 //
 // 1. First launch, interrupted: the editor's sign-in fails (a labeled test substitute for the one helper), so the form
-//    step doesn't finish. The settings and permission steps are done and recorded; the form step is not.
+//    step doesn't finish. The settings, permission and application review authority steps are done and recorded; the form step is not.
 // 2. Second launch: the form step resumes and finishes; everything is recorded.
 // 3. Between launches, Canyon Path's application setting is turned off (directly: no management screen exists) and the
 //    Saguaro COIII turns Participant C's application permission off through the ordinary DOC page.
@@ -75,7 +75,7 @@ describe("browser: the preview's application example across restarts", () => {
       assert.match(run.result.message, /isn't ready: A preparation step didn't finish\. It will continue from there at the next launch\./);
       const first = await snapshot(run.rehearsal.db);
       assert.deepEqual([first.saguaro, first.canyon, first.permission, first.forms], [true, true, true, []]);
-      assert.deepEqual(readState(run.rehearsal.paths).applicationExample, { done: ["channels", "permission"], adopted: [] }, "a new folder adopts nothing; only finished steps are recorded");
+      assert.deepEqual(readState(run.rehearsal.paths).applicationExample, { done: ["channels", "permission", "review"], adopted: [] }, "a new folder adopts nothing; only finished steps are recorded");
     } finally {
       await run.close();
     }
@@ -88,7 +88,7 @@ describe("browser: the preview's application example across restarts", () => {
       prepared = await snapshot(run.rehearsal.db);
       assert.deepEqual(prepared.forms.map((f) => f.status), ["PUBLISHED"]);
       const recorded = readState(run.rehearsal.paths).applicationExample;
-      assert.deepEqual(recorded.done, ["channels", "permission", "form"]);
+      assert.deepEqual(recorded.done, ["channels", "permission", "review", "form"]);
       assert.equal(recorded.formVersionId, prepared.forms[0].id);
       assert.equal(prepared.changes, 1, "C's permission was turned on once");
 
@@ -121,7 +121,7 @@ describe("browser: the preview's application example across restarts", () => {
       assert.deepEqual([after.forms, after.changes, after.delegations], [prepared.forms, prepared.changes + 1, prepared.delegations], "only the COIII's own change was added");
       assert.equal(run.result.ready, false);
       assert.match(run.result.message, /^The application example was prepared earlier\. Since then, Canyon Path's application setting and Participant C's application permission were turned off or changed\. The preview leaves them as they are/);
-      assert.deepEqual(readState(run.rehearsal.paths).applicationExample.done, ["channels", "permission", "form"]);
+      assert.deepEqual(readState(run.rehearsal.paths).applicationExample.done, ["channels", "permission", "review", "form"]);
       // 5. Also turn the Saguaro facility setting off (directly: no management screen exists).
       await run.rehearsal.db.facility.update({ where: { id: SAGUARO }, data: { applicationsEnabled: false } });
     } finally {
@@ -140,7 +140,7 @@ describe("browser: the preview's application example across restarts", () => {
       assert.deepEqual([adopted.forms, adopted.changes, adopted.delegations], [prepared.forms, prepared.changes + 1, prepared.delegations], "nothing is written");
       assert.equal(run.result.ready, false);
       assert.match(run.result.message, /^The application example was prepared earlier. Since then, the Saguaro facility's application setting, Canyon Path's application setting and Participant C's application permission were turned off or changed. The preview leaves them as they are/);
-      assert.deepEqual(readState(run.rehearsal.paths).applicationExample, { done: ["channels", "permission", "form"], adopted: ["channels", "permission"] });
+      assert.deepEqual(readState(run.rehearsal.paths).applicationExample, { done: ["channels", "permission", "review", "form"], adopted: ["channels", "permission"] });
     } finally {
       await run.close();
     }
