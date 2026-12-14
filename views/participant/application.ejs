@@ -145,7 +145,7 @@
   </form>
   <section class="application-review-link" aria-labelledby="review-application">
     <h2 class="question-section-title" id="review-application">Review your application</h2>
-    <p>See the program, form version, your information and your answers together, with anything still missing. Reviewing doesn't approve or send anything.</p>
+    <p>See the program, form version, your information and your answers together, with anything still missing. When nothing is missing, you can approve this exact version there. Reviewing doesn't approve or send anything.</p>
     <p><a class="button button--secondary" href="<%= reviewUrl %>">Review application</a></p>
   </section>
 <% } else { %>
@@ -158,12 +158,8 @@
 <% } %>
   <section class="question-status application-later" aria-labelledby="still-part">
     <h2 class="question-status__title" id="still-part">Still part of the application</h2>
-    <p>These parts aren't available in SteadRoute yet:</p>
-    <ul>
-      <li>Supporting documents, added with staff help</li>
-      <li>Your approval of the exact version to send</li>
-    </ul>
-    <p>Nothing is sent to the program until those steps exist and you approve.</p>
+    <p>Supporting documents, added with staff help, aren't available in SteadRoute yet. Your approval of the exact version is on the review page.</p>
+    <p>Nothing is sent to the program from here. After you approve, an authorized COIII at your facility submits the application for DOC review.</p>
   </section>
   <section class="question-session" data-participant-session data-session-expiry-url="/participant" data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" aria-label="Session">
     <p class="results__note">Your session ends after five minutes without activity or after two hours. Saving counts as activity.</p>

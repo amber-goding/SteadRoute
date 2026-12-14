@@ -25,10 +25,21 @@
 // page showed, or by the participant's own edits in the draft, and saved from the draft revision like answers. A profile
 // change never reaches a draft. The release date and its certainty are staff-recorded: never read from a form, and only
 // ever copied exactly as the profile holds them.
+//
+// Approval (PRD sections 11, 12 and 23) is the participant's explicit consent to the exact saved version: in the same
+// locked transaction the application becomes APPROVED (locked) and one open consent records that revision, the form
+// version, a digest of the recipient, confirmed information, answers and attachments, and the original 24-hour window
+// to enter facility review. Approval needs what starting an application needs (a shown, eligible program with its
+// published form, and the participant's application permission) and a complete application, so nothing is approved that
+// could not be submitted at that moment; staff submission checks everything again. Make changes revokes an unused
+// approval before anything can be edited. Approval and Make changes lock the application row FOR UPDATE, as facility
+// staff submission does, so whichever completes first wins and the other sees the result. Once approved, the answers
+// and information are locked by the database as well, and a submitted application never changes here.
 import { liveSession } from "../auth/database-store.js";
 import { loadSubmissionPermissions } from "../capabilities/effective.js";
 import { publishedListingWhere } from "../catalog/database-catalog.js";
 import { providerInteractions } from "../provider/representation.js";
+import { CONSENT_WINDOW_MS, applicationDigest, consentUsable, incompleteReasons } from "../applications/consent.js";
 import { answerMap, sameAnswers } from "./application-answers.js";
 import { PLANNING_FIELDS, PLANNING_KEYS, samePlanning, sameRelease } from "./planning-fields.js";
 
@@ -43,6 +54,9 @@ const draftDetail = {
   ...draftFields,
   formVersion: { select: { ...VERSION_SELECT, questions: { orderBy: { position: "asc" }, select: QUESTION_SELECT } } },
   answers: { select: { questionId: true, answerText: true, answerNumber: true } },
+  // The open approval (if any) and, once submitted, the review item's times and status (never who submitted it).
+  consents: { where: { status: "APPROVED" }, select: { id: true, approvedAt: true, expiresAt: true, draftRevision: true }, take: 1 },
+  reviewItem: { select: { submittedAt: true, reviewDueAt: true, status: true } },
 };
 // A draft's own information: the six fields, the release date with its certainty (null certainty: left out), and the
 // revision at which the participant confirmed they reviewed it (null: not confirmed for the information as it is now).
@@ -53,9 +67,9 @@ const infoOf = (row) => ({
 });
 const shaped = (row) => {
   if (!row) return null;
-  const { formVersion, answers, ...draft } = row;
+  const { formVersion, answers, consents, reviewItem, ...draft } = row;
   const { questions, ...version } = formVersion;
-  return { ...draft, version, questions, saved: answerMap(answers), info: infoOf(draft) };
+  return { ...draft, version, questions, saved: answerMap(answers), info: infoOf(draft), consent: consents?.[0] ?? null, review: reviewItem ?? null };
 };
 // The participant's reusable planning information, as the planning page and the copy read it.
 const PLANNING_SELECT = { ...Object.fromEntries(PLANNING_KEYS.map((key) => [key, true])), releaseDate: true, releaseDateCertainty: true, planningRevision: true, planningUpdatedAt: true };
@@ -64,8 +78,8 @@ const planningOf = (row) => row && {
   release: { date: row.releaseDate ?? null, certainty: row.releaseDateCertainty },
   revision: row.planningRevision, updatedAt: row.planningUpdatedAt ?? null,
 };
-// Every application the participant still has. Only DRAFT exists so far.
-const ACTIVE = "DRAFT";
+// Every application the participant still has: an editable draft, an approved application or one awaiting DOC review.
+const ACTIVE = { in: ["DRAFT", "APPROVED", "SUBMITTED"] };
 
 // Why a new application can't be started for this program now, with the published form when it can. Read inside the
 // caller's transaction. `catalogNow` judges listing freshness with the catalog's clock; `now` judges provider
@@ -112,6 +126,17 @@ async function startProblem(tx, { accountId, programLocationId, now, catalogNow 
   return { status: "ok", formVersionId: program.formVersionId };
 }
 
+// The exact approved version a consent names, read by facility staff at submission under the locks: the application row
+// at its approved revision and form version, with its questions, saved answers and information, or null when it is no
+// longer in place (Make changes, a later edit or a submission). Staff submission compares its content digest and
+// completeness to the consent and never displays any of it.
+export async function loadApprovedVersion(tx, consent) {
+  return shaped(await tx.participantApplicationDraft.findFirst({
+    where: { id: consent.draftId, status: "APPROVED", revision: consent.draftRevision, programLocationId: consent.programLocationId, formVersionId: consent.formVersionId },
+    select: draftDetail,
+  }));
+}
+
 // A published listing that is current at `catalogNow`: the exact program and location can still be shown.
 async function stillVisible(tx, programLocationId, catalogNow) {
   return (await tx.listingVersion.count({ where: { ...publishedListingWhere(catalogNow), programLocationId } })) === 1;
@@ -128,10 +153,31 @@ const lockStart = (tx, accountId, programLocationId) => tx.$queryRaw`
 const lockOwnProfile = (tx, accountId) => tx.$queryRaw`
   SELECT id FROM participant_profiles WHERE account_id = ${accountId}::uuid FOR NO KEY UPDATE
 `;
+// The participant's own application, whatever its stage. Callers decide by its status after every lock is held.
 const lockOwnDraft = (tx, accountId, draftId) => tx.$queryRaw`
   SELECT id FROM participant_application_drafts
-  WHERE id = ${draftId}::uuid AND account_id = ${accountId}::uuid AND status = 'DRAFT'
+  WHERE id = ${draftId}::uuid AND account_id = ${accountId}::uuid AND status IN ('DRAFT', 'APPROVED', 'SUBMITTED')
   FOR UPDATE
+`;
+// The application's open approval, locked for update after the application row (the order staff submission also uses).
+const lockOpenConsent = async (tx, draftId) => (await tx.$queryRaw`
+  SELECT id, expires_at AS "expiresAt" FROM participant_application_consents
+  WHERE draft_id = ${draftId}::uuid AND status = 'APPROVED'
+  FOR UPDATE
+`)[0] ?? null;
+// The program-location row, its published form version and the participant's capability rows, share-locked. Approval
+// takes these BEFORE its decision reading, so a wait for a program, form or permission change can never leave the
+// decision with an earlier time.
+const lockProgramPlace = (tx, programLocationId) => tx.$queryRaw`
+  SELECT id FROM program_locations WHERE id = ${programLocationId}::uuid FOR SHARE
+`;
+const lockPublishedForm = (tx, programLocationId) => tx.$queryRaw`
+  SELECT id FROM application_form_versions WHERE program_location_id = ${programLocationId}::uuid AND status = 'PUBLISHED' FOR SHARE
+`;
+const lockCapabilities = (tx, accountId) => tx.$queryRaw`
+  SELECT capability.id FROM participant_capabilities AS capability
+  JOIN participant_profiles AS profile ON profile.id = capability.participant_profile_id
+  WHERE profile.account_id = ${accountId}::uuid FOR SHARE OF capability
 `;
 const readClock = (clock) => ({ now: clock.now(), catalogNow: clock.catalogNow() });
 const touch = (tx, tokenHash, now) => tx.$executeRaw`
@@ -224,7 +270,8 @@ export function createDatabaseApplicationStore(getClient) {
     // question ID to value for every answered question of the draft's form version (blank answers are absent and are
     // removed). Editing needs the program still to be shown, because the page names it; it never needs the application
     // permission, the application setting or a currently published form (PRD section 12: capability changes do not
-    // erase drafts). Statuses: "saved", "unchanged", "stale", "unavailable", "missing" or "session".
+    // erase drafts). An approved or submitted application is locked: "locked" writes nothing (Make changes comes first).
+    // Statuses: "saved", "unchanged", "stale", "unavailable", "locked", "missing" or "session".
     async saveDraft({ tokenHash, accountId, draftId, revision, answers, clock }) {
       return serializable(async (tx) => {
         // Locks (these may wait).
@@ -235,6 +282,7 @@ export function createDatabaseApplicationStore(getClient) {
         const { now, catalogNow } = readClock(clock);
         if (!await liveSession(tx, { tokenHash, accountId, now })) return { status: "session" };
         const current = shaped(await findActive(tx, { id: draftId }));
+        if (current.status !== "DRAFT") return { status: "locked", draft: current };
         if (sameAnswers(current.saved, answers)) return { status: "unchanged", draft: current };
         if (current.revision !== revision) return { status: "stale", draft: current };
         if (!await stillVisible(tx, current.programLocationId, catalogNow)) return { status: "unavailable", draft: current };
@@ -305,6 +353,7 @@ export function createDatabaseApplicationStore(getClient) {
         const { now, catalogNow } = readClock(clock);
         if (!await liveSession(tx, { tokenHash, accountId, now })) return { status: "session" };
         const current = shaped(await findActive(tx, { id: draftId }));
+        if (current.status !== "DRAFT") return { status: "locked", draft: current };
         const copying = copy.length > 0 || release === "profile";
         let planning = null;
         if (copying) {
@@ -337,6 +386,91 @@ export function createDatabaseApplicationStore(getClient) {
           status: "saved", draft: shaped(await findActive(tx, { id: draftId })),
           confirmDeferred: confirm && !confirmNow, cleared: confirmed && !confirmNow,
         };
+      });
+    },
+
+    // The participant approves the exact saved version shown on the final review page (`revision`). The application
+    // becomes APPROVED (locked) at the next revision and one open consent records that revision, its form version, a
+    // digest of the recipient, confirmed information, answers and attachments, the approval time and the original
+    // 24-hour window. An approval whose window has passed is marked EXPIRED and replaced by this fresh one; the content
+    // is unchanged, so the participant approves it again knowingly. Statuses: "approved", "already" (an approval is
+    // still usable), "stale" (the page showed another revision), "submitted", "unavailable" (the listing is not shown),
+    // "program" / "permission" (as for a new application), "form-superseded" (the program published a newer form
+    // version), "incomplete" (with `reasons`), "session" or "missing". Nothing is written for any of them but "approved".
+    async approve({ tokenHash, accountId, draftId, revision, clock }) {
+      return serializable(async (tx) => {
+        // Locks (these may wait), in the order staff submission uses: the application, its approval, then the program,
+        // its published form and the participant's capability.
+        await lockSession(tx, tokenHash);
+        if (!await liveSession(tx, { tokenHash, accountId, now: clock.now() })) return { status: "session" };
+        if ((await lockOwnDraft(tx, accountId, draftId)).length !== 1) return { status: "missing" };
+        const open = await lockOpenConsent(tx, draftId);
+        const { programLocationId } = await tx.participantApplicationDraft.findUnique({ where: { id: draftId }, select: { programLocationId: true } });
+        await lockProgramPlace(tx, programLocationId);
+        await lockPublishedForm(tx, programLocationId);
+        await lockCapabilities(tx, accountId);
+        // The write decision, with a reading taken after every lock was granted. Session limits, listing freshness and
+        // provider representation are all judged at it (again on every retry).
+        const { now, catalogNow } = readClock(clock);
+        if (!await liveSession(tx, { tokenHash, accountId, now })) return { status: "session" };
+        const current = shaped(await findActive(tx, { id: draftId }));
+        if (current.status === "SUBMITTED") return { status: "submitted", draft: current };
+        if (current.revision !== revision) return { status: "stale", draft: current };
+        if (current.status === "APPROVED" && open && consentUsable(open, now)) return { status: "already", draft: current };
+        if (!await stillVisible(tx, current.programLocationId, catalogNow)) return { status: "unavailable", draft: current };
+        const problem = await startProblem(tx, { accountId, programLocationId: current.programLocationId, now, catalogNow });
+        if (problem.status !== "ok") return { ...problem, draft: current };
+        if (problem.formVersionId !== current.formVersionId) return { status: "form-superseded", draft: current };
+        const reasons = incompleteReasons(current);
+        if (reasons.length) return { status: "incomplete", reasons, draft: current };
+        if (open) {
+          const { count } = await tx.participantApplicationConsent.updateMany({ where: { id: open.id, status: "APPROVED" }, data: { status: "EXPIRED", endedAt: now } });
+          if (count !== 1) throw Object.assign(new Error("The open approval changed under its lock."), { code: "P2034" });
+        }
+        const locked = await tx.participantApplicationDraft.update({ where: { id: draftId }, data: { status: "APPROVED", revision: current.revision + 1 }, select: { revision: true } });
+        const consent = await tx.participantApplicationConsent.create({
+          data: {
+            draftId, accountId, programLocationId: current.programLocationId, formVersionId: current.formVersionId, draftRevision: locked.revision,
+            contentDigest: applicationDigest({ programLocationId: current.programLocationId, formVersionId: current.formVersionId, info: current.info, answers: current.saved }),
+            approvedAt: now, expiresAt: new Date(+now + CONSENT_WINDOW_MS),
+          },
+          select: { id: true },
+        });
+        await tx.applicationEvent.create({ data: { draftId, consentId: consent.id, accountId, actorId: accountId, kind: "APPROVED", occurredAt: now } });
+        await touch(tx, tokenHash, now);
+        return { status: "approved", draft: shaped(await findActive(tx, { id: draftId })) };
+      });
+    },
+
+    // Make changes: revokes an unused approval and returns the application to an editable draft with the same content,
+    // at the next revision. It acts only on the exact approval the participant's page showed (`consentId`), compared
+    // under the locks: a page left open on an earlier approval can never revoke a newer one. An approval whose window
+    // had already passed is recorded as EXPIRED rather than revoked. An application already entered into review is never
+    // changed here. Statuses: "reopened" (with `revoked`), "stale" (the open approval is not the one the page showed),
+    // "editable" (it was already a draft), "submitted", "session" or "missing".
+    async makeChanges({ tokenHash, accountId, draftId, consentId, clock }) {
+      return serializable(async (tx) => {
+        // Locks (these may wait).
+        await lockSession(tx, tokenHash);
+        if (!await liveSession(tx, { tokenHash, accountId, now: clock.now() })) return { status: "session" };
+        if ((await lockOwnDraft(tx, accountId, draftId)).length !== 1) return { status: "missing" };
+        const open = await lockOpenConsent(tx, draftId);
+        // The write decision, with a reading taken after every lock was granted.
+        const { now } = readClock(clock);
+        if (!await liveSession(tx, { tokenHash, accountId, now })) return { status: "session" };
+        const current = shaped(await findActive(tx, { id: draftId }));
+        if (current.status === "SUBMITTED") return { status: "submitted", draft: current };
+        if (current.status === "DRAFT") return { status: "editable", draft: current };
+        if (!open || open.id !== consentId) return { status: "stale", draft: current };
+        const revoked = consentUsable(open, now);
+        const { count } = await tx.participantApplicationConsent.updateMany({
+          where: { id: open.id, status: "APPROVED" }, data: { status: revoked ? "REVOKED" : "EXPIRED", endedAt: now },
+        });
+        if (count !== 1) throw Object.assign(new Error("The open approval changed under its lock."), { code: "P2034" });
+        await tx.participantApplicationDraft.update({ where: { id: draftId }, data: { status: "DRAFT", revision: current.revision + 1 } });
+        await tx.applicationEvent.create({ data: { draftId, consentId: open.id, accountId, actorId: accountId, kind: "CHANGES_MADE", occurredAt: now } });
+        await touch(tx, tokenHash, now);
+        return { status: "reopened", revoked, draft: shaped(await findActive(tx, { id: draftId })) };
       });
     },
   };

@@ -34,6 +34,51 @@
   </ul>
   <% } %>
 
+  <h2 id="approved-applications">Applications approved by participants</h2>
+  <p class="reference">Any authorized COIII at this facility can submit an approved application for DOC review within 24 hours of the participant's approval. Submitting is not review or delivery. This step doesn't show the participant's answers.</p>
+  <% if (!approvedApplications.length) { %>
+    <p>No approved applications are waiting to be submitted.</p>
+  <% } else { %>
+  <ul class="staff-list">
+    <% for (const item of approvedApplications) { %>
+    <li class="staff-row">
+      <h3 class="staff-row__name"><%= item.name %> · DOC <%= item.docNumber %></h3>
+      <p><span class="badge"><%= item.usable ? "Approved · Not submitted" : "Approval expired" %></span></p>
+      <dl class="staff-facts">
+        <div><dt>Task</dt><dd>Submit application for DOC review</dd></div>
+        <div><dt>Approved</dt><dd><%= formatTime(item.approvedAt) %></dd></div>
+        <div><dt><%= item.usable ? "Submit by" : "Expired" %></dt><dd><%= formatTime(item.expiresAt) %></dd></div>
+      </dl>
+      <% if (item.usable) { %>
+      <p><a class="action-link" href="/staff/queue/<%= facility.id %>/applications/<%= item.id %>">Open application submission step<span class="visually-hidden"> for <%= item.name %></span></a></p>
+      <% } else { %>
+      <p class="reference">The participant needs to approve it again. Nothing was sent.</p>
+      <% } %>
+    </li>
+    <% } %>
+  </ul>
+  <% } %>
+
+  <h2 id="review-applications">Applications awaiting DOC review</h2>
+  <p class="reference">Entered into review by a COIII. Opening an application for review and recording decisions aren't built yet, so these items wait here. Nothing in review has been sent to a program.</p>
+  <% if (!reviewApplications.length) { %>
+    <p>No applications are awaiting DOC review.</p>
+  <% } else { %>
+  <ul class="staff-list">
+    <% for (const item of reviewApplications) { %>
+    <li class="staff-row">
+      <h3 class="staff-row__name"><%= item.name %> · DOC <%= item.docNumber %></h3>
+      <p><span class="badge">Awaiting DOC review</span> Unassigned<% if (item.overdue) { %> · <strong>Past due</strong><% } %></p>
+      <dl class="staff-facts">
+        <div><dt>Task</dt><dd>Review participant application</dd></div>
+        <div><dt>Entered review</dt><dd><%= formatTime(item.submittedAt) %> by <%= item.submittedBy %></dd></div>
+        <div><dt>Due</dt><dd><%= formatTime(item.reviewDueAt) %></dd></div>
+      </dl>
+    </li>
+    <% } %>
+  </ul>
+  <% } %>
+
   <h2 id="review-questions">Questions awaiting DOC review</h2>
   <p class="reference"><%= canReview ? "You hold question review authority here." : "Opening a question for review needs question review authority from a facility supervisor." %> Facility policy: <%= independentReview ? "independent reviewer required" : "assisted review permitted" %>. Opening a question is logged.</p>
   <% if (!reviewQuestions.length) { %>

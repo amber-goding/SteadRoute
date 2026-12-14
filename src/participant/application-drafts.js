@@ -15,9 +15,15 @@
 // (recorded by staff) and are copied together or left out. Official identity is not part of it. A later profile change
 // never changes a draft.
 //
-// Review application (wireframe 09, without approval): a read-only, private page showing the recipient program and
-// location, the pinned form version, the draft's saved information and saved answers, and what is still missing, with
-// links back to edit. It approves, locks and sends nothing.
+// Review application (wireframes 09 and 10): the private final review showing the recipient program and location, the
+// pinned form version, the saved information and saved answers, and what is still missing, with links back to edit.
+// When nothing blocks it, the participant explicitly approves that exact saved version. Approval locks it (answers and
+// information become read only, in the pages and in the database), shows the original 24-hour window in which an
+// authorized COIII at the participant's current facility may enter it into DOC review (src/staff/application-submissions.js),
+// and offers Make changes, which revokes an unused approval before anything can be edited. Approval sends nothing: staff
+// submission, DOC review and delivery are separate steps. An approval whose window passed before staff submitted it is
+// kept as an expired, locked application: approve it again or make changes. Once staff enter it into review it is
+// "Awaiting DOC review" and never changes here.
 //
 // Starting a NEW draft needs, at the action: a live participant session; a program whose listing is shown (published,
 // current, Arizona), provider managed and participating, with its application setting on, an active verified
@@ -42,12 +48,28 @@ import { findVisibleProfile, isProgramLocationId } from "../catalog/profile.js";
 import { isSearchable } from "../catalog/search.js";
 import { stackFrames } from "../log-safety.js";
 import { FIXED_ANSWERS, QUESTION_TYPES, answerDescription } from "../provider/application-forms.js";
+import { consentUsable, unsupportedRequirements } from "../applications/consent.js";
 import { ANSWER_LIMITS, answerAnchor, answerField, answerText, formValues, missingRequired, progressSummary, readAnswers } from "./application-answers.js";
 import { PAYMENT_CHOICES, PLANNING_FIELDS, PLANNING_KEYS, RELEASE_ID, planningFormValues, planningText, readPlanning, releaseText, sameRelease } from "./planning-fields.js";
 
 const isId = isProgramLocationId; // every ID here is a UUID
 
 export const DRAFT_LABEL = "Draft · Not sent";
+
+// The stage of a participant's application, at `now`: "draft" (editable), "approved" (locked, approval still usable),
+// "expired" (locked, approval window passed before staff submitted it) or "submitted" (awaiting DOC review).
+export function applicationStage(draft, now) {
+  if (draft.status === "SUBMITTED") return "submitted";
+  if (draft.status === "APPROVED") return draft.consent && consentUsable(draft.consent, now) ? "approved" : "expired";
+  return "draft";
+}
+// Status wording shared by the workspace, the program profile and the review page.
+export const STAGE_LABELS = Object.freeze({
+  draft: DRAFT_LABEL,
+  approved: "Approved — awaiting staff submission",
+  expired: "Approval expired · Not sent",
+  submitted: "Awaiting DOC review",
+});
 
 const PROGRAM_REASONS = Object.freeze({
   unavailable: "This program isn't available right now.",
@@ -57,6 +79,8 @@ const PROGRAM_REASONS = Object.freeze({
   "no-representative": "No one at this program can receive applications through SteadRoute right now.",
   "no-form": "This program hasn't published an application form in SteadRoute yet.",
 });
+
+const FORM_SUPERSEDED = (version) => `The program published a newer version of its application form. This application stays on version ${version}, and moving it to the newer version isn't available in SteadRoute yet, so it can't be approved.`;
 
 // Plain wording for why a new application can't be started. An inactive account, facility or agency never reaches this
 // point (the session check refuses it first).
@@ -79,6 +103,11 @@ const STARTED_ENDED = "Your application draft was started, then your session end
 const PLANNING_SAVED = "Your planning information is saved. Applications you already started keep their own information. To use a change in one, copy it from that application's Your information step.";
 const PLANNING_ENDED = "Your session ended, so your planning information was not saved. Sign in again to continue.";
 const PLANNING_SAVED_ENDED = "Your planning information was saved, then your session ended. Sign in again to continue.";
+const APPROVE_ENDED = "Your session ended, so your application was not approved. Your saved application is kept. Sign in again to continue.";
+const APPROVED_ENDED = "Your application was approved, then your session ended. Nothing has been sent. Sign in again to see it.";
+const CHANGES_ENDED = "Your session ended, so your approval was not changed. Sign in again to continue.";
+const REOPENED_ENDED = "Your approval was withdrawn and your application is a draft again, then your session ended. Nothing was sent. Sign in again to edit it.";
+const UNCHANGED_ENDED = "Your session ended. Nothing was changed. Sign in again to continue.";
 const UNCONFIRMED_ENDED = "Your session ended, and we couldn't confirm your last change. Sign in again, then open your application from your workspace to check it.";
 
 const programOf = (profile) => {
@@ -97,6 +126,9 @@ const savedList = (draft) => presented(draft.questions).map((q) => ({ number: q.
 export const draftPath = (id) => `/participant/applications/${id}`;
 export const informationPath = (id) => `/participant/applications/${id}/information`;
 export const reviewPath = (id) => `/participant/applications/${id}/review`;
+export const changesPath = (id) => `/participant/applications/${id}/changes`;
+// The Make changes form's action name: the application and the exact approval the page showed.
+const changesAction = (draftId, consentId) => `application:changes:${draftId}:${consentId}`;
 export const PLANNING_PATH = "/participant/planning";
 
 // Saved information (a draft's own, or the profile's) as the participant reads it back, in page order. `text` null: not
@@ -142,6 +174,7 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
   const sessionEnded = (message = ENDED) => ({ kind: "signed-out", status: 401, message });
   const notFound = () => ({ kind: "not-found" });
   const toDraft = (draftId) => ({ kind: "redirect", location: `/participant/applications/${draftId}` });
+  const toReview = (draftId) => ({ kind: "redirect", location: reviewPath(draftId) });
 
   // The final session check before any application page is rendered, read again after any write (so the clock shown
   // includes a save). A session that ended since the request began gets the signed-out response, never a page built
@@ -162,6 +195,7 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
         facility: fresh.facility, scripts: ["/assets/js/participant-session.js"],
         draftLabel: DRAFT_LABEL, fixedAnswers: FIXED_ANSWERS, textLimit: ANSWER_LIMITS.text,
         notice: null, errors: [], conflict: null, formRevision: null, newerVersion: null, reason: null,
+        stage: "draft", stageLabels: STAGE_LABELS, consent: null, review: null,
         ...locals,
       },
     };
@@ -228,18 +262,43 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
     }, ended);
   }
 
-  // The read-only review (wireframe 09 without approval): recipient, pinned form version, saved information, saved
-  // answers and what is still missing, each linked back to where it is edited.
-  async function reviewPage(who, draft, profile) {
-    const missing = missingRequired(draft.questions, draft.saved).map((m) => ({ text: `Question ${m.number}: ${m.question.prompt}`, url: `${draftPath(draft.id)}#${answerAnchor(m.question)}` }));
-    if (!isReviewed(draft)) missing.unshift({ text: "Your information: confirm you reviewed it for this application", url: `${informationPath(draft.id)}#information-confirm` });
-    return view(who, 200, "participant/application-review", {
-      pageTitle: profile ? `Review your application to ${profile.listing.programName}` : "Review your application",
-      mode: profile ? "edit" : "unavailable", program: profile ? programOf(profile) : null, draft, newerVersion: await newerVersionOf(draft),
-      information: infoList(draft.info), reviewed: isReviewed(draft), answers: savedList(draft), missing,
-      progress: progressSummary(draft.questions, draft.saved),
-      draftUrl: draftPath(draft.id), informationUrl: informationPath(draft.id), readOnly: true,
-    }, OPENED_ENDED);
+  // The review page (wireframes 09 and 10), for every stage: the recipient, pinned form version, saved information and saved
+  // answers, each linked back to where it is edited while the application is a draft. A draft (or an expired approval)
+  // also shows what is still missing and, when nothing blocks it, the approval form. An approved application shows its
+  // original window and Make changes; one awaiting DOC review shows when it entered review. `extra` carries a notice or
+  // errors; the page always shows the application as it is saved now.
+  async function reviewPage(who, draft, profile, status = 200, extra = {}, ended = OPENED_ENDED) {
+    const now = auth.now();
+    const stage = applicationStage(draft, now);
+    const editable = stage === "draft";
+    const open = stage === "draft" || stage === "expired";
+    const missing = open ? missingRequired(draft.questions, draft.saved).map((m) => ({ text: `Question ${m.number}: ${m.question.prompt}`, url: `${draftPath(draft.id)}#${answerAnchor(m.question)}` })) : [];
+    if (open && !isReviewed(draft)) missing.unshift({ text: "Your information: confirm you reviewed it for this application", url: `${informationPath(draft.id)}#information-confirm` });
+    if (open && unsupportedRequirements(draft.questions).length) missing.push({ text: "This application form asks for something SteadRoute can't collect yet, such as a document, so it can't be approved or sent.", url: null });
+    // What else blocks approval now: the program, the participant's permission and the form's version. Judged again,
+    // under locks, when the participant approves.
+    const blockers = [];
+    const newerVersion = await newerVersionOf(draft);
+    if (open) {
+      if (!profile) blockers.push("This program isn't available right now, so this application can't be approved.");
+      else {
+        const check = await store.startCheck({ accountId: who.accountId, programLocationId: draft.programLocationId, now, catalogNow: catalog.now() });
+        const reason = applicationStartReason(check);
+        if (reason) blockers.push(`${reason} Your application is kept, and you can still edit it.`);
+        else if (check.formVersionId !== draft.formVersionId) blockers.push(FORM_SUPERSEDED(draft.version.versionNumber));
+      }
+    }
+    const canApprove = open && profile && blockers.length === 0 && missing.length === 0;
+    return view(who, status, "participant/application-review", {
+      pageTitle: profile ? `${editable ? "Review your application to" : "Your application to"} ${profile.listing.programName}` : "Your application",
+      mode: profile ? "edit" : "unavailable", program: profile ? programOf(profile) : null, draft, newerVersion,
+      information: infoList(draft.info), reviewed: isReviewed(draft), answers: savedList(draft), missing, blockers, canApprove,
+      progress: progressSummary(draft.questions, draft.saved), stage, consent: draft.consent ?? null, review: draft.review ?? null,
+      csrf: canApprove ? actionToken(`application:approve:${draft.id}`, who.token) : null,
+      changesCsrf: draft.consent && (stage === "approved" || stage === "expired") ? actionToken(changesAction(draft.id, draft.consent.id), who.token) : null,
+      draftUrl: draftPath(draft.id), informationUrl: informationPath(draft.id), changesUrl: changesPath(draft.id), readOnly: true,
+      ...extra,
+    }, ended);
   }
 
   // The participant's own planning page (PRD section 7 "Reusable profile editing"): the six fields they keep, the
@@ -268,6 +327,17 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
 
   const reread = async (who, draftId, fallback) => (await store.getDraft(who.accountId, draftId)) ?? fallback;
 
+  // A save of answers or information for an application that is approved or already in DOC review: nothing is written.
+  // The review page shows what is saved now, with the reason and the way forward.
+  async function lockedRefusal(who, draft, what) {
+    const fresh = await reread(who, draft.id, draft);
+    const approved = fresh.status === "APPROVED";
+    const message = approved
+      ? `This application is approved and locked, so your ${what} were not saved. Choose Make changes first if you want to edit it.`
+      : `This application was already entered into DOC review, so your ${what} were not saved. It can't be changed here.`;
+    return reviewPage(who, fresh, await visible(fresh.programLocationId), 409, { notice: { kind: "error", message } }, UNCHANGED_ENDED);
+  }
+
   return {
     enabled: true,
 
@@ -283,7 +353,10 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
       if (!who || who.ended || draft) {
         const program = await store.programCheck({ programLocationId, ...times });
         return draft
-          ? { signedIn: true, program, draft, progress: progressSummary(draft.questions, draft.saved), draftUrl: `/participant/applications/${draft.id}` }
+          ? {
+            signedIn: true, program, draft, progress: progressSummary(draft.questions, draft.saved), stage: applicationStage(draft, times.now),
+            draftUrl: draft.status === "DRAFT" ? draftPath(draft.id) : reviewPath(draft.id),
+          }
           : { signedIn: false, program };
       }
       const check = await store.startCheck({ accountId: who.accountId, programLocationId, ...times });
@@ -302,11 +375,14 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
       const now = catalog.now();
       const listings = await catalog.listPublished({ now });
       const shown = new Map(listings.filter((listing) => isSearchable(listing, now)).map((listing) => [listing.programLocationId, listing]));
+      const at = auth.now();
       return drafts.map((draft) => {
         const listing = shown.get(draft.programLocationId);
         return {
           id: draft.id, lastEditedAt: draft.lastEditedAt, available: !!listing, listing: listing ?? null,
           versionNumber: draft.version.versionNumber, progress: progressSummary(draft.questions, draft.saved), informationReviewed: isReviewed(draft),
+          stage: applicationStage(draft, at), consent: draft.consent ?? null, review: draft.review ?? null,
+          url: draft.status === "DRAFT" ? draftPath(draft.id) : reviewPath(draft.id),
         };
       });
     },
@@ -318,7 +394,7 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
       const profile = await visible(programLocationId);
       if (!profile) return { kind: "program-unavailable" };
       const draft = await store.openDraftFor(who.accountId, programLocationId);
-      if (draft) return toDraft(draft.id);
+      if (draft) return draft.status === "DRAFT" ? toDraft(draft.id) : toReview(draft.id);
       const reason = applicationStartReason(await store.startCheck({ accountId: who.accountId, programLocationId, now: auth.now(), catalogNow: catalog.now() }));
       return startPage(who, profile, reason ? 403 : 200, { reason });
     },
@@ -345,6 +421,7 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
         if (outcome.status === "form-changed") {
           return startPage(who, profile, 409, { notice: { kind: "error", message: "The program published a new version of its application form after this page opened, so nothing was started. Check the current questions below, then choose Start application again." } }, ENDED);
         }
+        if (outcome.status === "exists" && outcome.draft.status !== "DRAFT") return toReview(outcome.draft.id);
         if (outcome.status === "exists") {
           return draftPage(who, outcome.draft, profile, 200, { notice: { kind: "info", message: "You already have an application draft for this program, so nothing new was started. Your draft is shown below." } }, ALREADY_ENDED);
         }
@@ -360,6 +437,7 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
       if (!isId(draftId)) return notFound();
       const draft = await store.getDraft(who.accountId, draftId);
       if (!draft) return notFound();
+      if (draft.status !== "DRAFT") return toReview(draft.id);
       return draftPage(who, draft, await visible(draft.programLocationId), 200, {}, OPENED_ENDED);
     },
 
@@ -370,6 +448,7 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
       try {
         const draft = await store.getDraft(who.accountId, draftId);
         if (!draft) return notFound();
+        if (draft.status !== "DRAFT") return lockedRefusal(who, draft, "answers");
         const form = readAnswers(draft.questions, body);
         const profile = await visible(draft.programLocationId);
         const unavailable = (found) => draftPage(who, found, null, 409, {
@@ -392,6 +471,7 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
         if (outcome.status === "session") return sessionEnded();
         if (outcome.status === "missing") return { kind: "workspace", status: 409, endedMessage: ENDED, notice: { kind: "error", message: "That application is no longer in your workspace, so your answers were not saved." } };
         if (outcome.status === "unavailable") return unavailable(outcome.draft);
+        if (outcome.status === "locked") return lockedRefusal(who, outcome.draft, "answers");
         if (outcome.status === "stale") {
           return draftPage(who, outcome.draft, profile, 409, {
             values: form.values, conflict: savedList(outcome.draft),
@@ -411,6 +491,7 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
       if (!isId(draftId)) return notFound();
       const draft = await store.getDraft(who.accountId, draftId);
       if (!draft) return notFound();
+      if (draft.status !== "DRAFT") return toReview(draft.id);
       return informationPage(who, draft, await visible(draft.programLocationId), 200, {}, OPENED_ENDED);
     },
 
@@ -423,6 +504,7 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
       try {
         const draft = await store.getDraft(who.accountId, draftId);
         if (!draft) return notFound();
+        if (draft.status !== "DRAFT") return lockedRefusal(who, draft, "information");
         const form = readPlanning(body);
         const copy = PLANNING_KEYS.filter((key) => list(body?.copy).includes(key));
         const choice = text(body?.release);
@@ -450,6 +532,7 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
         if (outcome.status === "session") return sessionEnded();
         if (outcome.status === "missing") return { kind: "workspace", status: 409, endedMessage: ENDED, notice: { kind: "error", message: "That application is no longer in your workspace, so your information was not saved." } };
         if (outcome.status === "unavailable") return unavailable(outcome.draft);
+        if (outcome.status === "locked") return lockedRefusal(who, outcome.draft, "information");
         if (outcome.status === "profile-changed") {
           return informationPage(who, outcome.draft, profile, 409, {
             values: form.values, copied: [], releaseChoice: defaultRelease(outcome.draft), formRevision: revision,
@@ -482,6 +565,78 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
       const draft = await store.getDraft(who.accountId, draftId);
       if (!draft) return notFound();
       return reviewPage(who, draft, await visible(draft.programLocationId));
+    },
+
+    // Explicit approval of the exact version the review page showed (its revision), with the confirmation box.
+    async approve(req, draftId, body) {
+      const who = await current(req);
+      if (!who || who.ended) return signedOut(who, APPROVE_ENDED, true);
+      if (!isId(draftId)) return notFound();
+      try {
+        const draft = await store.getDraft(who.accountId, draftId);
+        if (!draft) return notFound();
+        const profile = await visible(draft.programLocationId);
+        if (!profile) return reviewPage(who, draft, null, 409, { notice: { kind: "error", message: "This program isn't available right now, so your application was not approved." } }, APPROVE_ENDED);
+        const refused = (status, message, extra = {}) => reviewPage(who, draft, profile, status, { notice: { kind: "error", message }, ...extra }, APPROVE_ENDED);
+        if (!sameSecret(text(body?.csrf), actionToken(`application:approve:${draftId}`, who.token))) {
+          return refused(403, "This form could not be verified, so your application was not approved. Check it and try again.");
+        }
+        const revision = readRevision(body?.revision);
+        if (revision === null) return refused(400, "This page was out of date, so your application was not approved. Check the application below and try again.");
+        if (text(body?.confirm) !== "yes") {
+          return reviewPage(who, draft, profile, 400, { errors: [{ field: "confirm", message: "Check the box to confirm you reviewed the recipient, your information and your answers." }] }, APPROVE_ENDED);
+        }
+        const outcome = await store.approve({ tokenHash: tokenDigest(who.token), accountId: who.accountId, draftId, revision, clock });
+        if (outcome.status === "session") return sessionEnded(APPROVE_ENDED);
+        if (outcome.status === "missing") return { kind: "workspace", status: 409, endedMessage: APPROVE_ENDED, notice: { kind: "error", message: "That application is no longer in your workspace, so it was not approved." } };
+        const latest = await reread(who, draftId, outcome.draft);
+        const again = (status, kind, message, shown = profile) => reviewPage(who, latest, shown, status, { notice: { kind, message } }, APPROVE_ENDED);
+        if (outcome.status === "approved") return reviewPage(who, latest, profile, 200, { notice: { kind: "success", message: "Approved — awaiting staff submission. Nothing has been sent yet." } }, APPROVED_ENDED);
+        if (outcome.status === "already") return reviewPage(who, latest, profile, 200, { notice: { kind: "info", message: "This application is already approved. Nothing has been sent yet." } }, UNCHANGED_ENDED);
+        if (outcome.status === "submitted") return reviewPage(who, latest, profile, 409, { notice: { kind: "info", message: "Your application was already entered into DOC review." } }, UNCHANGED_ENDED);
+        if (outcome.status === "stale") return again(409, "error", "Your application changed on another page, so it was not approved. Check the saved application below, then review and approve it again.");
+        if (outcome.status === "unavailable") return again(409, "error", "This program isn't available right now, so your application was not approved.", null);
+        if (outcome.status === "form-superseded") return again(409, "error", `${FORM_SUPERSEDED(latest.version.versionNumber)} Your application was not approved.`);
+        if (outcome.status === "incomplete") return again(409, "error", "Your application isn't complete, so it was not approved. What's still needed is listed below.");
+        // "program" or "permission": approval needs what a new application needs.
+        return again(403, "error", `${applicationStartReason(outcome)} Your application was not approved.`);
+      } catch (error) {
+        return failed(error, "approval");
+      }
+    },
+
+    // Make changes: revoke an unused approval (or clear an expired one) and edit the same content as a draft.
+    async makeChanges(req, draftId, body) {
+      const who = await current(req);
+      if (!who || who.ended) return signedOut(who, CHANGES_ENDED, true);
+      if (!isId(draftId)) return notFound();
+      try {
+        const draft = await store.getDraft(who.accountId, draftId);
+        if (!draft) return notFound();
+        const profile = await visible(draft.programLocationId);
+        const consentId = text(body?.consent);
+        if (!consentId || !isId(consentId) || !sameSecret(text(body?.csrf), actionToken(changesAction(draftId, consentId), who.token))) {
+          return reviewPage(who, draft, profile, 403, { notice: { kind: "error", message: "This request could not be verified, so nothing was changed. Try again." } }, UNCHANGED_ENDED);
+        }
+        const outcome = await store.makeChanges({ tokenHash: tokenDigest(who.token), accountId: who.accountId, draftId, consentId: consentId.toLowerCase(), clock });
+        if (outcome.status === "session") return sessionEnded(CHANGES_ENDED);
+        if (outcome.status === "missing") return { kind: "workspace", status: 409, endedMessage: CHANGES_ENDED, notice: { kind: "error", message: "That application is no longer in your workspace." } };
+        const latest = await reread(who, draftId, outcome.draft);
+        if (outcome.status === "submitted") {
+          return reviewPage(who, latest, profile, 409, { notice: { kind: "error", message: "An authorized COIII already entered your application into DOC review, so it can't be changed here. Nothing has been sent to the program." } }, UNCHANGED_ENDED);
+        }
+        if (outcome.status === "stale") {
+          // This page showed an earlier approval. The current one is kept and shown; nothing was changed.
+          return reviewPage(who, latest, profile, 409, { notice: { kind: "error", message: "This application was approved again on another page, so nothing was changed. Your current approval is shown below." } }, UNCHANGED_ENDED);
+        }
+        if (outcome.status === "editable") return toDraft(draftId);
+        const message = outcome.revoked
+          ? "Your approval was withdrawn. Nothing was sent. Edit your application, then review and approve it again."
+          : "Your expired approval was cleared. Nothing was sent. Edit your application, then review and approve it again.";
+        return draftPage(who, latest, profile, 200, { notice: { kind: "success", message } }, REOPENED_ENDED);
+      } catch (error) {
+        return failed(error, "change");
+      }
     },
 
     async planning(req) {

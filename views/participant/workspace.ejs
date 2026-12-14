@@ -12,7 +12,7 @@
 <% if (applications.entries.length === 0) { %>
   <p>You don't have any application drafts. To start one, choose Start application on a program's page.</p>
 <% } else { %>
-  <p class="results__note">An application draft is private. Only you can see it, and nothing is sent to a program from here. Sending applications isn't available in SteadRoute yet.</p>
+  <p class="results__note">An application is private until you approve it. After you approve an application, an authorized COIII at your facility submits it for DOC review. Nothing is sent to a program from here.</p>
   <ul class="saved-list">
 <% applications.entries.forEach((entry, index) => { %>
     <li class="saved-list__item question-entry">
@@ -22,17 +22,28 @@
 <% } else { %>
         <h3 class="saved-list__title">Application draft <%= index + 1 %></h3>
 <% } %>
-        <p class="badge"><%= applications.draftLabel %></p>
+        <p class="badge"><%= applications.stageLabels[entry.stage] %></p>
       </div>
 <% if (entry.available) { %>
       <p class="result-card__meta"><%= entry.listing.organizationName %> · <%= entry.listing.city %>, <%= entry.listing.state %></p>
 <% } else { %>
       <p class="results__note">This program isn't available right now, so its details can't be shown. You can open the draft to read it.</p>
 <% } %>
+<% if (entry.stage === "approved") { %>
+      <p class="results__note">Approved <%= fmt.dateTime(entry.consent.approvedAt) %>. Staff must submit it for DOC review by <%= fmt.dateTime(entry.consent.expiresAt) %>. Nothing has been sent. Application form version <%= entry.versionNumber %>.</p>
+      <p><a class="button button--secondary" href="<%= entry.url %>">View approved application<span class="visually-hidden">: <%= entry.available ? entry.listing.programName : `application ${index + 1}` %></span></a></p>
+<% } else if (entry.stage === "expired") { %>
+      <p class="results__note">Your approval expired before staff submitted it. Nothing was sent. Open it to approve it again or make changes.</p>
+      <p><a class="button button--secondary" href="<%= entry.url %>">Open application<span class="visually-hidden">: <%= entry.available ? entry.listing.programName : `application ${index + 1}` %></span></a></p>
+<% } else if (entry.stage === "submitted") { %>
+      <p class="results__note">Entered into DOC review <%= fmt.dateTime(entry.review.submittedAt) %>. It has not been sent to the program.</p>
+      <p><a class="button button--secondary" href="<%= entry.url %>">View application<span class="visually-hidden">: <%= entry.available ? entry.listing.programName : `application ${index + 1}` %></span></a></p>
+<% } else { %>
       <p class="results__note"><%= entry.progress.text %></p>
       <p class="results__note">Only you can see this draft. Application form version <%= entry.versionNumber %> · Last saved <%= fmt.dateTime(entry.lastEditedAt) %>.</p>
       <p class="results__note">Your information: <%= entry.informationReviewed ? "confirmed for this application." : "needs your review." %></p>
-      <p><a class="button button--secondary" href="/participant/applications/<%= entry.id %>"><%= entry.available ? "Continue application" : "Open application draft" %><span class="visually-hidden">: <%= entry.available ? entry.listing.programName : `application draft ${index + 1}` %></span></a></p>
+      <p><a class="button button--secondary" href="<%= entry.url %>"><%= entry.available ? "Continue application" : "Open application draft" %><span class="visually-hidden">: <%= entry.available ? entry.listing.programName : `application draft ${index + 1}` %></span></a></p>
+<% } %>
     </li>
 <% }) %>
   </ul>

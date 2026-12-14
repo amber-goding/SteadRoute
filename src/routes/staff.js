@@ -72,6 +72,29 @@ export function staffRouter(auth, workspaces, config) {
     }
   });
 
+  // Submitting a participant-approved application into DOC review: the same checks as a question, plus the exact form
+  // version and content digest. The URL names a candidate facility and approval; the service re-checks everything.
+  const applicationSubmissionPage = (req, res, extra) => render(req, res, "staff/application-submit", async (token) => ({
+    pageTitle: "Submit an application for DOC review", queuePath: `/staff/queue/${req.params.facilityId}`,
+    ...await workspaces.applicationSubmissionPage(token, req.params.facilityId, req.params.consentId),
+  }), extra);
+  router.get("/queue/:facilityId/applications/:consentId", (req, res) => applicationSubmissionPage(req, res));
+  router.post("/queue/:facilityId/applications/:consentId/submit", form, async (req, res) => {
+    const token = sessionToken(req);
+    const { facilityId, consentId } = req.params;
+    if (!token) throw new StaffProblem("session", "Your session ended.");
+    if (!sameSecret(req.body?.csrf, actionToken(`staff-submit-application-${consentId}`, token))) throw notAvailable();
+    try {
+      const result = await workspaces.submitApplication({ token, facilityId, consentId });
+      return await queuePage(req, res, {
+        notice: `Submitted ${result.name}'s application for DOC review at ${formatTime(result.submittedAt)}. The review clock started then, and review is due by ${formatTime(result.reviewDueAt)}. Nothing has been sent to the program.`,
+      });
+    } catch (error) {
+      if (!(error instanceof StaffProblem) || error.kind !== "changed") throw error;
+      return applicationSubmissionPage(req, res, { status: 409, problem: error });
+    }
+  });
+
   // DOC review of a question already in the facility queue. The URL names a candidate facility and review item; the
   // service re-checks review authority at the participant's current facility, the independence policy and the item.
   const reviewPage = (req, res, extra) => render(req, res, "staff/inquiry-review", async (token) => ({

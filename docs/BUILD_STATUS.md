@@ -1,12 +1,39 @@
 # Build status
 
-Updated December 13, 2026.
+Updated December 14, 2026.
 
 ## Current handoff
 
 **Hosted web checkpoint (December 13).** `codex/railway-demo-release` is pushed at `d4c1677`. Amber reported the Railway web service Active and generated its HTTPS domain. Hosted browser behavior and the separate DOC service are still unverified. On Neon, the isolated provider draft start/save passed and preserved the published version. Amber's focused provider submission, independent publication and participant search check passed, and `steadroute_demo` was migrated, initialized and verified. The broader real PostgreSQL run had 340 passes and 120 failures; draft and publication HTTP errors, transaction timeouts, schema drift and the stale foundation fixture remain open. Hosted application review also needs the fictional application scenario enabled and rehearsed.
 
-**Next visible feature.** Build the public landing page and clean up outdated public copy on a separate feature branch. Keep a clear notice for hosted sample data and keep the existing authorization and hosted checks. Wayfinder is no longer the chosen design. Continue the housing application flow from exact-version consent through DOC review and provider delivery, then complete the remaining PRD workflows.
+**Current checkpoint.** Amber verified the expanded directory on Railway. Next after application submission is DOC review of the submitted version, followed by provider delivery.
+
+**Participant application consent and COIII submission (December 14) — reviewed and ready to commit.**
+- Codex verified the workstation grant and session lock order before the final authorization check. After repair, `node --test --test-concurrency=1 test/application-consent.test.js test/browser/application-submissions.test.js` passed 15/15 on PGlite and Chrome. Lock waits were simulated. Real PostgreSQL concurrency remains unverified.
+- Writer: Claude (Sonnet 5.5). Branch `codex/application-consent-submission`, from `d60a2a0`. Amber's unstaged design edits, `prisma/seed.js`, the two design previews and `outputs/` were preserved.
+- **Participant:** Review application now ends in an explicit approval of the exact recipient, form version, confirmed information and answers (documents: none). Approval locks the content and shows the original 24-hour deadline. **Make changes** withdraws an unused approval and restores editing. An expired approval is shown as expired and can be approved again. My workspace and the program page show the stage: Draft, Approved, Approval expired, Awaiting DOC review.
+- **DOC:** the Saguaro queue lists approved applications (name, DOC number, times, no content). A COIII covering the participant's current facility opens a submission step and submits the unchanged application into DOC review inside the original window. Authority, sessions, workstation, facility, participant permission, program eligibility, the published form version, completeness and the exact digest are rechecked after every lock. Submission is atomic and single-use, and a timely entry survives review delays. Approval, Make changes and submission are recorded in the append-only `application_events`.
+- **Codex review fix (December 14):** `submitApplication` now calls `lockSession(tx, token)` after its other locks and before the final `recheck()`, taking the workstation grant and then the session, as `src/staff/inquiry-reviews.js` does, so a sign-out, replacement or grant revocation waits for the transaction or is seen at the final reading. Two regression tests were added to `test/application-consent.test.js`: lock order (grant before session, after the capability lock, one of each; a local session locks only its own row), and refusal when the grant is revoked or the session repointed before the locks, when the idle limit passes while waiting at either lock, and when the approval window passes while waiting. Both fail with the call removed. `test/application-consent.test.js` (14 tests) and `test/browser/application-submissions.test.js` pass on PGlite and Chrome; no other suite was run for this fix.
+- **Not built:** DOC review decisions, provider delivery, participant self-submission, documents and scanning, guided migration to a newer form version. Nothing is sent to a provider.
+- **Data:** two additive migrations (`20261224120000`, `20261224120100`); 58 tables. Decisions and open owner questions are in [the decisions file](DECISIONS.md#participant-application-consent-and-coiii-submission-into-doc-review---december-14-2026).
+- **Commands run and results (all on PGlite and Chrome; not a real PostgreSQL server or Neon):**
+  - `node scripts/check-syntax.js`: 254/254 files. `npx prisma validate`: valid. `npx prisma generate`: run.
+  - `node --test --test-concurrency=1 test/application-consent.test.js`: 12 tests, all pass (full journey, blocked approvals, Make changes, expiry boundary and re-approval, timely entry after the deadline, cross-facility denial and transfer, duplicate and simultaneous submission, Make changes against submission, lock-wait decisions, database rules, privacy).
+  - `test/application-consent-migration.test.js`: 4 tests, all pass (an existing draft migrates unchanged).
+  - `test/browser/application-submissions.test.js`: 1 test, passes (tablet participant journey and the Saguaro COIII by keyboard).
+  - `node scripts/workspace-preview.js --check`: passes, including approval by Participant C and submission by the Saguaro COIII. It now starts from a fresh throwaway check folder each run.
+  - Existing suites touched by this change, run serially and passing: application-drafts, application-information, staff-workspaces, inquiry-submissions, inquiry-drafts, inquiry-review-decisions, catalog-profile, hosted-profile, participant-capabilities, preview-application, migration-constraints, and the Chrome application and inquiry tests.
+  - Stale assertions updated for the new behavior (review copy, the profile note, the table count 55 to 58, and the privacy source scan, which now names the two modules that touch draft tables).
+  - **Not run:** the full suite, mutation runs, a real PostgreSQL server or Neon, and any hosted or live database. Simultaneous requests on PGlite are serialized by the engine, so locks and compare-and-set writes are verified, not multi-connection contention.
+- **One-click preview walkthrough (fictional Participant C and the Saguaro COIII):**
+  1. Open the preview. Choose **Participant**, then **Find housing**, enter **86442**, search, open **Canyon Path Residence** and choose **Start application**, then **Start application** again.
+  2. Type a city, choose a move-in window, choose **Save draft**. Choose **Review your information**, tick **I reviewed this information for this application**, choose **Save your information**.
+  3. Go back to the application and choose **Review application**. Tick the approval box and choose **Approve this version**. The page is locked with the 24-hour deadline. Optionally choose **Make changes**, then review and approve again.
+  4. Choose **DOC workstation**. Under **Applications approved by participants**, choose **Open application submission step** and then **Submit for DOC review**. The COIII sees no answers.
+  5. Choose **Participant**, open **My workspace**: the application shows **Awaiting DOC review**.
+- **Limits and open owner decisions:** listed in the decisions file. The form-version rule and the wireframe 09 conflict need an owner decision. A real DOC deployment would need its own authorization.
+- **Next task:** DOC review of the submitted application (read with logged access, the independence rules and decisions), then provider delivery, once Codex has reviewed this slice and Amber has approved a checkpoint.
+- Nothing was provisioned, deployed, sent, staged or committed.
 
 **Midnight Violet landing page and shared visual system (Claude, December 14): implemented, unstaged, awaiting Codex review.**
 - Writer: Claude (Sonnet 5.5). Branch `codex/landing-and-public-ui`, from `d4c1677`. Amber's status edit above, the two untracked design-concept previews and `outputs/` were preserved.

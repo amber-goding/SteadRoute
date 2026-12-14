@@ -201,7 +201,7 @@ export function interactionAvailability(profile, { questionProblem = null, appli
     questions: Object.freeze(questions),
     applications: Object.freeze(applications),
     buildNote: applicationDrafts
-      ? "You can start an application and save it as a private draft. Sending an application isn't available in SteadRoute yet."
+      ? "You can start an application, review it and approve the exact version. An authorized COIII at your facility then submits it for DOC review. Delivery to the program isn't available in SteadRoute yet."
       : "Starting an application isn't available in SteadRoute yet.",
     reporting:
       "If a detail looks wrong or out of date, you'll be able to report it to SteadRoute reviewers by naming the detail and the reason. Reporting does not depend on whether this program takes questions or applications. Reporting isn't available yet.",

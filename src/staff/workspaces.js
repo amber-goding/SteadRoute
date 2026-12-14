@@ -3,6 +3,7 @@ import { StaffProblem, changed, denied, holds, idPattern, reasonText, stateOf } 
 import { createRunner } from "./transaction.js";
 import { createCapabilityManagement, delegatedFacilities, delegationHistory } from "./capabilities.js";
 import { createInquirySubmissions, facilityInquiries } from "./inquiry-submissions.js";
+import { createApplicationSubmissions, facilityApplications } from "./application-submissions.js";
 import { createInquiryReviews, facilityReviews } from "./inquiry-reviews.js";
 import { createReviewAuthority, reviewAuthorityHistory } from "./review-authority.js";
 
@@ -33,8 +34,9 @@ const assignmentFields = {
 // Facility-scoped COIII and supervisor workspaces. Every call re-reads the signed-in account inside a
 // transaction (verifiedActor) and checks the actor's own current assignments; nothing from the browser
 // grants a scope. No applicant, draft, message or attachment content is read here: the queue lists
-// participant-approved questions awaiting submission and questions in DOC review by participant, time, deadline
-// and status only (src/staff/inquiry-submissions.js, src/staff/inquiry-reviews.js). Only the review page, for an
+// participant-approved questions and applications awaiting submission, and questions and applications in DOC review, by
+// participant, time, deadline and status only (src/staff/inquiry-submissions.js, src/staff/application-submissions.js,
+// src/staff/inquiry-reviews.js). Only the review page, for an
 // authorized reviewer, reads a submitted question, and each such read is logged. `catalogClock` judges listing freshness at
 // submission; it is the same clock except in tests that move the catalog separately.
 export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstationGrant = false, clock = () => new Date(), catalogClock = clock }) {
@@ -91,6 +93,7 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
   return {
     ...createCapabilityManagement({ read, atomic }),
     ...createInquirySubmissions({ read, atomic, catalogClock }),
+    ...createApplicationSubmissions({ read, atomic, catalogClock }),
     ...createInquiryReviews({ read, atomic }),
     ...createReviewAuthority({ atomic }),
 
@@ -119,6 +122,7 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
         return {
           facility: { id: facility.id, name: facility.name }, items: examplesForFacility(facility.code), name: actor.displayName, canManageCapabilities: manager,
           ...await facilityInquiries(tx, facilityId, now),
+          ...await facilityApplications(tx, facilityId, now),
           ...await facilityReviews(tx, actor, facilityId, now),
         };
       });

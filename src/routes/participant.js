@@ -5,7 +5,7 @@ import { WARNING_MS } from "../auth/participant-auth.js";
 import { participantCookies } from "../auth/participant-cookies.js";
 import { readSavedAction } from "../participant/saved-programs.js";
 import { NO_INQUIRY_DRAFTS, STAGE_LABELS } from "../participant/inquiry-drafts.js";
-import { DRAFT_LABEL, NO_APPLICATION_DRAFTS, PLANNING_PATH } from "../participant/application-drafts.js";
+import { NO_APPLICATION_DRAFTS, PLANNING_PATH, STAGE_LABELS as APPLICATION_STAGE_LABELS } from "../participant/application-drafts.js";
 import { clientIp } from "../client-ip.js";
 
 const readForm = express.urlencoded({ extended: false, limit: "2kb", parameterLimit: 4 });
@@ -149,7 +149,7 @@ export function participantRouter(auth, config, enrollment, saved, inquiries = N
       continueToken: actionToken("continue", token), signOutToken: actionToken("sign-out", token),
       saved: viewer?.signedIn ? viewer : null,
       shortlist: viewer?.signedIn ? await saved.shortlist(viewer) : [],
-      applications: applications.enabled ? { entries: await applications.workspace(session), notice: applicationNotice, draftLabel: DRAFT_LABEL, planningUrl: PLANNING_PATH } : null,
+      applications: applications.enabled ? { entries: await applications.workspace(session), notice: applicationNotice, stageLabels: APPLICATION_STAGE_LABELS, planningUrl: PLANNING_PATH } : null,
       questions: inquiries.enabled ? { entries: await inquiries.workspace(session), notice: questionNotice, stageLabels: STAGE_LABELS } : null,
       scripts: ["/assets/js/participant-session.js"],
     });
@@ -198,7 +198,10 @@ export function participantRouter(auth, config, enrollment, saved, inquiries = N
     // read-only review. Values are only ever in a POST body.
     router.get("/applications/:draftId/information", async (req, res) => reply(req, res)(await applications.information(req, req.params.draftId)));
     router.post("/applications/:draftId/information", readInformationForm, async (req, res) => reply(req, res)(await applications.saveInformation(req, req.params.draftId, req.body)));
+    // The final review with explicit approval of the exact saved version; Make changes revokes an unused approval.
     router.get("/applications/:draftId/review", async (req, res) => reply(req, res)(await applications.review(req, req.params.draftId)));
+    router.post("/applications/:draftId/review", readForm, async (req, res) => reply(req, res)(await applications.approve(req, req.params.draftId, req.body)));
+    router.post("/applications/:draftId/changes", readForm, async (req, res) => reply(req, res)(await applications.makeChanges(req, req.params.draftId, req.body)));
     // The participant's own reusable planning information.
     router.get("/planning", async (req, res) => reply(req, res)(await applications.planning(req)));
     router.post("/planning", readPlanningForm, async (req, res) => reply(req, res)(await applications.savePlanning(req, req.body)));

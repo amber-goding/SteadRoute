@@ -386,12 +386,14 @@ describe("planning information and Your information (HTTP)", () => {
 
     const review = await p.get(reviewPath(draftId));
     assert.equal(review.status, 200);
-    assert.ok(!new RegExp(`<form[^>]*action="${escapeRe(draftPath(draftId))}`).test(review.html), "the review has no form for this draft");
+    assert.ok(!new RegExp(`<form[^>]*action="${escapeRe(draftPath(draftId))}(/information)?"`).test(review.html), "the review has no form that edits this draft");
     assert.equal(await stateOf(s), before, "opening the review writes nothing");
     const reviewText = text(review.html);
-    assert.match(reviewText, /Review your application Draft · Not sent .*Reviewing doesn't approve, lock or send anything\. Only you can see this application\./);
+    assert.match(reviewText, /Review your application Draft · Not sent .*Approval locks this exact version\. It does not send the application\. Only you can see this application\. It has not been sent/);
     assert.deepEqual(reviewRows(review.html, "recipient"), [
-      ["Program", "Canyon Path Residence"], ["Organization", "Canyon Path"], ["Location", "Bullhead City, AZ"], ["Form", "Application form version 1"],
+      ["Program", "Canyon Path Residence"], ["Organization", "Canyon Path"], ["Location", "Bullhead City, AZ"],
+      ["Receiving team", "Verified program staff who receive applications through SteadRoute, after DOC review"], ["Form", "Application form version 1"],
+      ["Documents", "None. This application includes no documents. Staff-assisted documents aren't available in SteadRoute yet."],
     ]);
 
     // Every information row is the draft's saved value, read back from the database.
@@ -418,7 +420,7 @@ describe("planning information and Your information (HTTP)", () => {
     assert.equal((await save(s, p, draftId, { 1: "Kingman" })).status, 200);
     assert.equal((await saveInfo(p, draftId, { confirm: true })).status, 200);
     const complete = text((await p.get(reviewPath(draftId))).html);
-    assert.match(complete, /What's still needed Nothing is missing from the parts available so far\. Supporting documents and your approval aren't available in SteadRoute yet, so this application can't be sent\./);
+    assert.match(complete, /What's still needed Nothing is missing\. You can approve this version below\./);
     assert.match(complete, /You confirmed this information for this application\./);
     // The draft page and the workspace link to the review and show the information's state.
     const draftPage = await p.get(draftPath(draftId));

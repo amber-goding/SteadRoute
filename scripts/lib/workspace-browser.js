@@ -229,6 +229,14 @@ ${example ? `<p id="example-status">${escapeHtml(example.message)}</p>` : ""}
 <li>Choose <strong>Review application</strong> to see the program, form version, your information and your answers, with anything still missing.</li>
 <li>Change your planning information again. The application's review still shows the values you saved in it.</li>
 </ol>
+<h2>Approve it, then submit it as the COIII</h2>
+<ol>
+<li>As the <strong>Participant</strong>, answer the required questions (the city and the move-in window) and choose <strong>Save draft</strong>. Confirm <strong>Your information</strong> and save it. Then choose <strong>Review application</strong>.</li>
+<li>Tick <strong>I reviewed this recipient, my information and these answers, and I approve this version</strong> and choose <strong>Approve this version</strong>. The page is now locked and shows the original 24-hour deadline. <strong>Make changes</strong> withdraws the approval and lets you edit again.</li>
+<li>Choose <strong>DOC workstation</strong>. Under <strong>Applications approved by participants</strong>, choose <strong>Open application submission step</strong>. The COIII sees the participant, the program and the form version, but not the answers.</li>
+<li>Choose <strong>Submit for DOC review</strong>. The application then waits under <strong>Applications awaiting DOC review</strong>. DOC review decisions and delivery to the program aren't built yet, so nothing is sent.</li>
+<li>Choose <strong>Participant</strong> and open <strong>My workspace</strong>: the application shows <strong>Awaiting DOC review</strong>.</li>
+</ol>
 <p>Everything is fictional and nothing is sent to anyone.</p>
 </main></body></html>`);
     await home.evaluate(addWorkspaceControls, { items, current: "overview", landing: true });

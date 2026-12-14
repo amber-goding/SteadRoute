@@ -441,6 +441,8 @@ model Facility {
   reviewAuthorizations    InquiryReviewAuthorization[]
   inquiryReviewDecisions  InquiryReviewDecision[]
   sensitiveAccessEvents   SensitiveAccessEvent[]
+  applicationsSubmitted   ApplicationReviewItem[]
+  applicationEvents       ApplicationEvent[]
 
   @@unique([agencyId, code])
   @@map("facilities")
@@ -500,6 +502,11 @@ model Account {
   reviewAuthorizationsRevoked InquiryReviewAuthorization[] @relation("ReviewAuthorizationRevoker")
   inquiryReviewDecisions      InquiryReviewDecision[]
   sensitiveAccessEvents       SensitiveAccessEvent[]
+  applicationConsents         ParticipantApplicationConsent[]
+  applicationReviewItems      ApplicationReviewItem[]       @relation("ApplicationReviewParticipant")
+  applicationsSubmitted       ApplicationReviewItem[]       @relation("ApplicationReviewSubmitter")
+  applicationEventsAbout      ApplicationEvent[]            @relation("ApplicationEventParticipant")
+  applicationEventsActed      ApplicationEvent[]            @relation("ApplicationEventActor")
   listingVersionsCreated ListingVersion[]              @relation("ListingCreatedBy")
   listingVersionsReview  ListingVersion[]              @relation("ListingReviewedBy")
   listingVersionsPublish ListingVersion[]              @relation("ListingPublishedBy")
@@ -1402,6 +1409,8 @@ model ProgramLocation {
   inquiryReviews  InquiryReviewItem[]
   applicationForms ApplicationFormVersion[]
   applicationDrafts ParticipantApplicationDraft[]
+  applicationConsents ParticipantApplicationConsent[]
+  applicationReviews ApplicationReviewItem[]
 
   @@unique([programId, locationId])
   @@index([locationId])
@@ -2143,6 +2152,8 @@ model ApplicationFormVersion {
   authors         ApplicationFormAuthor[]
   submissions     ApplicationFormSubmission[]
   applicationDrafts ParticipantApplicationDraft[]
+  applicationConsents ParticipantApplicationConsent[]
+  applicationReviews ApplicationReviewItem[]
 
   @@unique([programLocationId, versionNumber])
   @@unique([programLocationId], name: "oneOpenForm", map: "application_form_versions_one_open_per_program_location", where: raw("status IN ('DRAFT', 'IN_REVIEW')"))
@@ -2246,10 +2257,14 @@ model ApplicationFormSubmission {
 /// PRD sections 11, 12 and 23: a participant's private, unsent application to
 /// one program-location, pinned to the exact published form version it was
 /// started on (form_version_id never changes, so a later publication never
-/// replaces its questions or remaps its answers). Only DRAFT exists so far;
-/// consent, documents, submission and withdrawal add statuses later.
-/// Unique: one DRAFT per participant and program-location (partial index; later
-///         active statuses must join it).
+/// replaces its questions or remaps its answers). DRAFT is editable. APPROVED:
+/// the participant approved this exact version (consent row), which is locked
+/// until Make changes or queue entry. SUBMITTED: an authorized COIII entered
+/// it into facility review; it never changes again. Documents, delivery and
+/// withdrawal add statuses later.
+/// Unique: one active (DRAFT, APPROVED or SUBMITTED) application per participant
+///         and program-location (partial index; later active statuses must
+///         join it).
 /// Triggers: only a participant account; the form version is PUBLISHED and
 ///           belongs to the same program-location when the draft starts; the
 ///           participant, program-location, form version and creation time
@@ -2286,8 +2301,11 @@ model ParticipantApplicationDraft {
   programLocation ProgramLocation                @relation(fields: [programLocationId], references: [id], onDelete: Restrict)
   formVersion     ApplicationFormVersion         @relation(fields: [formVersionId], references: [id], onDelete: Restrict)
   answers         ParticipantApplicationAnswer[]
+  consents        ParticipantApplicationConsent[]
+  reviewItem      ApplicationReviewItem?
+  events          ApplicationEvent[]
 
-  @@unique([accountId, programLocationId], map: "participant_application_drafts_one_active", where: raw("status = 'DRAFT'"))
+  @@unique([accountId, programLocationId], map: "participant_application_drafts_one_active", where: raw("status IN ('DRAFT', 'APPROVED', 'SUBMITTED')"))
   @@index([accountId, lastEditedAt])
   @@index([programLocationId])
   @@index([formVersionId])
@@ -2316,8 +2334,147 @@ model ParticipantApplicationAnswer {
   @@map("participant_application_answers")
 }
 
-/// DRAFT: private and editable by its participant. Later slices add the
-/// approved, submitted and closed states.
+/// DRAFT: private and editable by its participant. APPROVED: the participant
+/// approved this exact version; it is locked until Make changes (back to DRAFT)
+/// or queue entry. SUBMITTED: an authorized COIII entered it into facility
+/// review; it never changes again. Later slices add delivery, withdrawal and
+/// closure.
 enum ApplicationDraftStatus {
   DRAFT
+  APPROVED
+  SUBMITTED
+}
+
+/// APPROVED is open (unused; its window is judged at each action). REVOKED:
+/// Make changes. EXPIRED: recorded when a fresh approval or Make changes
+/// followed the window. CONSUMED: entered into facility review, once.
+enum ApplicationConsentStatus {
+  APPROVED
+  REVOKED
+  EXPIRED
+  CONSUMED
+}
+
+/// How the participant approved. The witnessed exception (PRD section 12) is
+/// not built.
+enum ApplicationConsentMethod {
+  DIGITAL
+}
+
+/// AWAITING_REVIEW from queue entry. DOC review decisions are a later slice.
+enum ApplicationReviewStatus {
+  AWAITING_REVIEW
+}
+
+/// What the append-only application history records (no content): the
+/// participant's approval, their Make changes (which revokes an unused
+/// approval or clears an expired one), and a COIII's queue entry.
+enum ApplicationEventKind {
+  APPROVED
+  CHANGES_MADE
+  SUBMITTED
+}
+
+/// PRD sections 11, 12 and 23: the participant's consent to ONE exact
+/// application version: the recipient program-location, the pinned form
+/// version, the confirmed information, the answers and the attachments (none
+/// exist yet), fixed by content_digest (SHA-256 of those, in a fixed order). It
+/// is usable by an authorized COIII at the participant's current facility to
+/// enter facility review before expires_at (approved_at + 24 hours) and is
+/// consumed once at queue entry. Make changes revokes it; a fresh approval or
+/// Make changes after the window records it EXPIRED.
+/// CHECKs: the window is exactly 24 hours; only APPROVED has no ended_at;
+///         CONSUMED ended strictly inside the window; EXPIRED at or after it.
+/// Partial unique index: one open consent per application.
+/// Triggers: inserted open for the participant's own APPROVED draft revision
+///         and form version; its facts never change; it ends once; never
+///         deleted here.
+model ParticipantApplicationConsent {
+  id                String                   @id @default(uuid(7)) @db.Uuid
+  draftId           String                   @map("draft_id") @db.Uuid
+  accountId         String                   @map("account_id") @db.Uuid
+  programLocationId String                   @map("program_location_id") @db.Uuid
+  formVersionId     String                   @map("form_version_id") @db.Uuid
+  draftRevision     Int                      @map("draft_revision")
+  contentDigest     String                   @map("content_digest") @db.Char(64)
+  method            ApplicationConsentMethod @default(DIGITAL)
+  status            ApplicationConsentStatus @default(APPROVED)
+  approvedAt        DateTime                 @map("approved_at") @db.Timestamptz(3)
+  expiresAt         DateTime                 @map("expires_at") @db.Timestamptz(3)
+  endedAt           DateTime?                @map("ended_at") @db.Timestamptz(3)
+
+  draft           ParticipantApplicationDraft @relation(fields: [draftId], references: [id], onDelete: Restrict)
+  account         Account                     @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  programLocation ProgramLocation             @relation(fields: [programLocationId], references: [id], onDelete: Restrict)
+  formVersion     ApplicationFormVersion      @relation(fields: [formVersionId], references: [id], onDelete: Restrict)
+  reviewItem      ApplicationReviewItem?
+  events          ApplicationEvent[]
+
+  @@unique([draftId], map: "participant_application_consents_one_open", where: raw("status = 'APPROVED'"))
+  @@index([draftId, approvedAt])
+  @@index([accountId])
+  @@index([status, expiresAt])
+  @@map("participant_application_consents")
+}
+
+/// PRD sections 6, 12, 13 and 23: an approved application entered into
+/// facility review by an authorized COIII (submitted_by, submitted_facility).
+/// The submitted version is the draft row and its answers, which are locked
+/// (SUBMITTED never changes), and the consumed consent's digest. submitted_at is
+/// queue entry and starts the review clock; review_due_at is fixed then (two
+/// business days, 5 PM America/Phoenix) and never recomputed, so a transfer
+/// preserves it. Nothing here is delivered to or readable by a provider.
+/// Triggers: inserted only for a consent consumed inside its window, for the
+///         submitted draft at the consent's revision plus one; never updated or
+///         deleted in this slice (DOC review decisions are a later slice).
+model ApplicationReviewItem {
+  id                  String                  @id @default(uuid(7)) @db.Uuid
+  consentId           String                  @unique @map("consent_id") @db.Uuid
+  draftId             String                  @unique @map("draft_id") @db.Uuid
+  accountId           String                  @map("account_id") @db.Uuid
+  programLocationId   String                  @map("program_location_id") @db.Uuid
+  formVersionId       String                  @map("form_version_id") @db.Uuid
+  status              ApplicationReviewStatus @default(AWAITING_REVIEW)
+  submittedById       String                  @map("submitted_by_id") @db.Uuid
+  submittedFacilityId String                  @map("submitted_facility_id") @db.Uuid
+  submittedAt         DateTime                @map("submitted_at") @db.Timestamptz(3)
+  reviewDueAt         DateTime                @map("review_due_at") @db.Timestamptz(3)
+
+  consent           ParticipantApplicationConsent @relation(fields: [consentId], references: [id], onDelete: Restrict)
+  draft             ParticipantApplicationDraft   @relation(fields: [draftId], references: [id], onDelete: Restrict)
+  account           Account                       @relation("ApplicationReviewParticipant", fields: [accountId], references: [id], onDelete: Restrict)
+  programLocation   ProgramLocation               @relation(fields: [programLocationId], references: [id], onDelete: Restrict)
+  formVersion       ApplicationFormVersion        @relation(fields: [formVersionId], references: [id], onDelete: Restrict)
+  submittedBy       Account                       @relation("ApplicationReviewSubmitter", fields: [submittedById], references: [id], onDelete: Restrict)
+  submittedFacility Facility                      @relation(fields: [submittedFacilityId], references: [id], onDelete: Restrict)
+
+  @@index([accountId])
+  @@index([status, reviewDueAt])
+  @@map("application_review_items")
+}
+
+/// PRD sections 6 and 12: append-only application history. Who did what to an
+/// application and when, never any content: the participant approves or makes
+/// changes; a COIII enters it into review (with the facility they acted for).
+/// CHECK: only a queue entry names a facility.
+/// Triggers: append-only.
+model ApplicationEvent {
+  id         String               @id @default(uuid(7)) @db.Uuid
+  draftId    String               @map("draft_id") @db.Uuid
+  consentId  String               @map("consent_id") @db.Uuid
+  accountId  String               @map("account_id") @db.Uuid
+  actorId    String               @map("actor_id") @db.Uuid
+  facilityId String?              @map("facility_id") @db.Uuid
+  kind       ApplicationEventKind
+  occurredAt DateTime             @map("occurred_at") @db.Timestamptz(3)
+
+  draft    ParticipantApplicationDraft   @relation(fields: [draftId], references: [id], onDelete: Restrict)
+  consent  ParticipantApplicationConsent @relation(fields: [consentId], references: [id], onDelete: Restrict)
+  account  Account                       @relation("ApplicationEventParticipant", fields: [accountId], references: [id], onDelete: Restrict)
+  actor    Account                       @relation("ApplicationEventActor", fields: [actorId], references: [id], onDelete: Restrict)
+  facility Facility?                     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+
+  @@index([draftId, occurredAt])
+  @@index([facilityId, occurredAt])
+  @@map("application_events")
 }

@@ -80,7 +80,7 @@ describe("participant application drafts (service and HTTP)", () => {
     // The profile offers the start, and the start page shows the reviewed questions of version 1.
     const profile = await p.get(`/programs/${CANYON}`);
     assert.match(profile.html, new RegExp(`href="${newPath()}">Start application`));
-    assert.match(text(profile.html), /You can start an application and save it as a private draft\. Sending an application isn't available in SteadRoute yet\./);
+    assert.match(text(profile.html), /You can start an application, review it and approve the exact version\. An authorized COIII at your facility then submits it for DOC review\. Delivery to the program isn't available in SteadRoute yet\./);
     const startPage = await p.get(newPath());
     assert.equal(startPage.status, 200);
     const startText = text(startPage.html);
@@ -263,7 +263,9 @@ describe("application drafts: races, privacy and form versions", () => {
       assert.ok(!shown.html.includes(MARKER), path);
     }
 
-    // Only the participant application modules read or write the draft tables.
+    // Only the participant application store reads or writes draft content. The staff submission step reaches the draft only to count it,
+    // change its status and consent state, and ask the store for the exact approved version; it never selects answers or information itself.
+    // Both modules are named so a new reader of the draft tables fails this test.
     const readers = [];
     const walk = (dir) => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -273,7 +275,9 @@ describe("application drafts: races, privacy and form versions", () => {
       }
     };
     walk("src");
-    assert.deepEqual(readers.sort(), ["src/participant/application-store.js"]);
+    assert.deepEqual(readers.sort(), ["src/participant/application-store.js", "src/staff/application-submissions.js"]);
+    const staffSource = readFileSync("src/staff/application-submissions.js", "utf8");
+    assert.ok(!/participantApplicationAnswer|participant_application_answers|\.findMany\(\{[^}]*draft/i.test(staffSource), "the submission step doesn't read answer rows");
   });
 
   it("keeps an existing draft on its own form version when a newer version is published, and starts new drafts on the newer one", async (t) => {

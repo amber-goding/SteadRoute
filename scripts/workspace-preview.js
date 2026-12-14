@@ -1,3 +1,4 @@
+import { rm } from "node:fs/promises";
 import path from "node:path";
 import { PROJECT_ROOT } from "../src/config.js";
 import { readState, startRehearsal } from "./lib/rehearsal.js";
@@ -20,6 +21,8 @@ function stop() {
 }
 
 try {
+  // The check owns its own throwaway fictional data, so each run starts from the same state.
+  if (check) await rm(dataDir, { recursive: true, force: true });
   console.log("Opening SteadRoute's local workspace preview…");
   rehearsal = await startRehearsal({ dataDir, webPort: 0, docPort: 0, say: console.log });
   const state = readState(rehearsal.paths);
@@ -77,7 +80,32 @@ try {
     await Promise.all([programPage.waitForURL(/\/review$/), programPage.getByRole("link", { name: "Review application" }).click()]);
     await programPage.getByRole("heading", { level: 1, name: "Review your application" }).waitFor();
     if (!/Canyon Path Residence[\s\S]*Application form version \d+/.test(await programPage.locator('[data-review="recipient"]').innerText())) throw new Error("Workspace check failed: the review doesn't name the program and form version");
+    // Approval and submission: finish the required answers, confirm the information, approve the exact version, then the
+    // Saguaro COIII in the DOC workstation enters it into DOC review. Nothing is delivered to the program.
+    const reviewUrl = programPage.url();
+    await Promise.all([programPage.waitForURL(/\/participant\/applications\/[0-9a-f-]{36}$/), programPage.getByRole("link", { name: "Back to your application" }).click()]);
+    await programPage.locator('input[type="text"]').first().fill("Kingman (fictional)");
+    await Promise.all([programPage.waitForLoadState(), programPage.getByRole("button", { name: "Save draft" }).click()]);
+    await Promise.all([programPage.waitForURL(/\/information$/), programPage.getByRole("link", { name: "Review your information" }).click()]);
+    await programPage.locator("#information-confirm").check();
+    await Promise.all([programPage.waitForLoadState(), programPage.getByRole("button", { name: "Save your information" }).click()]);
+    await programPage.goto(reviewUrl);
+    await programPage.getByRole("heading", { level: 1, name: "Review your application" }).waitFor();
+    if (!/Nothing is missing/.test(await programPage.locator("main").innerText())) throw new Error("Workspace check failed: the completed application still lists something missing");
+    await programPage.locator("#confirm").check();
+    await Promise.all([programPage.waitForLoadState(), programPage.getByRole("button", { name: "Approve this version" }).click()]);
+    if (!/^Approved — awaiting staff submission\./.test(await programPage.locator("#application-status").innerText())) throw new Error("Workspace check failed: the application was not approved");
+    console.log("Workspace check passed: the participant approves the exact application version");
+    const staffPage = preview.browser.contexts().flatMap((context) => context.pages()).find((page) => new URL(page.url()).pathname.startsWith("/staff/queue/"));
+    if (!staffPage) throw new Error("Workspace check failed: the DOC workstation page is not open");
+    await staffPage.reload();
+    await Promise.all([staffPage.waitForURL(/\/applications\/[0-9a-f-]{36}$/), staffPage.getByRole("link", { name: /^Open application submission step/ }).first().click()]);
+    if (/Kingman|Not sure yet/.test(await staffPage.locator("main").innerText())) throw new Error("Workspace check failed: the submission step shows the participant's answers");
+    await Promise.all([staffPage.waitForLoadState(), staffPage.getByRole("button", { name: "Submit for DOC review" }).click()]);
+    if (!/^Submitted .*'s application for DOC review at .* Nothing has been sent to the program\.$/.test(await staffPage.locator("#queue-status").innerText())) throw new Error("Workspace check failed: the COIII's submission was not confirmed");
     await programPage.goto(`${rehearsal.urls.web}/participant`);
+    if (!/Canyon Path Residence[\s\S]*Awaiting DOC review/.test(await programPage.locator("section.applications").innerText())) throw new Error("Workspace check failed: the participant doesn't see Awaiting DOC review");
+    console.log("Workspace check passed: the Saguaro COIII submits the approved application and the participant sees Awaiting DOC review");
     await Promise.all([programPage.waitForURL(/\/participant\/planning$/), programPage.getByRole("link", { name: "Update planning information" }).click()]);
     await programPage.getByRole("heading", { level: 1, name: "Your planning information" }).waitFor();
     await programPage.close();

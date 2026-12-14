@@ -199,8 +199,19 @@
           <p><a class="button button--secondary" href="/participant">Sign in to start an application</a></p>
 <% } %>
 <% } else if (apply.draft) { %>
+<% if (apply.stage === "draft") { %>
           <p><a class="button button--primary" href="<%= apply.draftUrl %>">Continue your application<span class="visually-hidden">: <%= listing.programName %></span></a></p>
           <p class="profile-section__note measure">Draft · Not sent. Only you can see it. <%= apply.progress.text %> Last saved <%= fmt.dateTime(apply.draft.lastEditedAt) %>.</p>
+<% } else if (apply.stage === "approved") { %>
+          <p><a class="button button--primary" href="<%= apply.draftUrl %>">View your approved application<span class="visually-hidden">: <%= listing.programName %></span></a></p>
+          <p class="profile-section__note measure">Approved — awaiting staff submission. Staff must submit it for DOC review by <%= fmt.dateTime(apply.draft.consent.expiresAt) %>. Nothing has been sent.</p>
+<% } else if (apply.stage === "expired") { %>
+          <p><a class="button button--primary" href="<%= apply.draftUrl %>">Open your application<span class="visually-hidden">: <%= listing.programName %></span></a></p>
+          <p class="profile-section__note measure">Approval expired · Not sent. You can approve it again or make changes.</p>
+<% } else { %>
+          <p><a class="button button--primary" href="<%= apply.draftUrl %>">View your application<span class="visually-hidden">: <%= listing.programName %></span></a></p>
+          <p class="profile-section__note measure">Awaiting DOC review since <%= fmt.dateTime(apply.draft.review.submittedAt) %>. It has not been sent to the program.</p>
+<% } %>
 <% } else if (apply.canStart) { %>
           <p><a class="button button--primary" href="<%= apply.newUrl %>">Start application<span class="visually-hidden">: <%= listing.programName %></span></a></p>
           <p class="profile-section__note measure">You'll see the program's questions first. Your application is saved as a private draft that only you can see, and you can save it before every answer is complete.</p>
