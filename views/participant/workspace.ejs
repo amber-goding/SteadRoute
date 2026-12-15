@@ -1,7 +1,17 @@
 <%- include("../partials/top") %>
-<section class="measure">
+<section class="measure workspace-intro">
   <h1>My workspace</h1>
   <p>Signed in through <strong><%= facility.name %></strong>.<% if (isDemo) { %> Saved programs are kept in memory and reset when the server restarts.<% } %></p>
+  <form method="post" action="/participant/sign-out">
+    <input type="hidden" name="csrf" value="<%= signOutToken %>">
+    <button class="button button--secondary" type="submit">Sign out</button>
+  </form>
+  <nav aria-label="My workspace" class="workspace-links">
+    <a href="/search">Find housing</a>
+    <% if (applications) { %><a href="#applications">Applications</a><a href="#planning">Planning information</a><% } %>
+    <% if (questions) { %><a href="#questions">Questions</a><% } %>
+    <% if (saved) { %><a href="#saved-programs">Saved programs</a><% } %>
+  </nav>
 </section>
 <% if (applications) { %>
 <section class="measure applications" aria-labelledby="applications">
@@ -174,10 +184,6 @@
       <button class="button button--secondary" type="submit">Continue session</button>
     </form>
   <% } %>
-  <form method="post" action="/participant/sign-out">
-    <input type="hidden" name="csrf" value="<%= signOutToken %>">
-    <button class="button button--secondary" type="submit">Sign out</button>
-  </form>
   <noscript><p>Automatic expiry warnings need JavaScript. The time limits still apply.</p></noscript>
 </section>
 <%- include("../partials/bottom") %>

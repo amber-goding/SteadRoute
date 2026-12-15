@@ -1,7 +1,18 @@
 <%- include("../partials/top") %>
 <section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
-  <h1>Facility work queue</h1>
+  <div class="workspace-intro">
+    <p class="eyebrow">DOC workstation</p>
+    <h1>Facility work queue</h1>
   <p class="lede"><strong><%= facility.name %></strong> · Signed in as <%= name %></p>
+  </div>
+  <nav aria-label="Jump to work" class="workspace-links">
+    <a href="#approved-questions">Question submissions</a>
+    <a href="#approved-applications">Application submissions</a>
+    <a href="#review-applications">Review applications</a>
+    <a href="#review-questions">Review questions</a>
+    <% if (decidedApplications.length) { %><a href="#decided-applications">Application decisions</a><% } %>
+    <% if (decidedQuestions.length) { %><a href="#decided-questions">Question decisions</a><% } %>
+  </nav>
   <% if (locals.notice) { %><p class="notice" id="queue-status" role="status" tabindex="-1" autofocus><%= notice %></p><% } %>
   <div class="notice">
     <p>Queue previews identify the work. They never show a participant's question, draft, application or attachment.</p>

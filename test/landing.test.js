@@ -1,4 +1,4 @@
-// The landing page and the layout every page shares (Midnight Violet visual system).
+// The landing page and the layout every page shares (Arizona visual system).
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startTestServer } from "./helpers.js";
@@ -26,7 +26,7 @@ describe("landing page", () => {
 
   it("leads with one headline, and Find housing as the single primary action, wired to the existing search", () => {
     assert.equal((home.match(/<h1[\s>]/g) ?? []).length, 1);
-    assert.match(home, /<h1 id="home-heading">Choose where your <span class="accent accent--peach">next chapter<\/span> begins\.<\/h1>/);
+    assert.match(home, /<h1 id="home-heading">A place to land\. <em>A plan to start\.<\/em><\/h1>/);
     assert.match(home, /<form class="search-form search-form--home" action="\/search" method="post"/);
     const primary = [...home.matchAll(/class="button button--primary[^"]*"/g)];
     assert.equal(primary.length, 1, "exactly one primary button on the page");
@@ -77,7 +77,8 @@ describe("landing page", () => {
       assert.doesNotMatch(html, /Development build|build-label|planned to include/i, path);
       assert.ok((html.match(/Fictional demonstration catalog/g) ?? []).length <= 1, `${path}: the catalog notice appears once`);
     }
-    assert.doesNotMatch(home, /<details/);
+    assert.equal((home.match(/<details/g) ?? []).length, 1);
+    assert.match(home, /<summary>How distance and cost are calculated<\/summary>/);
     assert.equal((home.match(/Fictional demonstration/g) ?? []).length, 1, "the home page says it once");
   });
 });
@@ -110,7 +111,7 @@ describe("shared layout", () => {
       assert.match(html, /<link rel="preload" href="\/assets\/fonts\/geist-latin\.woff2" as="font" type="font\/woff2" crossorigin>/, path);
       assert.match(html, /<a class="skip-link" href="#main">Skip to main content<\/a>/, path);
       assert.match(html, /<main id="main" class="(?:wrap|main--bleed)" tabindex="-1">/, path);
-      assert.match(html, /<meta name="color-scheme" content="dark">/, path);
+      assert.match(html, /<meta name="color-scheme" content="light">/, path);
     }
   });
 

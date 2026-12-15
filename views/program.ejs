@@ -6,12 +6,15 @@
   const references = profile.externalReferences;
   const evidence = profile.evidence;
 %>
+    <div class="program-intro">
+    <%- include("partials/landscape", { listing }) %>
     <div class="profile-back">
 <% if (fromComparison) { %>
 <%- include("partials/back-to-comparison") %>
 <% } else if (appliedQuery !== null) { %>
 <%# Back to results posts the applied search; the fragment returns to this program's card. %>
-      <form action="/search#result-<%= listing.programLocationId %>" method="post">
+      <form action="/search#result-<%= listing.programLocationId %>" method="post" id="return-search">
+        <input type="hidden" name="toggle" value="<%= listing.programLocationId %>">
         <input type="hidden" name="applied" value="<%= appliedQuery %>">
 <%- include("partials/comparison-state") %>
         <button class="button button--secondary" type="submit" name="intent" value="back">Back to results</button>
@@ -46,7 +49,25 @@
 <% } %>
     </div>
 
+<% if (appliedQuery !== null && !fromComparison) { %>
+      <button form="return-search" formaction="/search#comparison-selection" class="button button--secondary profile-compare comparison-toggle" type="submit" name="intent" value="comparison" aria-pressed="<%= comparisonValue.split(",").includes(listing.programLocationId) %>">Compare</button>
+<% } %>
+    </div>
+    <dl class="quick-facts">
+<% for (const [label, icon, value] of [
+    ["Weekly cost", "coins", fmt.weeklyCost(cost)],
+    ["Upfront charges", "lock", {text: fmt.upfrontCost(upfront)}],
+    ["Work can start", "work", fmt.waitValue("WORK_START", listing.waits.WORK_START)],
+    ["Visitors", "family", fmt.waitValue("VISITORS", listing.waits.VISITORS)]
+]) { %>
+      <div><dt><%- include("partials/icon", { icon }) %><%= label %></dt>
+        <dd><%= value.headline ?? value.text %><% if (value.detail) { %><small><%= value.detail %></small><% } %></dd>
+      </div>
+<% } %>
+    </dl>
+    <div class="program-layout">
     <nav class="section-nav" aria-label="Program sections">
+      <h2>On this page</h2>
       <ul class="section-nav__list">
 <% for (const section of sections) { %>
         <li><a class="section-nav__link" href="#<%= section.id %>"><%= section.title %></a></li>
@@ -287,5 +308,6 @@
         <h3 class="profile-section__subheading">Report an information concern</h3>
         <p class="measure"><%= availability.reporting %></p>
       </section>
+    </div>
     </div>
 <%- include("partials/bottom") %>

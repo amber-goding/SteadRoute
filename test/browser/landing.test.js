@@ -88,7 +88,7 @@ describe("browser: landing page and shared layout", () => {
           assert.ok(state.targetHeight >= 44, `${state.id || state.text} has a target at least 44px high (got ${state.targetHeight})`);
           if (state.text === "Browse all programs") break;
         }
-        assert.deepEqual(order, ["Skip to main content", "SteadRoute", "Find housing", "place", "radius", "maxWeekly", "unknownCost", "Find housing", "Browse all programs"]);
+        assert.deepEqual(order, ["Skip to main content", "SteadRoute", "Find housing", "How it works", "For providers", "place", "radius", "maxWeekly", "unknownCost", "Find housing", "Browse all programs"]);
 
         // Search from the keyboard: place, then the button.
         await page.locator("#place").focus();
@@ -98,7 +98,7 @@ describe("browser: landing page and shared layout", () => {
         await page.getByRole("button", { name: "Find housing" }).focus();
         await Promise.all([page.waitForURL(/\/search$/), page.keyboard.press("Enter")]);
         assert.deepEqual(await page.locator(".result-card__title").allInnerTexts(), ["Canyon Path Residence", "Riverbend Transition House"]);
-        assert.equal(await page.locator("h1").innerText(), "Housing search results");
+        assert.equal(await page.locator("h1").innerText(), "Housing near ZIP 86442");
         assert.match(page.url(), /\/search$/, "no criteria in the address");
       } finally {
         await context.close();
@@ -132,7 +132,7 @@ describe("browser: landing page and shared layout", () => {
       const ring = await focusState(page);
       assert.equal(ring.outlineStyle, "solid");
       assert.ok(ring.outlineWidth >= 2);
-      assert.equal(ring.outlineColor, "rgb(12, 15, 31)", "the dark ink ring shows on the violet band");
+      assert.equal(ring.outlineColor, "rgb(255, 255, 255)", "the light ring shows on the pine band");
       await page.keyboard.press("Enter");
       assert.equal(new URL(page.url()).hash, "#find-housing");
       await page.keyboard.press("Tab");
@@ -208,15 +208,13 @@ describe("browser: landing page and shared layout", () => {
     }
   });
 
-  it("shows everything at once and keeps the map still when motion is reduced", async () => {
+  it("shows everything at once and keeps the hero still when motion is reduced", async () => {
     const { context, page } = await openPage(DESKTOP, "/", { reducedMotion: "reduce" });
     try {
       assert.equal(await page.locator("[data-reveal].reveal").count(), 0, "nothing waits to arrive");
       const faded = await page.evaluate(() => [...document.querySelectorAll("[data-reveal]")].filter((el) => getComputedStyle(el).opacity !== "1").length);
       assert.equal(faded, 0);
-      const names = await page.evaluate(() => [".art-route", ".art-stop", ".art-dest", ".art-pulse"].map((s) => getComputedStyle(document.querySelector(s)).animationName));
-      assert.deepEqual(names, ["none", "none", "none", "none"], "nothing on the map animates");
-      assert.equal(await page.locator(".art-route").first().evaluate((el) => getComputedStyle(el).strokeDashoffset), "0px", "the route is simply drawn");
+      assert.equal(await page.locator(".hero__art").evaluate(el => el.naturalWidth > 0 && getComputedStyle(el).animationName === "none"), true, "static Arizona artwork loads");
     } finally {
       await context.close();
     }
@@ -263,8 +261,8 @@ describe("browser: landing page and shared layout", () => {
           }));
           assert.equal(look.geist, true, `${target.name}: Geist is loaded`);
           assert.equal(look.family, "Geist");
-          assert.equal(look.h1Font, "Geist");
-          assert.equal(look.ground, "rgb(12, 15, 31)", `${target.name}: the Midnight Violet ground`);
+          assert.equal(look.h1Font, "Georgia");
+          assert.equal(look.ground, "rgb(255, 248, 235)", `${target.name}: the Arizona ground`);
           assert.notEqual(look.headerGround, "rgba(0, 0, 0, 0)", `${target.name}: the header has its own ground`);
           assert.equal(look.mark, true, `${target.name}: the SteadRoute mark`);
           assert.match(look.footer, /^SteadRoute does not make admission, placement or release decisions\./);

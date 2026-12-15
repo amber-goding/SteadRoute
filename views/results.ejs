@@ -1,5 +1,6 @@
 <%- include("partials/top") %>
-    <h1>Housing search results</h1>
+    <div class="results-intro">
+      <h1><%= applied?.place ? "Housing near " + applied.place.name : "Housing in Arizona" %></h1>
 <% if (errors.length > 0) { %>
 <%- include("partials/error-summary") %>
 <% } %>
@@ -13,6 +14,7 @@
     </p>
     <p class="results-jump"><a class="action-link" href="#results-heading">Go to results</a></p>
 <% } %>
+    </div>
 <%- include("partials/comparison-picker") %>
     <div class="results-layout">
       <form class="search-form search-form--panel" action="/search" method="post" aria-labelledby="filters-heading" data-search-form>
@@ -85,6 +87,7 @@
 <% if (search.counts.unconfirmedCost > 0) { %>
         <p class="results__note"><%= fmt.plural(search.counts.unconfirmedCost, "program has", "programs have") %> an unconfirmed weekly cost and <%= search.counts.unconfirmedCost === 1 ? "is" : "are" %> marked below.</p>
 <% } %>
+        <details class="search-guide"><summary>How to read these results</summary>
 <% if (applied.place) { %>
         <p class="results__note">Distances are approximate straight-line distances from <%= fmt.referencePoint(applied.place) %>, not driving distances or your device location.</p>
 <% } %>
@@ -131,6 +134,7 @@
 <% if (locals.saved && saved.enabled && !saved.signedIn) { %>
         <p class="results__note">You can browse and compare without signing in. <a href="/participant">Sign in</a> to save programs to your shortlist. Your filters are not kept while you sign in.</p>
 <% } %>
+        </details>
         <ol class="result-list">
 <% for (const result of search.results) { %>
 <%- include("partials/result-card", { result }) %>

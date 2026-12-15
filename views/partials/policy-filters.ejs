@@ -5,6 +5,8 @@
   const errorFor = (field) => (locals.errors || []).find((e) => e.field === field)?.message;
   const describedBy = (...ids) => ids.filter(Boolean).join(" ");
 %>
+        <details class="filter-details" data-waits<% if (values.waitUnknown || waitActivities.some(({field}) => values[field] || errorFor(field))) { %> open<% } %>>
+          <summary class="filter-details__summary" id="wait-policy">Waiting periods</summary>
         <fieldset class="filter-group">
           <legend class="filter-group__legend">Longest wait you would accept after arrival</legend>
           <p class="field__hint" id="waits-hint">Enter the most days you would wait, such as 10, or 0 for immediately. Leave a field blank for any wait. A wait matches only when the program has confirmed a number of days.</p>
@@ -23,6 +25,7 @@
             <p class="field__hint" id="waitUnknown-hint">Used with a waiting-period limit. Includes waits that are unknown, depend on conditions or have no set end. They are marked so they are not mistaken for confirmed matches.</p>
           </div>
         </fieldset>
+        </details>
         <fieldset class="filter-group">
           <legend class="filter-group__legend">Intake</legend>
           <div class="field field--check">

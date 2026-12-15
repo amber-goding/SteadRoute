@@ -33,7 +33,7 @@ const viewForms = (html) =>
   }));
 const backForm = (html) => {
   const m = /<div class="profile-back">([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "";
-  const form = /<form action="([^"]+)" method="post">([\s\S]*?)<\/form>/.exec(m);
+  const form = /<form action="([^"]+)" method="post" id="return-search">([\s\S]*?)<\/form>/.exec(m);
   return form ? { action: form[1], applied: unescape(/name="applied" value="([^"]*)"/.exec(form[2])?.[1]), button: /<button[^>]*name="intent" value="back">([^<]+)</.exec(form[2])?.[1] } : null;
 };
 const sectionLinks = (html) => [...html.matchAll(/<a class="section-nav__link" href="#([^"]+)">([^<]+)<\/a>/g)].map((m) => [m[1], m[2]]);

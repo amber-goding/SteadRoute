@@ -10,6 +10,7 @@
 %>
       <div class="search-fields">
         <div class="field field--place<%= placeError ? " field--error" : "" %>">
+          <%- include("icon", {icon: "pin"}) %>
           <label class="field__label" for="place">Destination city or ZIP code</label>
 <% if (locals.referenceNotice) { %>
           <p class="field__hint" id="place-hint">Try <%= placeIndex.cityNames.slice(0, 3).join(", ") %>, or a ZIP code such as <%= placeIndex.zipCodes.slice(0, 3).join(", ") %>.</p>
@@ -17,9 +18,10 @@
 <% if (placeError) { %>
           <p class="field__error" id="place-error"><span class="visually-hidden">Error: </span><%= placeError %></p>
 <% } %>
-          <input class="input" id="place" name="place" type="text" value="<%= values.place %>" maxlength="<%= maxPlaceLength %>" autocomplete="off" spellcheck="false" aria-describedby="<%= describedBy(locals.referenceNotice && "place-hint", placeError && "place-error", notes && "distance-note") %>"<% if (placeError) { %> aria-invalid="true"<% } %>>
+          <input class="input" id="place" name="place" type="text" placeholder="City or ZIP" value="<%= values.place %>" maxlength="<%= maxPlaceLength %>" autocomplete="off" spellcheck="false" aria-describedby="<%= describedBy(locals.referenceNotice && "place-hint", placeError && "place-error", notes && "distance-note") %>"<% if (placeError) { %> aria-invalid="true"<% } %>>
         </div>
         <div class="field field--radius<%= radiusError ? " field--error" : "" %>">
+          <%- include("icon", {icon: "radius"}) %>
           <label class="field__label" for="radius">Within</label>
 <% if (radiusError) { %>
           <p class="field__error" id="radius-error"><span class="visually-hidden">Error: </span><%= radiusError %></p>
@@ -31,6 +33,7 @@
           </select>
         </div>
         <div class="field field--budget<%= budgetError ? " field--error" : "" %>">
+          <%- include("icon", {icon: "coins"}) %>
           <label class="field__label" for="maxWeekly">Maximum weekly cost</label>
           <p class="field__hint" id="maxWeekly-hint">In dollars. Leave empty for any budget.</p>
 <% if (budgetError) { %>
@@ -46,10 +49,4 @@
           <label class="checkbox-label" for="unknownCost">Also show programs whose weekly cost is not confirmed yet</label>
           <p class="field__hint" id="unknownCost-hint">Used with a maximum weekly cost. These programs are marked so they are not mistaken for confirmed matches.</p>
         </div>
-<% if (notes) { %>
-        <div class="search-fields__notes">
-          <p class="field__hint" id="distance-note">Distance uses a city or ZIP reference point, not your device location. It is approximate straight-line distance, not driving distance.</p>
-          <p class="field__hint" id="cost-note">Weekly cost compares required recurring housing charges converted to a weekly amount. Upfront charges are shown separately and are not included.</p>
-        </div>
-<% } %>
       </div>

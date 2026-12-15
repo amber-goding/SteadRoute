@@ -1,4 +1,4 @@
-// The visual system's contrast guarantees (docs/DECISIONS.md, "Midnight Violet visual system").
+// The visual system's contrast guarantees (docs/DECISIONS.md, "Arizona visual system").
 // Reads the real stylesheet, so changing a token that breaks a text or outline pairing fails here.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";

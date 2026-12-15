@@ -60,7 +60,12 @@ describe("browser: compare programs", () => {
         await press("Apply filters");
         const original = await page.locator(".result-card__title").allTextContents();
         assert.deepEqual(original, [riverbend, canyon, desert, mesa]);
-        for (const name of [canyon, riverbend]) await press(`Compare: ${name}`);
+        await press(`View program: ${canyon}`);
+        assert.match(await page.locator(".quick-facts").innerText(), /Allowed after 7 days/);
+        await press("Compare");
+        assert.equal(await chosen(), 1);
+        assert.deepEqual(await page.locator(".result-card__title").allTextContents(), original);
+        await press(`Compare: ${riverbend}`);
         await press("Compare selected");
         assert.deepEqual(await page.locator(".comparison-topic").first().locator("h3").allTextContents(), [canyon, riverbend]);
         await press("Back to results");

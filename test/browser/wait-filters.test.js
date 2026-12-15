@@ -93,6 +93,10 @@ describe("browser: waiting-period and intake filters", () => {
   }
   // Reaches a wait field with Tab and replaces its value by typing.
   async function typeWait(page, id, text) {
+    if (!(await page.locator("[data-waits]").evaluate(el => el.open))) {
+      await tabUntil(page, (s) => s.id === "wait-policy");
+      await page.keyboard.press("Enter");
+    }
     const state = await tabUntil(page, (s) => s.id === id);
     assert.ok(state.outline, `${id} shows a focus outline`);
     await page.keyboard.press("Control+A");

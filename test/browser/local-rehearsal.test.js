@@ -182,6 +182,7 @@ it("browser: the presenter walkthrough runs through npm run demo:rehearse on one
 
   // ---- Scene 2: participant search, comparison and save ----
   async function applyVisitors(days) {
+    if (!(await p.locator("[data-waits]").evaluate(el => el.open))) await p.locator("#wait-policy").click();
     await p.locator("#waitVisitors").fill(String(days));
     await p.getByRole("button", { name: "Apply filters" }).click();
     await p.locator("#results-heading").waitFor();
@@ -318,6 +319,7 @@ it("browser: the presenter walkthrough runs through npm run demo:rehearse on one
   await q.getByLabel("Destination city or ZIP code").fill("86442");
   await q.getByLabel("Within").selectOption("25");
   await q.getByRole("button", { name: "Find housing" }).click();
+  await q.locator("#wait-policy").click();
   await q.locator("#waitVisitors").fill("7");
   await q.getByRole("button", { name: "Apply filters" }).click();
   assert.ok((await titles(q)).includes("Canyon Path Residence"), "back at 7 days, ready for another 7-to-12 run");

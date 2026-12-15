@@ -122,6 +122,8 @@ describe("browser: employment filters", () => {
           assert.equal((await cardTitles(page)).length, 4);
 
           // Work may begin immediately: Canyon Path and Desert Crossing.
+          await tabUntil(page, (s) => s.id === "wait-policy");
+          await page.keyboard.press("Enter");
           await typeInto(page, "waitWork", "0");
           await applyFilters(page);
           assert.deepEqual(await cardTitles(page), ["Canyon Path Residence", "Desert Crossing Living"]);

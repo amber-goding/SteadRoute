@@ -5,12 +5,13 @@
   const selected = comparisonListings.some((entry) => entry.listing.programLocationId === listing.programLocationId);
   const compareButtonId = `compare-${listing.programLocationId}`;
   const compareTarget = !selected && comparisonListings.length === comparisonLimit ? "comparison-replace" : compareButtonId;
-  // Work start always (as in wireframe 02), plus any other activity with an
+  // Work start and visits always, plus any other activity with an
   // applied waiting-period limit. Values come from typed waits only.
-  const shownWaits = waitActivities.filter((w) => w.activity === "WORK_START" || appliedWaits.some((a) => a.activity === w.activity));
+  const shownWaits = waitActivities.filter((w) => w.activity === "WORK_START" || w.activity === "VISITORS" || appliedWaits.some((a) => a.activity === w.activity));
 %>
           <li class="result-list__item">
             <article class="result-card" aria-labelledby="<%= headingId %>">
+              <%- include("landscape", { listing }) %>
               <div class="result-card__header">
                 <h3 class="result-card__title" id="<%= headingId %>" tabindex="-1"><%= listing.programName %></h3>
                 <p class="badge"><%= fmt.listingType(listing.listingType) %></p>
@@ -18,7 +19,7 @@
                 <p class="badge badge--saved">Saved</p>
 <% } %>
               </div>
-              <p class="result-card__meta"><%= listing.city %>, <%= listing.state %> · <%= fmt.category(listing.category) %><% if (result.distanceMiles !== null) { %> · <%= fmt.distance(result.distanceMiles) %> from <%= fmt.referencePoint(applied.place) %><% } %></p>
+              <p class="result-card__meta"><%- include("icon", {icon:"pin"}) %> <%= listing.city %>, <%= listing.state %> · <%= fmt.category(listing.category) %><% if (result.distanceMiles !== null) { %> · <%= fmt.distance(result.distanceMiles) %> from <%= fmt.referencePoint(applied.place) %><% } %></p>
 <% if (result.costUnconfirmedIncluded) { %>
               <p class="result-card__flag">Weekly cost not confirmed. Shown because you chose to include unconfirmed costs. It is not a confirmed match for your budget.</p>
 <% } %>
@@ -104,7 +105,7 @@
                 <form class="result-card__actions" action="/programs/<%= listing.programLocationId %>" method="post">
                   <input type="hidden" name="applied" value="<%= appliedQuery %>">
 <%- include("comparison-state") %>
-                  <button class="button button--secondary" type="submit">View program<span class="visually-hidden">: <%= listing.programName %></span></button>
+                  <button class="button button--primary" type="submit" aria-label="View program: <%= listing.programName %>">View program<span class="visually-hidden">: <%= listing.programName %></span></button>
                 </form>
                 <form action="/search#<%= compareTarget %>" method="post">
                   <input type="hidden" name="applied" value="<%= appliedQuery %>">

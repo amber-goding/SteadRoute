@@ -22,7 +22,7 @@ const VIEWPORTS = [
 const CRITERIA_IN_URL = /[?&](place|radius|applied|intent|sort|wait\w*|children\w*|partner|otherMembers|householdAlone|need\w+|familyUnknown)=|86442/i;
 const DESERT = ids.programLocations.desert;
 // The household disclosure; the employment and transportation disclosures have their own tests.
-const HOUSEHOLD_DETAILS = "details.filter-details:not([data-employment-filters]):not([data-transport-filters]):not([data-accessibility-filters]):not([data-aid-filters])";
+const HOUSEHOLD_DETAILS = 'details.filter-details:has(summary:text-is("Household and family support"))';
 
 describe("browser: household and family filters", () => {
   let server;
@@ -120,6 +120,8 @@ describe("browser: household and family filters", () => {
           await submitWithEnter(page);
 
           // Visits within 7 days: Canyon Path.
+          await tabUntil(page, (s) => s.id === "wait-policy");
+          await page.keyboard.press("Enter");
           await typeInto(page, "waitVisitors", "7");
           await applyFilters(page);
           assert.deepEqual(await cardTitles(page), ["Canyon Path Residence"]);

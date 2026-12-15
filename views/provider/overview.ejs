@@ -1,7 +1,10 @@
 <%- include("../partials/top") %>
 <section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
-  <h1>Program workspace</h1>
+  <div class="workspace-intro">
+    <p class="eyebrow">Housing provider</p>
+    <h1>Program workspace</h1>
   <p class="lede"><strong><%= program.name %></strong> · <%= program.organization %> · Signed in as <%= name %></p>
+  </div>
   <% if (locals.notice) { %><p class="notice" role="status" tabindex="-1" autofocus><%= notice %></p><% } %>
   <p>Your roles for this program: <%= roles.join(", ") %></p>
   <div class="notice">

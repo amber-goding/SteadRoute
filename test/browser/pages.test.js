@@ -95,7 +95,7 @@ describe("browser: keyboard and layout", () => {
     const { context, page } = await openPage(VIEWPORTS[3], "/");
     try {
       const order = [];
-      for (let i = 0; i < 4; i += 1) {
+      for (let i = 0; i < 6; i += 1) {
         await page.keyboard.press("Tab");
         const state = await focusState(page);
         order.push(state.id || state.text);
@@ -104,7 +104,7 @@ describe("browser: keyboard and layout", () => {
         assert.ok(state.top >= 0 && state.bottom <= state.viewportHeight, `${state.text} is on screen when focused`);
         assert.ok(state.height >= 44, `${state.id || state.text} target is at least 44px high (got ${state.height})`);
       }
-      assert.deepEqual(order, ["Skip to main content", "SteadRoute", "Find housing", "place"], "header first, then the search form");
+      assert.deepEqual(order, ["Skip to main content", "SteadRoute", "Find housing", "How it works", "For providers", "place"], "header first, then the search form");
     } finally {
       await context.close();
     }
@@ -148,7 +148,7 @@ describe("browser: keyboard and layout", () => {
         const link = page.locator("main a.action-link");
         assert.equal(await link.getAttribute("href"), "/");
         let reached = false;
-        for (let i = 0; i < 4 && !reached; i += 1) {
+        for (let i = 0; i < 6 && !reached; i += 1) {
           await page.keyboard.press("Tab");
           reached = (await focusState(page)).text === "Go to the home page";
         }

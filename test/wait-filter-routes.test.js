@@ -62,7 +62,7 @@ describe("waiting-period and intake filters", () => {
     assert.equal(cardFacts(html, "Riverbend Transition House").Work, "May begin after 14 days");
     assert.equal(cardFacts(html, "Desert Crossing Living").Work, "May begin immediately Overnight shifts require staff approval.");
     assert.equal(cardFacts(html, "Mesa Grove House").Work, "Not yet confirmed");
-    assert.equal(cardFacts(html, "Canyon Path Residence").Visitors, undefined, "other waits appear when filtered on");
+    assert.equal(cardFacts(html, "Canyon Path Residence").Visitors, "Allowed after 7 days", "the visitor policy is visible alongside work before filtering");
   });
 
   it("includes Canyon Path and excludes Riverbend at 7 visitor days, includes both at 14, and shows the visitor facts", async () => {

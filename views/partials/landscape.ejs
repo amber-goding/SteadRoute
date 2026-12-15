@@ -1,0 +1,4 @@
+<%# Decorative regional illustrations only. Never infer an address or show an actual building. %>
+<% const scene = listing.programName === "Canyon Path Residence" ? "canyon"
+  : listing.programName === "Riverbend Transition House" || listing.city === "Lake Havasu City" ? "river" : "mesa"; %>
+<img class="landscape" src="/assets/images/<%= scene %>.webp" alt="" loading="lazy">

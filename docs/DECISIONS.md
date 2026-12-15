@@ -447,7 +447,11 @@ Amber subsequently approved the corrected plan. Both entries share one fictional
   It lists what is still missing (unconfirmed information, blank required questions), each linking to its field. It has no form and writes nothing. It says that documents and approval aren't available and nothing can be sent. While the listing isn't shown, it names no program and offers no edit links.
 - **Privacy.** Values travel only in POST bodies. Another participant's draft is a 404 on every new page. No staff, provider or reviewer page reads the new columns; only `src/participant/application-store.js` does (tested).
 
-## Visual system: Midnight Violet - December 14, 2026
+## Arizona visual system — December 15, 2026
+
+Amber approved the Arizona landing, results and program previews for the entire application. This supersedes Midnight Violet. Use the sun and road mark, pine text and actions, warm ivory surfaces, terracotta accents, Georgia headings with serif fallback and locally served Geist body type. The three landscape illustrations are decorative and never represent verified properties. Keep fictional notices and access boundaries. Surface work and visitor rules on result cards, and use the same typed facts for the program summary. Keep View program first in keyboard order and the existing permission checks for questions and applications.
+
+## Visual system: Midnight Violet - December 14, 2026 (superseded)
 
 - **Owner selection.** Amber selected the Midnight Violet direction from the interactive previews reviewed in the design chat and asked for it to replace Wayfinder across the application, including a new landing page. This supersedes the December 3 Wayfinder selection. The Wayfinder concept previews under `docs/design-concepts/` stay as evidence and are not edited.
 - **Scope.** Typography, color, spacing and components change everywhere through the shared layout (`views/partials/top.ejs`, `bottom.ejs`) and `public/css/main.css`. Page structure, information hierarchy, workflows and access rules do not change. Database schemas, authentication and deployment settings are untouched.
