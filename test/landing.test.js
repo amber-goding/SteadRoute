@@ -26,7 +26,7 @@ describe("landing page", () => {
 
   it("leads with one headline, and Find housing as the single primary action, wired to the existing search", () => {
     assert.equal((home.match(/<h1[\s>]/g) ?? []).length, 1);
-    assert.match(home, /<h1 id="home-heading">Choose where your next chapter begins\.<\/h1>/);
+    assert.match(home, /<h1 id="home-heading">Choose where your <span class="accent accent--peach">next chapter<\/span> begins\.<\/h1>/);
     assert.match(home, /<form class="search-form search-form--home" action="\/search" method="post"/);
     const primary = [...home.matchAll(/class="button button--primary[^"]*"/g)];
     assert.equal(primary.length, 1, "exactly one primary button on the page");
@@ -54,7 +54,7 @@ describe("landing page", () => {
     assert.deepEqual(areas, ["Costs", "Work", "Transportation", "Recovery", "Family"]);
     const words = mainText(home).split(" ").length;
     assert.ok(words < 750, `the landing page reads in ${words} words`);
-    assert.match(home, /Where you live shapes what comes next\./);
+    assert.match(mainText(home), /Where you live shapes what comes next\./);
     assert.match(home, /scattered, incomplete or out of reach/);
   });
 

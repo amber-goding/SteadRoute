@@ -20,7 +20,7 @@
 <% if (hostedDemoSurface === "doc") { %>
       <p><strong>Simulated approved DOC workstation.</strong> Fictional demonstration; this connection is not a verified DOC entry. Every person, facility and account here is invented.</p>
 <% } else if (hostedDemoSurface === "web") { %>
-      <p><strong>Fictional demonstration.</strong> Every program, person, facility and account here is invented. This site is not connected to a corrections agency or housing provider, and nothing here is a real application, approval or placement.</p>
+      <p><strong>Fictional demonstration.</strong> Every program, person and account here is invented. Not connected to any corrections agency or housing provider, and nothing here is real.</p>
 <% } else { %>
       <p><strong>Fictional demonstration.</strong> <%= demoBannerText %></p>
 <% } %>
@@ -32,15 +32,17 @@
       <a class="wordmark" href="/">
         <svg class="wordmark__mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
           <defs>
-            <linearGradient id="mark-route" x1="0" y1="1" x2="1" y2="0">
-              <stop offset="0" stop-color="#4fe3b0"/>
+            <linearGradient id="mark-route" gradientUnits="userSpaceOnUse" x1="8" y1="26" x2="22" y2="6">
+              <stop offset="0" stop-color="#9b8cff"/>
+              <stop offset=".5" stop-color="#4fe3b0"/>
+              <stop offset=".85" stop-color="#9ff0d2"/>
               <stop offset="1" stop-color="#ffb48a"/>
             </linearGradient>
           </defs>
-          <rect x=".75" y=".75" width="30.5" height="30.5" rx="9" fill="#151a36" stroke="#5963a0" stroke-width="1.5"/>
-          <path d="M8 23.5c3.5 0 4.5-5.5 8-5.5s4.5-5.5 8-7" fill="none" stroke="url(#mark-route)" stroke-width="2.4" stroke-linecap="round"/>
-          <circle cx="24" cy="10.5" r="2.6" fill="#ffb48a"/>
-        </svg>SteadRoute</a>
+          <path d="M9 25.5C15 27.5 24.5 26 24.5 20C24.5 14 7.8 17.8 7.8 11.6C7.8 7.6 14 6.2 19.6 7" fill="none" stroke="url(#mark-route)" stroke-width="3.2" stroke-linecap="round"/>
+          <circle cx="9" cy="25.5" r="2.4" fill="#9b8cff"/>
+          <circle cx="25" cy="7" r="3" fill="#0c0f1f" stroke="#ffb48a" stroke-width="2.2"/>
+        </svg><span>Stead<span class="wordmark__route">Route</span></span></a>
       <nav class="site-nav" aria-label="Main">
 <% if (locals.publicSearch !== false) { %>
         <a class="site-nav__link" href="/"<% if (locals.currentSection === "search") { %> aria-current="page"<% } %>>Find housing</a>

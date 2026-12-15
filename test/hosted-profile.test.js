@@ -16,7 +16,7 @@ import { hostedTestEnv, rawGet, startTestServer, testConfig } from "./helpers.js
 
 const PASSING = async () => ({ status: "pass" });
 const HOSTED_PASSING = async () => ({ schema: { status: "pass" }, fictionalData: { status: "pass" } });
-const WEB_BANNER = /<div class="fictional-banner">\s*<div class="wrap">\s*<p><strong>Fictional demonstration\.<\/strong> Every program, person, facility and account here is invented\./;
+const WEB_BANNER = /<div class="fictional-banner">\s*<div class="wrap">\s*<p><strong>Fictional demonstration\.<\/strong> Every program, person and account here is invented\. Not connected to any corrections agency or housing provider, and nothing here is real\.<\/p>/;
 const DOC_BANNER = /<div class="fictional-banner">\s*<div class="wrap">\s*<p><strong>Simulated approved DOC workstation\.<\/strong> Fictional demonstration; this connection is not a verified DOC entry\./;
 const facilityPath = `/participant/sign-in/${DEMO_FACILITIES[0].id}`;
 // Objects that would crash with a 500 if any router tried to use them: their presence must never open an area.
@@ -294,7 +294,7 @@ describe("standard profile is unchanged by the hosted additions", () => {
         const html = await home.text();
         // The hosted banners never appear. The local demo catalog carries its own slim line outside production.
         assert.doesNotMatch(html, DOC_BANNER);
-        assert.doesNotMatch(html, /not connected to a corrections agency/);
+        assert.doesNotMatch(html, /Not connected to any corrections agency/);
         if (label === "standard production") assert.doesNotMatch(html, /fictional-banner/);
         assert.match(html, />Find housing</);
         assert.match(html, /<meta name="robots" content="noindex">/);

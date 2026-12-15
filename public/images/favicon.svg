@@ -1,5 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="SteadRoute">
-  <rect width="32" height="32" rx="7" fill="#1a4d8f"/>
-  <path d="M9 23c0-4 3-5 7-5s7-1 7-5-3-5-7-5" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>
-  <circle cx="9" cy="23" r="2.2" fill="#ffffff"/>
+  <defs>
+    <linearGradient id="route" gradientUnits="userSpaceOnUse" x1="8" y1="26" x2="22" y2="6">
+      <stop offset="0" stop-color="#9b8cff"/>
+      <stop offset=".5" stop-color="#4fe3b0"/>
+      <stop offset=".85" stop-color="#9ff0d2"/>
+      <stop offset="1" stop-color="#ffb48a"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="9" fill="#151a36"/>
+  <path d="M9 25.5C15 27.5 24.5 26 24.5 20C24.5 14 7.8 17.8 7.8 11.6C7.8 7.6 14 6.2 19.6 7" fill="none" stroke="url(#route)" stroke-width="3.2" stroke-linecap="round"/>
+  <circle cx="9" cy="25.5" r="2.4" fill="#9b8cff"/>
+  <circle cx="25" cy="7" r="3" fill="#151a36" stroke="#ffb48a" stroke-width="2.2"/>
 </svg>
