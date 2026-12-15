@@ -198,7 +198,7 @@ it("browser: a verified manager reaches their program, invites and suspends coll
     await intake.page.getByRole("heading", { name: "Program workspace" }).waitFor();
     await intake.page.getByRole("link", { name: "Intake responsibilities" }).first().click();
     await intake.page.getByRole("heading", { name: "Intake responsibilities" }).waitFor();
-    assert.match(await intake.page.locator("main").textContent(), /Nothing is waiting for intake/);
+    assert.match(await intake.page.locator("main").textContent(), /Delivered applications: 0 \(0 awaiting acknowledgment\)/);
     await deniedPage(intake.page, "/provider/programs/" + canyon + "/listing");
     await deniedPage(intake.page, "/provider/programs/" + canyon + "/colleagues");
 

@@ -101,7 +101,7 @@ it("shows a manager their programs and colleague controls, an editor only listin
   assert.equal((await page(w, "/professional", intake)).location, `/provider/programs/${CANYON}`);
   const work = await page(w, `/provider/programs/${CANYON}/intake`, intake);
   assert.equal(work.status, 200);
-  for (const text of ["Nothing is waiting for intake", "applicant access is not built yet", "Provider interactions"]) assert.ok(work.html.includes(text), text);
+  for (const text of ["Delivered applications: 0", "Open the inbox", "Provider interactions"]) assert.ok(work.html.includes(text), text);
   assert.ok(!work.html.includes("Last confirmed"));
   for (const path of ["listing", "colleagues"]) assert.equal((await page(w, `/provider/programs/${CANYON}/${path}`, intake)).status, 403);
   // Provider roles open no facility, supervisor or applicant area.

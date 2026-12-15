@@ -1,0 +1,14 @@
+<% if (item.delivery) { %>
+      <p class="results__note"><strong>Delivery:</strong> <%= item.delivery.label %><% if (item.delivery.deliveredAt) { %> · Delivered <%= formatTime(item.delivery.deliveredAt) %><% } %><% if (item.delivery.acknowledgedAt) { %> · Acknowledged <%= formatTime(item.delivery.acknowledgedAt) %><% } %></p>
+<% if (item.delivery.reason) { %>
+      <p class="results__note"><%= item.delivery.reason %><% if (item.delivery.nextAttemptAt && item.delivery.key === "held") { %> Next attempt <%= formatTime(item.delivery.nextAttemptAt) %>.<% } %></p>
+<% } %>
+<% if (item.delivery.canRetry) { %>
+      <form method="post" action="/staff/queue/<%= facility.id %>/<%= retryPath %>/<%= item.id %>/retry-delivery" class="inline-form">
+        <input type="hidden" name="csrf" value="<%= formToken("retry-delivery", item.id) %>">
+        <button class="button button--secondary" type="submit">Request another delivery attempt<span class="visually-hidden"> for <%= item.name %></span></button>
+      </form>
+<% } %>
+<% } else if (item.withdrawnAt) { %>
+      <p class="results__note">The participant withdrew this on <%= formatTime(item.withdrawnAt) %>. It was not decided or delivered.</p>
+<% } %>

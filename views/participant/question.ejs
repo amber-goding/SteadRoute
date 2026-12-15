@@ -6,7 +6,7 @@
   // "review-approved" (approved for delivery, not delivered), "returned" (returned for correction) or "rejected".
   const editable = mode === "new" || mode === "edit";
   const decided = mode === "review-approved" || mode === "returned" || mode === "rejected";
-  const inReview = mode === "submitted" || decided;
+  const inReview = mode === "submitted" || mode === "withdrawn" || decided;
   const locked = mode === "approved" || mode === "expired" || inReview;
   const action = mode === "edit" ? `/participant/questions/${draft.id}` : program ? `/participant/questions/new/${program.programLocationId}` : null;
   const fieldError = (field) => errors.find((error) => error.field === field);
@@ -137,10 +137,13 @@
     <p>Your question is kept. To send it, review and approve it again, or make changes first.</p>
 <% } else if (mode === "submitted") { %>
     <p>An authorized COIII entered your question into DOC review on <%= fmt.dateTime(review.submittedAt) %>. It has not been sent to the program.</p>
-    <p>DOC staff review it before anything is delivered. This question no longer changes here, and withdrawing it isn't available in SteadRoute yet.</p>
+    <p>DOC staff review it before anything is delivered. This question no longer changes here. You can withdraw it until it is delivered.</p>
+<% } else if (mode === "withdrawn") { %>
+    <p>You withdrew this question on <%= fmt.dateTime(review.withdrawal.withdrawnAt) %>. It was not delivered to the program, and it won't be.</p>
 <% } else { %>
 <% if (mode === "review-approved") { %>
-    <p>DOC review approved your question for delivery on <%= fmt.dateTime(review.decision.decidedAt) %>. It has not been delivered to the program yet. Delivery isn't available in SteadRoute yet.</p>
+    <p>DOC review approved your question for delivery on <%= fmt.dateTime(review.decision.decidedAt) %>. Approval for delivery isn't delivery, and it doesn't mean the program has accepted or answered it.</p>
+<%- include("../partials/delivery-status", { noun: "question" }) %>
 <% } else if (mode === "returned") { %>
     <p>DOC review returned your question for correction on <%= fmt.dateTime(review.decision.decidedAt) %>. Nothing was sent to the program.</p>
 <% } else { %>
@@ -162,6 +165,7 @@
     <div class="profile-facts__row"><dt>Location</dt><dd><%= program.organizationName %> · <%= program.city %>, <%= program.state %></dd></div>
   </dl>
 <% } %>
+<%- include("../partials/withdraw-form", { noun: "question" }) %>
   <h2 class="question-section-title"><%= inReview ? "Your submitted question" : "Your approved question" %></h2>
   <dl class="profile-facts">
     <div class="profile-facts__row"><dt>Topic</dt><dd><%= topicLabel(values.topic) %></dd></div>

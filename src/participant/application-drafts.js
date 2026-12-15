@@ -47,6 +47,7 @@ import { WARNING_MS } from "../auth/participant-auth.js";
 import { findVisibleProfile, isProgramLocationId } from "../catalog/profile.js";
 import { isSearchable } from "../catalog/search.js";
 import { stackFrames } from "../log-safety.js";
+import { dateTime } from "../catalog/format.js";
 import { FIXED_ANSWERS, QUESTION_TYPES, answerDescription } from "../provider/application-forms.js";
 import { consentUsable, unsupportedRequirements } from "../applications/consent.js";
 import { ANSWER_LIMITS, answerAnchor, answerField, answerText, formValues, missingRequired, progressSummary, readAnswers } from "./application-answers.js";
@@ -58,11 +59,13 @@ export const DRAFT_LABEL = "Draft · Not sent";
 
 // The stage of a participant's application, at `now`: "draft" (editable), "approved" (locked, approval still usable),
 // "expired" (locked, approval window passed before staff submitted it), "submitted" (awaiting DOC review), or, once a DOC
-// reviewer decided it, "review-approved" (approved for delivery: NOT delivered), "returned" (returned for correction; the
+// reviewer decided it, "review-approved" (approved for delivery: its delivery status is review.delivery: pending, on hold,
+// delivered or acknowledged), "withdrawn" (the participant took it back before delivery), "returned" (returned for correction; the
 // participant corrects a new draft) or "rejected".
 export function applicationStage(draft, now) {
   if (draft.status === "RETURNED") return "returned";
   if (draft.status === "SUBMITTED") {
+    if (draft.review?.withdrawal) return "withdrawn";
     const decided = draft.review?.status;
     if (decided === "APPROVED_FOR_DELIVERY") return "review-approved";
     if (decided === "RETURNED_FOR_CORRECTION") return "returned";
@@ -78,7 +81,8 @@ export const STAGE_LABELS = Object.freeze({
   approved: "Approved — awaiting staff submission",
   expired: "Approval expired · Not sent",
   submitted: "Awaiting DOC review",
-  "review-approved": "Approved in DOC review · Not delivered",
+  "review-approved": "Approved in DOC review",
+  withdrawn: "Withdrawn by you · Not delivered",
   returned: "Returned for correction",
   rejected: "Not approved in DOC review",
 });
@@ -120,6 +124,7 @@ const APPROVED_ENDED = "Your application was approved, then your session ended. 
 const CHANGES_ENDED = "Your session ended, so your approval was not changed. Sign in again to continue.";
 const REOPENED_ENDED = "Your approval was withdrawn and your application is a draft again, then your session ended. Nothing was sent. Sign in again to edit it.";
 const UNCHANGED_ENDED = "Your session ended. Nothing was changed. Sign in again to continue.";
+const WITHDRAW_ENDED = "Your session ended, so nothing was withdrawn. Sign in again to check your application.";
 const CORRECT_ENDED = "Your session ended, so no correction was started. Sign in again to continue.";
 const CORRECTED_ENDED = "Your correction was started, then your session ended. Nothing was sent. Sign in again to open it from your workspace.";
 const UNCONFIRMED_ENDED = "Your session ended, and we couldn't confirm your last change. Sign in again, then open your application from your workspace to check it.";
@@ -142,6 +147,8 @@ export const informationPath = (id) => `/participant/applications/${id}/informat
 export const reviewPath = (id) => `/participant/applications/${id}/review`;
 export const changesPath = (id) => `/participant/applications/${id}/changes`;
 export const correctPath = (id) => `/participant/applications/${id}/correct`;
+export const withdrawPath = (id) => `/participant/applications/${id}/withdraw`;
+const withdrawAction = (draftId) => `application:withdraw:${draftId}`;
 // The Make changes form's action name: the application and the exact approval the page showed.
 const changesAction = (draftId, consentId) => `application:changes:${draftId}:${consentId}`;
 export const PLANNING_PATH = "/participant/planning";
@@ -210,7 +217,7 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
         facility: fresh.facility, scripts: ["/assets/js/participant-session.js"],
         draftLabel: DRAFT_LABEL, fixedAnswers: FIXED_ANSWERS, textLimit: ANSWER_LIMITS.text,
         notice: null, errors: [], conflict: null, formRevision: null, newerVersion: null, reason: null,
-        stage: "draft", stageLabels: STAGE_LABELS, consent: null, review: null, decision: null, history: [], correctCsrf: null, correctUrl: null, correctionUrl: null, earlierReturn: null,
+        stage: "draft", stageLabels: STAGE_LABELS, consent: null, review: null, decision: null, delivery: null, withdrawUrl: null, withdrawCsrf: null, history: [], correctCsrf: null, correctUrl: null, correctionUrl: null, earlierReturn: null,
         ...locals,
       },
     };
@@ -319,9 +326,16 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
       csrf: canApprove ? actionToken(`application:approve:${draft.id}`, who.token) : null,
       changesCsrf: draft.consent && (stage === "approved" || stage === "expired") ? actionToken(changesAction(draft.id, draft.consent.id), who.token) : null,
       draftUrl: draftPath(draft.id), informationUrl: informationPath(draft.id), changesUrl: changesPath(draft.id), readOnly: true,
+      // Delivery status after DOC approval, and the one control that takes the application back while it isn't delivered.
+      delivery: draft.review?.delivery ?? null,
+      withdrawUrl: canWithdraw(draft, stage) ? withdrawPath(draft.id) : null,
+      withdrawCsrf: canWithdraw(draft, stage) ? actionToken(withdrawAction(draft.id), who.token) : null,
       ...extra,
     }, ended);
   }
+
+  // Withdrawal is offered while the application is in DOC review or approved for delivery and not yet delivered.
+  const canWithdraw = (draft, stage) => stage === "submitted" || (stage === "review-approved" && !!draft.review?.delivery?.canWithdraw);
 
   // The participant's own planning page (PRD section 7 "Reusable profile editing"): the six fields they keep, the
   // staff-recorded release date (read only) and where official identity is corrected.
@@ -664,6 +678,34 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
         return draftPage(who, latest, profile, 200, { notice: { kind: "success", message } }, REOPENED_ENDED);
       } catch (error) {
         return failed(error, "change");
+      }
+    },
+
+    // Withdraw an application that is in DOC review or approved for delivery and has not been delivered. Withdrawal after
+    // delivery is not available here. Delivery and withdrawal lock the same rows, so exactly one of them wins a race.
+    async withdraw(req, draftId, body) {
+      const who = await current(req);
+      if (!who || who.ended) return signedOut(who, WITHDRAW_ENDED, true);
+      if (!isId(draftId)) return notFound();
+      try {
+        const draft = await store.getDraft(who.accountId, draftId);
+        if (!draft) return notFound();
+        const profile = await visible(draft.programLocationId);
+        if (!sameSecret(text(body?.csrf), actionToken(withdrawAction(draftId), who.token))) {
+          return reviewPage(who, draft, profile, 403, { notice: { kind: "error", message: "This request could not be verified, so nothing was withdrawn. Try again." } }, WITHDRAW_ENDED);
+        }
+        const outcome = await store.withdraw({ tokenHash: tokenDigest(who.token), accountId: who.accountId, draftId, clock });
+        if (outcome.status === "session") return sessionEnded(WITHDRAW_ENDED);
+        if (outcome.status === "missing") return { kind: "workspace", status: 409, endedMessage: WITHDRAW_ENDED, notice: { kind: "error", message: "That application is no longer in your workspace." } };
+        const latest = await reread(who, draftId, outcome.draft ?? draft);
+        const page = (code, kind, message) => reviewPage(who, latest, profile, code, { notice: { kind, message } }, WITHDRAW_ENDED);
+        if (outcome.status === "withdrawn") return page(200, "success", `You withdrew this application on ${dateTime(outcome.withdrawnAt)}. It was not delivered to the program, and it won't be.`);
+        if (outcome.status === "already") return page(200, "info", `You already withdrew this application on ${dateTime(outcome.withdrawnAt)}. It was not delivered.`);
+        if (outcome.status === "delivered") return page(409, "error", `This application was delivered to the program on ${dateTime(outcome.deliveredAt)}, so it can't be withdrawn here. Withdrawal after delivery isn't available in SteadRoute yet.`);
+        if (outcome.status === "decided") return page(409, "error", "DOC review already returned or didn't approve this version, so there is nothing to withdraw. Nothing was sent to the program.");
+        return page(409, "error", "This application hasn't been entered into DOC review. To change it, use Make changes.");
+      } catch (error) {
+        return failed(error, "withdrawal");
       }
     },
 

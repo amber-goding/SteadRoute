@@ -22,7 +22,7 @@
 <% } else { %>
         <h3 class="saved-list__title">Application draft <%= index + 1 %></h3>
 <% } %>
-        <p class="badge"><%= applications.stageLabels[entry.stage] %></p>
+        <p class="badge"><%= entry.stage === "review-approved" && entry.review.delivery ? entry.review.delivery.label : applications.stageLabels[entry.stage] %></p>
       </div>
 <% if (entry.available) { %>
       <p class="result-card__meta"><%= entry.listing.organizationName %> · <%= entry.listing.city %>, <%= entry.listing.state %></p>
@@ -36,8 +36,12 @@
       <p class="results__note">Your approval expired before staff submitted it. Nothing was sent. Open it to approve it again or make changes.</p>
       <p><a class="button button--secondary" href="<%= entry.url %>">Open application<span class="visually-hidden">: <%= entry.available ? entry.listing.programName : `application ${index + 1}` %></span></a></p>
 <% } else if (entry.stage === "review-approved") { %>
-      <p class="results__note">Approved in DOC review <%= fmt.dateTime(entry.decision.decidedAt) %>. <strong>It has not been delivered to the program yet.</strong> Approval for delivery is not delivery.</p>
+      <p class="results__note">Approved in DOC review <%= fmt.dateTime(entry.decision.decidedAt) %>. Approval for delivery is not delivery.</p>
+<%- include("../partials/delivery-status", { delivery: entry.review.delivery, noun: "application" }) %>
       <p class="results__note">Reviewer's note: <%= entry.decision.reason %></p>
+      <p><a class="button button--secondary" href="<%= entry.url %>">View application<span class="visually-hidden">: <%= entry.available ? entry.listing.programName : `application ${index + 1}` %></span></a></p>
+<% } else if (entry.stage === "withdrawn") { %>
+<%- include("../partials/delivery-status", { delivery: entry.review.delivery, noun: "application" }) %>
       <p><a class="button button--secondary" href="<%= entry.url %>">View application<span class="visually-hidden">: <%= entry.available ? entry.listing.programName : `application ${index + 1}` %></span></a></p>
 <% } else if (entry.stage === "returned") { %>
       <p class="results__note">Returned for correction<%= entry.decision ? " " + fmt.dateTime(entry.decision.decidedAt) : "" %>. Nothing was sent to the program.</p>
@@ -88,7 +92,7 @@
 <% } else { %>
         <h3 class="saved-list__title"><a href="/participant/questions/<%= entry.id %>"><%= entry.stage === "draft" ? "Question draft" : "Question" %> <%= index + 1 %> · <%= entry.topic %></a></h3>
 <% } %>
-        <p class="badge"><%= questions.stageLabels[entry.stage] %></p>
+        <p class="badge"><%= entry.stage === "review-approved" && entry.review.delivery ? entry.review.delivery.label : questions.stageLabels[entry.stage] %></p>
       </div>
 <% if (entry.available) { %>
       <p class="result-card__meta"><%= entry.listing.organizationName %> · <%= entry.listing.city %>, <%= entry.listing.state %></p>
@@ -103,8 +107,13 @@
       <p class="results__note">Your approval expired before staff submitted it. Nothing was sent. Open it to approve it again or make changes.</p>
 <% } else if (entry.stage === "submitted") { %>
       <p class="results__note">Entered into DOC review <%= fmt.dateTime(entry.review.submittedAt) %>. It has not been sent to the program.</p>
+<% } else if (entry.stage === "withdrawn") { %>
+<%- include("../partials/delivery-status", { delivery: entry.review.delivery, noun: "question" }) %>
 <% } else if (entry.review && entry.review.decision) { %>
-      <p class="results__note"><%= entry.stage === "review-approved" ? "Approved for delivery" : entry.stage === "returned" ? "Returned for correction" : "Not approved" %> in DOC review <%= fmt.dateTime(entry.review.decision.decidedAt) %>. <%= entry.stage === "review-approved" ? "It has not been delivered to the program yet." : "Nothing was sent to the program." %></p>
+      <p class="results__note"><%= entry.stage === "review-approved" ? "Approved for delivery" : entry.stage === "returned" ? "Returned for correction" : "Not approved" %> in DOC review <%= fmt.dateTime(entry.review.decision.decidedAt) %>. <%= entry.stage === "review-approved" ? "" : "Nothing was sent to the program." %></p>
+<% if (entry.stage === "review-approved") { %>
+<%- include("../partials/delivery-status", { delivery: entry.review.delivery, noun: "question" }) %>
+<% } %>
       <p class="results__note question-text"><strong>Reviewer's reason:</strong> <%= entry.review.decision.reason %></p>
 <% if (entry.stage === "returned") { %>
       <p class="results__note">A corrected question needs your fresh approval before staff can submit it again. Correcting it isn't available in SteadRoute yet.</p>

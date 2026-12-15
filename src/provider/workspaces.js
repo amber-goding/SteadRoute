@@ -5,6 +5,7 @@ import { recordProgram, setupOrganization, setupOrganizations } from "./program-
 import { discardDraft, lifecyclePanel, withdrawSubmission } from "./listing-lifecycle.js";
 import { publish, requestChanges, reviewDetail, reviewQueue, submissionPanel, submitDraft } from "./listing-submissions.js";
 import * as forms from "./application-forms.js";
+import { acknowledgeInboxItem, inboxList, openInboxItem } from "./inbox.js";
 import {
   PROVIDER_ROLES, PROVIDER_ROLE_LABELS, PARTICIPATION_BLOCKERS, coversProgram, coversScope, programRepresentatives, providerGrants, providerInteractions,
 } from "./representation.js";
@@ -71,7 +72,7 @@ export function createProviderWorkspaces({ db, passwordOnlyAccount, requireWorks
   const header = (program, roles, actor) => ({
     program: { id: program.id, name: program.name, organization: organizationName(program.organization) },
     roles: roles.map((r) => PROVIDER_ROLE_LABELS[r]), name: actor.displayName,
-    sections: { listing: roles.includes(EDITOR), intake: roles.includes(INTAKE), colleagues: roles.includes(MANAGER) },
+    sections: { listing: roles.includes(EDITOR), intake: roles.includes(INTAKE), inbox: roles.includes(INTAKE), colleagues: roles.includes(MANAGER) },
   });
 
   async function locations(tx, program, now) {
@@ -121,7 +122,9 @@ export function createProviderWorkspaces({ db, passwordOnlyAccount, requireWorks
         const where = await locations(tx, program, now);
         // An organization-wide manager of this program's organization may record another program for it.
         const addProgram = (await setupOrganizations(tx, grants)).find((o) => o.id === program.organizationId) ?? null;
-        return { ...header(program, roles, actor), locations: where, manager: roles.includes(MANAGER), addProgram };
+        // Intake staff see how much is waiting in the inbox (counts only, no content, no access logged).
+        const inbox = roles.includes(INTAKE) ? await inboxList(tx, program) : null;
+        return { ...header(program, roles, actor), locations: where, manager: roles.includes(MANAGER), addProgram, inboxCounts: inbox && { applications: inbox.applications.awaiting, inquiries: inbox.inquiries.awaiting } };
       });
     },
 
@@ -315,13 +318,37 @@ export function createProviderWorkspaces({ db, passwordOnlyAccount, requireWorks
       });
     },
 
-    // Intake responsibilities. Inquiries and delivered applications are not built, so this is an honest empty
-    // state that still reports whether provider interactions are available for each location.
+    // Intake responsibilities: whether provider interactions are available for each location, and how much is waiting in
+    // the inbox (counts only; the items are read, and the reading logged, in the inbox).
     async intake(token, programId) {
       return read(token, async (tx, actor, now) => {
         const { program, roles } = await context(tx, actor, now, programId, INTAKE);
-        return { ...header(program, roles, actor), locations: await locations(tx, program, now), items: [] };
+        const inbox = await inboxList(tx, program);
+        return { ...header(program, roles, actor), locations: await locations(tx, program, now), items: [...inbox.applications.items, ...inbox.inquiries.items], inbox };
       });
+    },
+
+    // The intake inbox: applications and inquiries delivered to this program, kept apart with counts and statuses. Intake
+    // access for this program is required on every read; manager or editor access alone is refused.
+    async inbox(token, programId) {
+      return read(token, async (tx, actor, now) => {
+        const { program, roles } = await context(tx, actor, now, programId, INTAKE);
+        return { ...header(program, roles, actor), inbox: await inboxList(tx, program) };
+      });
+    },
+
+    // One delivered item, with the access logged. See src/provider/inbox.js for the order of locks and checks.
+    async inboxItem(token, programId, itemId) {
+      return atomic(token, async (tx, firstActor, firstNow, recheck) => {
+        const opened = await openInboxItem(tx, { token, programId, itemId, firstActor, firstNow, recheck, contextOf: (t, a, n, p) => context(t, a, n, p, INTAKE) });
+        return { ...header(opened.program, opened.roles, opened.actor), item: opened.item, content: opened.content, withheld: opened.withheld, canAcknowledge: !!opened.canAcknowledge };
+      });
+    },
+
+    // The program's acknowledgment of receipt of one delivered item: once, with its time and who recorded it.
+    async acknowledgeReceipt({ token, programId, itemId }) {
+      return atomic(token, (tx, firstActor, firstNow, recheck) =>
+        acknowledgeInboxItem(tx, { token, programId, itemId, firstActor, firstNow, recheck, contextOf: (t, a, n, p) => context(t, a, n, p, INTAKE) }));
     },
 
     // Colleague management for a manager: the provider assignments that cover this program.

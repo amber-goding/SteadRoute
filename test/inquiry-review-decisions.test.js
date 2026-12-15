@@ -211,8 +211,8 @@ const SESSION_LOCK = "FROM professional_sessions WHERE token_hash = ? FOR SHARE"
 const position = (log, text) => log.findIndex((sql) => sql.includes(text));
 
 const OUTCOME_CASES = [
-  { outcome: "approve", status: "APPROVED_FOR_DELIVERY", label: "Approved for delivery", stage: "Approved in DOC review · Not yet delivered",
-    page: /DOC review approved your question for delivery on .* It has not been delivered to the program yet\. Delivery isn't available in SteadRoute yet\. Reviewer's reason/ },
+  { outcome: "approve", status: "APPROVED_FOR_DELIVERY", label: "Approved for delivery", stage: "Delivered · Awaiting the program's acknowledgment",
+    page: /DOC review approved your question for delivery on .* Approval for delivery isn't delivery[\s\S]*Delivered to the program on .* The program hasn't acknowledged receipt yet\.[\s\S]*Reviewer's reason/ },
   { outcome: "return", status: "RETURNED_FOR_CORRECTION", label: "Returned for correction", stage: "Returned for correction · Not sent",
     page: /DOC review returned your question for correction on .* Nothing was sent to the program\. Reviewer's reason .* Your submitted question below is kept exactly as it was\. A corrected question needs your fresh approval before staff can submit it again\./ },
   { outcome: "reject", status: "REJECTED", label: "Rejected", stage: "Not approved in DOC review · Not sent",
@@ -221,7 +221,7 @@ const OUTCOME_CASES = [
 
 describe("DOC review decisions on questions in the facility queue", () => {
   for (const c of OUTCOME_CASES) {
-    it(`records "${c.label}" once, after the original consent deadline, with logged access, no delivery and the outcome shown to the participant`, async (t) => {
+    it(`records "${c.label}" once, after the original consent deadline, with logged access, a delivery only for approval, and the outcome shown to the participant`, async (t) => {
       const s = await scene(t);
       const { draftId, consent, item } = await queued(s);
       // The supervisor gives the COIII question review authority on the coverage page.
@@ -257,9 +257,10 @@ describe("DOC review decisions on questions in the facility queue", () => {
       const decidedAt = s.w.now();
       const done = await decide(b, item.id, { outcome: c.outcome });
       assert.equal(done.status, 200, text(done.html).slice(0, 400));
-      assert.match(text(done.html), new RegExp(`Decision recorded for Fictional Participant A's question: ${c.label}, at .* The participant can see the outcome and your reason\\. Nothing has been sent to the program\\.`));
-      // Exactly one decision row, and the item's status: no delivery, notification or provider-readable record.
-      assert.deepEqual(countChanges(before, await tableCounts(s.db)), { inquiry_review_decisions: 1 });
+      assert.match(text(done.html), new RegExp(`Decision recorded for Fictional Participant A's question: ${c.label}, at .* The participant can see the outcome and your reason\\. ${c.status === "APPROVED_FOR_DELIVERY" ? "It was delivered to the program's inbox at .* The program has not acknowledged it yet\\." : "Nothing has been sent to the program\\."}`));
+      // Exactly one decision row, and the item's status. An approval also creates its one delivery, one attempt and the program's
+      // inbox snapshot (test/provider-delivery.test.js); no other kind of change.
+      assert.deepEqual(countChanges(before, await tableCounts(s.db)), c.status === "APPROVED_FOR_DELIVERY" ? { inquiry_review_decisions: 1, provider_delivery_attempts: 1, provider_deliveries: 1, provider_inbox_items: 1 } : { inquiry_review_decisions: 1 });
       const decision = await s.db.inquiryReviewDecision.findUnique({ where: { reviewItemId: item.id } });
       assert.deepEqual([decision.outcome, decision.reason, decision.reviewerId, decision.reviewerAssignmentId, decision.reviewAuthorizationId, decision.facilityId,
         decision.independentReviewRequired, decision.reviewerSubmitted, +decision.decidedAt],

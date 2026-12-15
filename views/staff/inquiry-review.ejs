@@ -33,7 +33,19 @@
     <div><dt>Entered review</dt><dd><%= formatTime(item.submittedAt) %></dd></div>
     <div><dt>Due</dt><dd><%= formatTime(item.reviewDueAt) %></dd></div>
   </dl>
+  <% if (item.withdrawnAt) { %>
+  <dl class="staff-facts" data-review="withdrawn">
+    <div><dt>Withdrawn by the participant</dt><dd><%= formatTime(item.withdrawnAt) %></dd></div>
+    <% if (item.decision) { %>
+    <div><dt>Review decision</dt><dd><span class="badge"><%= item.decision.label %></span> · <%= item.decision.reviewer %> · <%= formatTime(item.decision.decidedAt) %></dd></div>
+    <div><dt>Reason</dt><dd class="question-text"><%= item.decision.reason %></dd></div>
+    <% } %>
+    <% if (item.delivery) { %><div><dt>Delivery</dt><dd><%= item.delivery.label %></dd></div><% } %>
+  </dl>
+  <p class="reference">The question isn't shown, and nothing was logged as opened. Nothing was or will be delivered to the program.</p>
+  <% } else { %>
   <p class="reference">The question isn't shown to you, and nothing was logged as opened. If no other authorized reviewer is available, it stays pending; supervisor escalation isn't built yet.</p>
+  <% } %>
   <% } else { %>
   <h2 id="submitted-question">Submitted question</h2>
   <dl class="staff-facts">
@@ -64,7 +76,11 @@
     <div><dt>Reviewer</dt><dd><%= item.decision.reviewer %> · <%= formatTime(item.decision.decidedAt) %></dd></div>
     <% if (item.decision.reviewerSubmitted) { %><div><dt>Overlap</dt><dd>The reviewer also entered this question into review.</dd></div><% } %>
   </dl>
-  <p class="reference">A recorded decision can't be changed here.<% if (item.decision.outcome === "APPROVED_FOR_DELIVERY") { %> Approval for delivery is not delivery: nothing has been sent to the program.<% } else if (item.decision.outcome === "RETURNED_FOR_CORRECTION") { %> The submitted version is kept. A corrected question needs the participant's fresh approval.<% } %></p>
+  <p class="reference">A recorded decision can't be changed here.<% if (item.decision.outcome === "APPROVED_FOR_DELIVERY") { %> Approval for delivery is not delivery.<% } else if (item.decision.outcome === "RETURNED_FOR_CORRECTION") { %> The submitted version is kept. A corrected question needs the participant's fresh approval.<% } %></p>
+  <% if (item.delivery) { %>
+  <p><strong>Delivery:</strong> <%= item.delivery.label %><% if (item.delivery.deliveredAt) { %> · Delivered <%= formatTime(item.delivery.deliveredAt) %><% } %><% if (item.delivery.acknowledgedAt) { %> · Acknowledged <%= formatTime(item.delivery.acknowledgedAt) %><% } %></p>
+  <% if (item.delivery.reason) { %><p class="reference"><%= item.delivery.reason %></p><% } %>
+  <% } %>
   <% } else { %>
   <h2 id="review-decision">Review decision</h2>
   <form class="staff-form" method="post" action="<%= queuePath %>/reviews/<%= item.id %>/decide" novalidate>
@@ -88,7 +104,7 @@
       <label class="checkbox-label" for="confirm">I checked authority, exact-version consent, required content and applicable communication rules.</label>
       <% if (fields.confirm) { %><p class="field__error" id="confirm-error"><%= fields.confirm %></p><% } %>
     </div>
-    <p class="reference">Recording a decision doesn't send anything. Approval for delivery is separate from delivery to the program, which isn't built yet.</p>
+    <p class="reference">Approval for delivery is separate from delivery to the program: an approval creates its delivery, which SteadRoute then attempts after rechecking everything, and the status is shown here.</p>
     <div class="form-actions">
       <button class="button button--primary" type="submit">Record review decision</button>
       <a class="button button--secondary" href="<%= queuePath %>">Cancel</a>

@@ -31,6 +31,7 @@ import { findVisibleProfile, isProgramLocationId } from "../catalog/profile.js";
 import { isSearchable } from "../catalog/search.js";
 import { consentUsable } from "../inquiries/consent.js";
 import { stackFrames } from "../log-safety.js";
+import { dateTime } from "../catalog/format.js";
 
 export const INQUIRY_TOPICS = Object.freeze([
   Object.freeze({ value: "ELIGIBILITY", label: "Who the program accepts" }),
@@ -59,16 +60,18 @@ const DECIDED_STAGES = Object.freeze({
 
 // The stage of a participant's question, at `now`: "draft" (editable), "approved" (locked, approval still usable),
 // "expired" (locked, approval window passed before staff submitted it), "submitted" (awaiting DOC review), or, once a
-// reviewer decided, "review-approved" (approved for delivery, not delivered), "returned" (returned for correction) or
+// reviewer decided, "review-approved" (approved for delivery: its delivery status is review.delivery), "withdrawn" (the
+// participant took it back before delivery), "returned" (returned for correction) or
 // "rejected".
 export function questionStage(draft, now) {
+  if (draft.status === "SUBMITTED" && draft.review?.withdrawal) return "withdrawn";
   if (draft.status === "SUBMITTED") return DECIDED_STAGES[draft.review?.status] ?? "submitted";
   if (draft.status === "APPROVED") return draft.consent && consentUsable(draft.consent, now) ? "approved" : "expired";
   return "draft";
 }
 
 // A question that entered DOC review: it never changes here again, whatever the decision.
-export const inReview = (stage) => stage === "submitted" || Object.values(DECIDED_STAGES).includes(stage);
+export const inReview = (stage) => stage === "submitted" || stage === "withdrawn" || Object.values(DECIDED_STAGES).includes(stage);
 
 // Status wording shared by the workspace, the program profile and the question page.
 export const STAGE_LABELS = Object.freeze({
@@ -76,7 +79,8 @@ export const STAGE_LABELS = Object.freeze({
   approved: "Approved — awaiting staff submission",
   expired: "Approval expired · Not sent",
   submitted: "Awaiting DOC review",
-  "review-approved": "Approved in DOC review · Not yet delivered",
+  "review-approved": "Approved in DOC review",
+  withdrawn: "Withdrawn by you · Not delivered",
   returned: "Returned for correction · Not sent",
   rejected: "Not approved in DOC review · Not sent",
 });
@@ -139,12 +143,15 @@ const DISCARDED_ENDED = "Your draft was discarded, then your session ended. Sign
 const UNCONFIRMED_ENDED = "Your session ended, and we couldn't confirm your last change. Sign in again, then open your draft from your workspace to check it.";
 const APPROVE_ENDED = "Your session ended, so your question was not approved. Your saved draft is kept. Sign in again to continue.";
 const APPROVED_ENDED = "Your question was approved, then your session ended. Nothing has been sent. Sign in again to see it.";
+const WITHDRAW_ENDED = "Your session ended, so nothing was withdrawn. Sign in again to check your question.";
 const CHANGES_ENDED = "Your session ended, so your approval was not changed. Sign in again to continue.";
 const REOPENED_ENDED = "Your approval was withdrawn and your question is a draft again, then your session ended. Nothing was sent. Sign in again to edit it.";
 const UNCHANGED_ENDED = "Your session ended. Nothing was changed. Sign in again to continue.";
 
 // The Make changes form's action name: the question and the exact approval the page showed.
 const changesAction = (draftId, consentId) => `inquiry:changes:${draftId}:${consentId}`;
+export const withdrawPath = (id) => `/participant/questions/${id}/withdraw`;
+const withdrawAction = (draftId) => `inquiry:withdraw:${draftId}`;
 
 const programOf = (profile) => {
   const l = profile.listing;
@@ -257,9 +264,16 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
       // Make changes names the exact approval this page shows; its token is bound to that approval too.
       changesCsrf: inReview(stage) || !draft.consent ? null : actionToken(changesAction(draft.id, draft.consent.id), who.token),
       reviewUrl: stage === "expired" && program ? `/participant/questions/${draft.id}/review` : null,
+      // Delivery status after DOC approval, and the control that takes the question back while it isn't delivered.
+      delivery: draft.review?.delivery ?? null,
+      withdrawUrl: canWithdraw(draft, stage) ? withdrawPath(draft.id) : null,
+      withdrawCsrf: canWithdraw(draft, stage) ? actionToken(withdrawAction(draft.id), who.token) : null,
       ...extra,
     }, ended);
   }
+
+  // Withdrawal is offered while the question is in DOC review or approved for delivery and not yet delivered.
+  const canWithdraw = (draft, stage) => stage === "submitted" || (stage === "review-approved" && !!draft.review?.delivery?.canWithdraw);
 
   // The page for this question at its current stage.
   function questionPage(who, draft, profile, status, extra, ended) {
@@ -547,6 +561,34 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
         return questionPage(who, latest, profile, 200, { notice: { kind: "success", message } }, REOPENED_ENDED);
       } catch (error) {
         return failed(error, "change");
+      }
+    },
+
+    // Withdraw a question that is in DOC review or approved for delivery and has not been delivered. Withdrawal after
+    // delivery is not available here. Delivery and withdrawal lock the same rows, so exactly one of them wins a race.
+    async withdraw(req, draftId, body) {
+      const who = await current(req);
+      if (!who || who.ended) return signedOut(who, WITHDRAW_ENDED, true);
+      if (!isDraftId(draftId)) return notFound();
+      try {
+        const draft = await store.getDraft(who.accountId, draftId);
+        if (!draft) return notFound();
+        const profile = await visible(draft.programLocationId);
+        if (!sameSecret(text(body?.csrf), actionToken(withdrawAction(draftId), who.token))) {
+          return questionPage(who, draft, profile, 403, { notice: { kind: "error", message: "This request could not be verified, so nothing was withdrawn. Try again." } }, WITHDRAW_ENDED);
+        }
+        const outcome = await store.withdraw({ tokenHash: tokenDigest(who.token), accountId: who.accountId, draftId, clock });
+        if (outcome.status === "session") return sessionEnded(WITHDRAW_ENDED);
+        if (outcome.status === "missing") return { kind: "workspace", status: 409, endedMessage: WITHDRAW_ENDED, notice: { kind: "error", message: "That question is no longer in your workspace." } };
+        const latest = await reread(who, draftId, outcome.draft ?? draft);
+        const page = (code, kind, message) => questionPage(who, latest, profile, code, { notice: { kind, message } }, WITHDRAW_ENDED);
+        if (outcome.status === "withdrawn") return page(200, "success", `You withdrew this question on ${dateTime(outcome.withdrawnAt)}. It was not delivered to the program, and it won't be.`);
+        if (outcome.status === "already") return page(200, "info", `You already withdrew this question on ${dateTime(outcome.withdrawnAt)}. It was not delivered.`);
+        if (outcome.status === "delivered") return page(409, "error", `This question was delivered to the program on ${dateTime(outcome.deliveredAt)}, so it can't be withdrawn here. Withdrawal after delivery isn't available in SteadRoute yet.`);
+        if (outcome.status === "decided") return page(409, "error", "DOC review already returned or didn't approve this question, so there is nothing to withdraw. Nothing was sent to the program.");
+        return page(409, "error", "This question hasn't been entered into DOC review. To change it, use Make changes.");
+      } catch (error) {
+        return failed(error, "withdrawal");
       }
     },
 

@@ -25,6 +25,12 @@
 //    an interrupted draft or review is finished next time. If a form is already published it is used as it is; an open
 //    form this step didn't start is left alone and the overview says how to finish it.
 //
+// 5. The Canyon Path intake account, through the ordinary enrollment pages (the manager invites it, the invitee redeems the
+//    simulated link, the designated reviewer verifies it, the manager grants INTAKE_STAFF for the whole organization, and
+//    the invitee completes authenticator setup). It is what the Intake workspace signs in as, and it has the same
+//    access any intake person has: the Inbox needs this permission for the program, and being a manager or editor
+//    doesn't give it. Delivery to the program's inbox needs no one signed in; the account only reads and acknowledges.
+//
 // A preview prepared by the earlier launcher (before steps were recorded) has no record. Before anything runs, its
 // database is read for that launcher's traces (adoptEarlierSetup). The steps it finished are recorded as done ("adopted")
 // without being run again, so a setting or permission turned off since then stays off. A new folder has no traces and
@@ -34,6 +40,7 @@
 // No credential is printed or logged. Every person, setting, reason and question is fictional.
 import * as fixtures from "../../prisma/seed-data.js";
 import { SAGUARO_ID, writeState } from "./rehearsal.js";
+import { INTAKE_PERSON, enrollIntake } from "./rehearsal-prepare.js";
 import { postForm, signInParticipant, signInProfessional, statusOf } from "./workspace-browser.js";
 
 const { ids } = fixtures;
@@ -198,7 +205,20 @@ async function currentlyOff(db) {
 }
 const list = (items) => (items.length < 3 ? items.join(" and ") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 
-export const EXAMPLE_STEPS = Object.freeze(["channels", "permission", "review", "form"]);
+// 5. The intake account. Enrollment is done through ordinary pages only; credentials are recorded in the private state.
+async function enrollIntakeAccount({ db, urls, state, savePerson }) {
+  const have = await db.account.findUnique({ where: { organizationalEmail: INTAKE_PERSON.email }, select: { id: true } });
+  const assignment = have && await db.accessAssignment.findFirst({ where: { accountId: have.id, permissionGroup: "INTAKE_STAFF", status: "ACTIVE" }, select: { id: true } });
+  if (assignment && state.people.intake?.setupKey) return;
+  if (have && !state.people.intake?.setupKey) fail("The intake account exists but its credentials weren't recorded, so it can't be reused. It was left as it is.");
+  if (have) fail("The intake account exists but doesn't hold intake access yet. It was left as it is.");
+  await enrollIntake({
+    web: urls.web, presenterKey: state.presenterKey, manager: state.people.manager, reviewer: state.people.reviewer,
+    record: async (details) => savePerson(details),
+  });
+}
+
+export const EXAMPLE_STEPS = Object.freeze(["channels", "permission", "review", "form", "intake"]);
 
 // The steps an earlier launcher (which kept no record) finished, read from what it left in the database. Its steps ran
 // in order (settings, then permission, then form) and each left a fictional trace except the settings:
@@ -226,7 +246,7 @@ export async function adoptEarlierSetup(db) {
 // ({ done: [step...], formVersionId, adopted }), or null when this folder has no record yet, and `record(patch)` saves
 // more of it; a step is recorded as done only after it finishes (or is adopted from an earlier launcher's folder). Returns { ready, message } for the overview page; a step that can't finish leaves everything done so far in
 // place, unrecorded steps are tried again at the next launch, and the message says what is missing.
-export async function prepareApplicationExample({ db, urls, state, api, helpers, progress = null, record = async () => {}, say = () => {} }) {
+export async function prepareApplicationExample({ db, urls, state, api, helpers, progress = null, record = async () => {}, savePerson = async () => {}, say = () => {} }) {
   const done = new Set(progress?.done ?? []);
   const finish = async (step) => {
     done.add(step);
@@ -251,6 +271,7 @@ export async function prepareApplicationExample({ db, urls, state, api, helpers,
         if (pending) return { ready: false, message: pending };
         await finish("form");
       }
+      if (!done.has("intake")) { await enrollIntakeAccount({ db, urls, state, savePerson }); await finish("intake"); }
     }
     const off = await currentlyOff(db);
     if (off.length) {
@@ -270,6 +291,10 @@ export function previewPreparation({ rehearsal, state, say = () => {}, helpers =
     const result = await prepareApplicationExample({
       db: rehearsal.db, urls: rehearsal.urls, state, api, helpers, say,
       progress: state.applicationExample ?? null,
+      savePerson: async (details) => {
+        state.people.intake = { ...state.people.intake, ...details };
+        writeState(rehearsal.paths, state);
+      },
       record: async (patch) => {
         state.applicationExample = { ...state.applicationExample, ...patch };
         writeState(rehearsal.paths, state);

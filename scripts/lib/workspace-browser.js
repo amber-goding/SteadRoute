@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { authenticatorCode } from "./rehearsal-prepare.js";
 import { PARTICIPANT_C_DOC, SAGUARO_ID } from "./rehearsal.js";
+import { ids } from "../../prisma/seed-data.js";
 
 const workspaces = [
   { id: "participant", label: "Participant", start: "/participant", heading: "My workspace" },
@@ -11,6 +12,9 @@ const workspaces = [
   // /professional offers a choice instead of opening the queue.
   { id: "coiii", label: "DOC workstation", start: `/staff/queue/${SAGUARO_ID}`, heading: "Facility work queue" },
   { id: "reviewer", label: "Reviewer", start: "/provider/form-reviews", heading: "Application form review" },
+  // The Canyon Path intake account (an ordinary INTAKE_STAFF assignment, enrolled by the preview's fifth step): its Inbox.
+  // Without that permission the page is refused, whoever asks.
+  { id: "intake", label: "Intake", start: `/provider/programs/${ids.programs.canyon}/inbox`, heading: "Intake inbox" },
 ];
 
 export async function postForm(request, origin, path, fields, page = path) {
@@ -241,11 +245,19 @@ ${example ? `<p id="example-status">${escapeHtml(example.message)}</p>` : ""}
 <p>The Saguaro supervisor already gave the preview's COIII <strong>application review authority</strong> on the coverage page. It is separate from question review authority.</p>
 <ol>
 <li>Choose <strong>DOC workstation</strong>. Under <strong>Applications awaiting DOC review</strong>, choose <strong>Open application review</strong>. Opening it is logged. The page shows the exact recipient, form version, information and answers, and no way to edit them.</li>
-<li>Choose <strong>Return for correction</strong> under <strong>Outcome</strong>, write a reason, tick the confirmation and choose <strong>Record review decision</strong>. (<strong>Approve for delivery</strong> and <strong>Reject</strong> work the same way.) Nothing is sent to the program.</li>
+<li>Choose <strong>Return for correction</strong> under <strong>Outcome</strong>, write a reason, tick the confirmation and choose <strong>Record review decision</strong>. (<strong>Approve for delivery</strong> and <strong>Reject</strong> work the same way; returning or rejecting sends nothing to the program.)</li>
 <li>Choose <strong>Participant</strong> and open <strong>My workspace</strong>: the application shows <strong>Returned for correction</strong> and the reason. Choose <strong>Open application to correct it</strong>, then <strong>Start a correction</strong>. The earlier version stays as it was, with its decision.</li>
 <li>Edit the new draft, confirm <strong>Your information</strong> again, choose <strong>Review application</strong>, tick the confirmation and choose <strong>Approve this version</strong>. This is a fresh approval with a new 24-hour window.</li>
 <li>As the COIII, submit it again under <strong>Applications approved by participants</strong>. It appears as a <strong>Corrected version</strong> with a new review clock. Open it, choose <strong>Approve for delivery</strong> with a reason and record it.</li>
-<li>As the <strong>Participant</strong>, the application shows <strong>Approved in DOC review</strong> and <strong>It has not been delivered to the program yet</strong>. Delivery to the program isn't built yet.</li>
+<li>As the <strong>Participant</strong>, the application shows <strong>Delivered · Awaiting the program's acknowledgment</strong> with the delivery time. Approval in DOC review, delivery and acknowledgment are three separate steps.</li>
+</ol>
+<h2>Receive it as the program's intake staff, then see the status update</h2>
+<p>The approval above delivers the exact approved version to Canyon Path Residence's inbox. The <strong>Intake</strong> account is an ordinary intake assignment; a manager or editor alone can't open the Inbox.</p>
+<ol>
+<li>Choose <strong>Intake</strong>. The <strong>Inbox</strong> lists <strong>Applications</strong> and <strong>Questions</strong> separately, with counts. The delivered application shows <strong>Awaiting acknowledgment</strong>.</li>
+<li>Choose <strong>Open delivered application</strong>. You see only the delivered version: the information the participant confirmed and the answers. Opening it is logged.</li>
+<li>Choose <strong>Acknowledge receipt</strong>. This records the time the program received it. It is not a reply, an admission decision or an offer.</li>
+<li>Choose <strong>Participant</strong> and open <strong>My workspace</strong>: the application shows <strong>Delivered · Program acknowledged receipt</strong> with both times. Choose <strong>DOC workstation</strong> to see the same status.</li>
 </ol>
 <p>Everything is fictional and nothing is sent to anyone.</p>
 </main></body></html>`);

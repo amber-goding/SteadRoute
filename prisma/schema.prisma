@@ -515,6 +515,11 @@ model Account {
   applicationReviewAuthorizationsGranted ApplicationReviewAuthorization[] @relation("ApplicationReviewAuthorizationGrantor")
   applicationReviewAuthorizationsRevoked ApplicationReviewAuthorization[] @relation("ApplicationReviewAuthorizationRevoker")
   applicationReviewDecisions             ApplicationReviewDecision[]
+  providerDeliveries                     ProviderDelivery[]            @relation("DeliveryParticipant")
+  providerDeliveryAttemptsRequested      ProviderDeliveryAttempt[]
+  providerInboxItems                     ProviderInboxItem[]           @relation("InboxParticipant")
+  providerReceiptsAcknowledged           ProviderReceiptAcknowledgment[]
+  participantWithdrawals                 ParticipantWithdrawal[]
   listingVersionsCreated ListingVersion[]              @relation("ListingCreatedBy")
   listingVersionsReview  ListingVersion[]              @relation("ListingReviewedBy")
   listingVersionsPublish ListingVersion[]              @relation("ListingPublishedBy")
@@ -823,6 +828,7 @@ model AccessAssignment {
   applicationReviewAuthorizations ApplicationReviewAuthorization[]
   applicationReviewDecisions      ApplicationReviewDecision[]
   sensitiveAccessEvents SensitiveAccessEvent[]
+  providerReceiptAcknowledgments ProviderReceiptAcknowledgment[]
 
   @@unique([grantSource], map: "access_assignments_one_setup_command_grant", where: raw("grant_source = 'SETUP_COMMAND'"))
   /// Target of the delegation's composite foreign key, so a delegation's
@@ -1206,6 +1212,8 @@ model InquiryReviewItem {
   submittedBy       Account                   @relation("InquiryReviewSubmitter", fields: [submittedById], references: [id], onDelete: Restrict)
   submittedFacility Facility                  @relation(fields: [submittedFacilityId], references: [id], onDelete: Restrict)
   decision          InquiryReviewDecision?
+  delivery          ProviderDelivery?           @relation("DeliveryInquiryItem")
+  withdrawal        ParticipantWithdrawal?      @relation("WithdrawalInquiryItem")
 
   @@index([accountId])
   @@index([status, reviewDueAt])
@@ -1283,11 +1291,14 @@ model InquiryReviewDecision {
 enum SensitiveRecordType {
   INQUIRY_REVIEW_ITEM
   APPLICATION_REVIEW_ITEM
+  PROVIDER_INBOX_ITEM
 }
 
 /// What the access was. OPENED_FOR_REVIEW: an authorized reviewer opened the fixed submitted version.
+/// OPENED_BY_PROVIDER: authorized intake staff opened a delivered item's exact content.
 enum SensitiveAccessAction {
   OPENED_FOR_REVIEW
+  OPENED_BY_PROVIDER
 }
 
 /// PRD section 6: the sensitive-record access log. Actor, the permission and assignment used, the facility, the record,
@@ -1422,6 +1433,8 @@ model ProgramLocation {
   applicationDrafts ParticipantApplicationDraft[]
   applicationConsents ParticipantApplicationConsent[]
   applicationReviews ApplicationReviewItem[]
+  providerDeliveries ProviderDelivery[]
+  providerInboxItems ProviderInboxItem[]
 
   @@unique([programId, locationId])
   @@index([locationId])
@@ -2165,6 +2178,7 @@ model ApplicationFormVersion {
   applicationDrafts ParticipantApplicationDraft[]
   applicationConsents ParticipantApplicationConsent[]
   applicationReviews ApplicationReviewItem[]
+  providerInboxItems ProviderInboxItem[]
 
   @@unique([programLocationId, versionNumber])
   @@unique([programLocationId], name: "oneOpenForm", map: "application_form_versions_one_open_per_program_location", where: raw("status IN ('DRAFT', 'IN_REVIEW')"))
@@ -2476,6 +2490,8 @@ model ApplicationReviewItem {
   submittedBy       Account                       @relation("ApplicationReviewSubmitter", fields: [submittedById], references: [id], onDelete: Restrict)
   submittedFacility Facility                      @relation(fields: [submittedFacilityId], references: [id], onDelete: Restrict)
   decision          ApplicationReviewDecision?
+  delivery          ProviderDelivery?             @relation("DeliveryApplicationItem")
+  withdrawal        ParticipantWithdrawal?        @relation("WithdrawalApplicationItem")
 
   @@index([accountId])
   @@index([status, reviewDueAt])
@@ -2573,4 +2589,185 @@ model ApplicationEvent {
   @@index([draftId, occurredAt])
   @@index([facilityId, occurredAt])
   @@map("application_events")
+}
+
+/// What an item is: a participant's application or a participant's question (inquiry).
+enum DeliveryKind {
+  APPLICATION
+  INQUIRY
+}
+
+/// PENDING: approved for delivery in DOC review and waiting for a delivery attempt (next_attempt_at). HELD: the last
+/// attempt found a condition that blocks delivery now (hold_reason); it is retried on a schedule and delivers by itself
+/// once the condition clears. DELIVERED: copied into the program's inbox, once (delivered_at). CANCELLED: the
+/// participant withdrew before delivery (cancelled_at), so nothing was ever transmitted. FAILED: the attempts allowed
+/// for errors were used up (hold_reason names the last problem); a DOC reviewer can ask for another round.
+enum DeliveryStatus {
+  PENDING
+  HELD
+  DELIVERED
+  CANCELLED
+  FAILED
+}
+
+enum DeliveryAttemptOutcome {
+  DELIVERED
+  HELD
+  ERROR
+}
+
+/// AUTOMATIC: the delivery step ran by itself (right after approval, or on its retry schedule). RETRY_REQUESTED: a DOC
+/// reviewer asked for another round of attempts (actor_id names them).
+enum DeliveryTrigger {
+  AUTOMATIC
+  RETRY_REQUESTED
+}
+
+/// Where in its life a participant withdrew an item.
+enum WithdrawalStage {
+  BEFORE_REVIEW_DECISION
+  BEFORE_DELIVERY
+}
+
+/// PRD sections 9, 12, 13, 15 and 23: the durable delivery of ONE item that DOC review approved for delivery (an
+/// application, application_review_item_id, or a question, inquiry_review_item_id) to the program-location it names.
+/// Created in the same transaction as the approving decision, so "approved for delivery" always has exactly one
+/// delivery to carry it out. Delivery is separate from approval, from provider acknowledgment and from any response.
+/// content_digest is the digest the participant consented to (copied from the consent); a delivery succeeds only when
+/// the stored version still matches it. attempts counts the delivery attempts made; each is recorded in
+/// provider_delivery_attempts. delivered_at is the actual time of delivery and is set with the inbox item, never before.
+/// Unique item ids: one delivery per item, so a second delivery can never be created for it.
+/// CHECKs: exactly one item, matching the kind; the digest is 64 hex characters; attempts >= 0; delivered_at and
+///         cancelled_at exist exactly when the status says so; PENDING and HELD have a next attempt time; a hold reason
+///         exists exactly for HELD and FAILED.
+/// Triggers: inserted PENDING, only for an item approved for delivery in review, for that item's participant and
+///         program-location and consent digest; the item, participant, program-location, digest and creation time never
+///         change; DELIVERED and CANCELLED are final; DELIVERED needs its inbox item and no withdrawal; CANCELLED needs the
+///         participant's recorded withdrawal and never follows delivery; rows are never deleted.
+model ProviderDelivery {
+  id                      String         @id @default(uuid(7)) @db.Uuid
+  kind                    DeliveryKind
+  applicationReviewItemId String?        @unique @map("application_review_item_id") @db.Uuid
+  inquiryReviewItemId     String?        @unique @map("inquiry_review_item_id") @db.Uuid
+  accountId               String         @map("account_id") @db.Uuid
+  programLocationId       String         @map("program_location_id") @db.Uuid
+  contentDigest           String         @map("content_digest") @db.Char(64)
+  status                  DeliveryStatus @default(PENDING)
+  attempts                Int            @default(0)
+  /// Errors in the current round of attempts (reset by a successful attempt, a hold, or a DOC reviewer's retry request).
+  failures                Int            @default(0)
+  nextAttemptAt           DateTime?      @map("next_attempt_at") @db.Timestamptz(3)
+  lastAttemptAt           DateTime?      @map("last_attempt_at") @db.Timestamptz(3)
+  holdReason              String?        @map("hold_reason") @db.VarChar(40)
+  createdAt               DateTime       @map("created_at") @db.Timestamptz(3)
+  deliveredAt             DateTime?      @map("delivered_at") @db.Timestamptz(3)
+  cancelledAt             DateTime?      @map("cancelled_at") @db.Timestamptz(3)
+
+  applicationReviewItem ApplicationReviewItem? @relation("DeliveryApplicationItem", fields: [applicationReviewItemId], references: [id], onDelete: Restrict)
+  inquiryReviewItem     InquiryReviewItem?     @relation("DeliveryInquiryItem", fields: [inquiryReviewItemId], references: [id], onDelete: Restrict)
+  account               Account                @relation("DeliveryParticipant", fields: [accountId], references: [id], onDelete: Restrict)
+  programLocation       ProgramLocation        @relation(fields: [programLocationId], references: [id], onDelete: Restrict)
+  attemptRecords        ProviderDeliveryAttempt[]
+  inboxItem             ProviderInboxItem?
+
+  @@index([status, nextAttemptAt])
+  @@index([accountId])
+  @@index([programLocationId, status])
+  @@map("provider_deliveries")
+}
+
+/// One delivery attempt: the number, what triggered it, who asked (a DOC reviewer's retry; null for automatic runs), the
+/// outcome and, for HELD and ERROR, the reason code, and the time. Never any content.
+/// Unique (delivery_id, attempt_number). Triggers: append-only.
+model ProviderDeliveryAttempt {
+  id            String                 @id @default(uuid(7)) @db.Uuid
+  deliveryId    String                 @map("delivery_id") @db.Uuid
+  attemptNumber Int                    @map("attempt_number")
+  trigger       DeliveryTrigger
+  actorId       String?                @map("actor_id") @db.Uuid
+  outcome       DeliveryAttemptOutcome
+  reason        String?                @db.VarChar(40)
+  occurredAt    DateTime               @map("occurred_at") @db.Timestamptz(3)
+
+  delivery ProviderDelivery @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  actor    Account?         @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@unique([deliveryId, attemptNumber])
+  @@map("provider_delivery_attempts")
+}
+
+/// PRD sections 11, 12, 13 and 24: what the program received, fixed at delivery. The exact content the participant
+/// consented to is copied here (applicant_name as it was; for an application the exact form version and a snapshot of the
+/// questions as asked with the answers and the participant's confirmed information; for a question its topic and text),
+/// so the program reads only this and never a draft, the participant's live profile or another application. content_digest
+/// is the consented digest; the program page recomputes it from `content` and shows nothing that does not match.
+/// delivered_at is the actual delivery time.
+/// Unique delivery_id: one inbox item per delivery, so duplicate delivery is impossible.
+/// CHECKs: the digest is 64 hex characters; an application names its form version and a question does not.
+/// Triggers: inserted only by a delivery that is still undelivered and not withdrawn, for that delivery's participant,
+///         program-location, kind and digest; never updated or deleted.
+model ProviderInboxItem {
+  id                String          @id @default(uuid(7)) @db.Uuid
+  deliveryId        String          @unique @map("delivery_id") @db.Uuid
+  kind              DeliveryKind
+  accountId         String          @map("account_id") @db.Uuid
+  programLocationId String          @map("program_location_id") @db.Uuid
+  formVersionId     String?         @map("form_version_id") @db.Uuid
+  applicantName     String          @map("applicant_name") @db.VarChar(200)
+  contentDigest     String          @map("content_digest") @db.Char(64)
+  content           Json
+  deliveredAt       DateTime        @map("delivered_at") @db.Timestamptz(3)
+
+  delivery        ProviderDelivery               @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  account         Account                        @relation("InboxParticipant", fields: [accountId], references: [id], onDelete: Restrict)
+  programLocation ProgramLocation                @relation(fields: [programLocationId], references: [id], onDelete: Restrict)
+  formVersion     ApplicationFormVersion?        @relation(fields: [formVersionId], references: [id], onDelete: Restrict)
+  acknowledgment  ProviderReceiptAcknowledgment?
+
+  @@index([programLocationId, deliveredAt])
+  @@map("provider_inbox_items")
+}
+
+/// PRD sections 13 and 24: a program's acknowledgment that it received a delivered item, with who acknowledged it (the
+/// intake assignment they used) and when. Receipt only: it is not a response, an admission decision or an offer.
+/// Unique inbox_item_id: one acknowledgment per item.
+/// Triggers: inserted only by a professional holding a current INTAKE_STAFF assignment that covers the item's program, on
+///         a delivered item; never updated or deleted.
+model ProviderReceiptAcknowledgment {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  inboxItemId    String   @unique @map("inbox_item_id") @db.Uuid
+  acknowledgedById String @map("acknowledged_by_id") @db.Uuid
+  assignmentId   String   @map("assignment_id") @db.Uuid
+  acknowledgedAt DateTime @map("acknowledged_at") @db.Timestamptz(3)
+
+  inboxItem      ProviderInboxItem @relation(fields: [inboxItemId], references: [id], onDelete: Restrict)
+  acknowledgedBy Account           @relation(fields: [acknowledgedById], references: [id], onDelete: Restrict)
+  assignment     AccessAssignment  @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+
+  @@map("provider_receipt_acknowledgments")
+}
+
+/// PRD section 13 (participant-initiated withdrawal): the participant's own withdrawal of an application or question
+/// BEFORE it was delivered, without anyone's permission. It stops the item at once: DOC review can no longer decide it
+/// (or its approval no longer delivers) and an undelivered delivery is cancelled in the same transaction, so nothing is
+/// transmitted. A delivered item is not withdrawn here (that notification route is a later step).
+/// Unique item ids: one withdrawal per item.
+/// CHECKs: exactly one item, matching the kind.
+/// Triggers: inserted only by the item's participant, for an item still awaiting review or approved for delivery, and
+///         never once it was delivered; never updated or deleted.
+model ParticipantWithdrawal {
+  id                      String          @id @default(uuid(7)) @db.Uuid
+  kind                    DeliveryKind
+  applicationReviewItemId String?         @unique @map("application_review_item_id") @db.Uuid
+  inquiryReviewItemId     String?         @unique @map("inquiry_review_item_id") @db.Uuid
+  accountId               String          @map("account_id") @db.Uuid
+  stage                   WithdrawalStage
+  withdrawnAt             DateTime        @map("withdrawn_at") @db.Timestamptz(3)
+
+  applicationReviewItem ApplicationReviewItem? @relation("WithdrawalApplicationItem", fields: [applicationReviewItemId], references: [id], onDelete: Restrict)
+  inquiryReviewItem     InquiryReviewItem?     @relation("WithdrawalInquiryItem", fields: [inquiryReviewItemId], references: [id], onDelete: Restrict)
+  account               Account                @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([accountId])
+  @@map("participant_withdrawals")
 }

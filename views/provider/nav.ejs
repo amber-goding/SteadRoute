@@ -3,6 +3,7 @@
     <li><a class="action-link" href="/provider/programs/<%= program.id %>"<%- locals.current === "overview" ? ' aria-current="page"' : "" %>>Overview</a></li>
     <% if (sections.listing) { %><li><a class="action-link" href="/provider/programs/<%= program.id %>/listing"<%- locals.current === "listing" ? ' aria-current="page"' : "" %>>Listing responsibilities</a></li><% } %>
     <% if (sections.intake) { %><li><a class="action-link" href="/provider/programs/<%= program.id %>/intake"<%- locals.current === "intake" ? ' aria-current="page"' : "" %>>Intake responsibilities</a></li><% } %>
+    <% if (sections.inbox) { %><li><a class="action-link" href="/provider/programs/<%= program.id %>/inbox"<%- locals.current === "inbox" ? ' aria-current="page"' : "" %>>Inbox</a></li><% } %>
     <% if (sections.colleagues) { %><li><a class="action-link" href="/provider/programs/<%= program.id %>/colleagues"<%- locals.current === "colleagues" ? ' aria-current="page"' : "" %>>Colleague access</a></li><% } %>
   </ul>
 </nav>

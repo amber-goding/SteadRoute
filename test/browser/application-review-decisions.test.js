@@ -134,13 +134,13 @@ it("browser: the COIII returns an application by keyboard, Participant A correct
   await c.locator("#reason").fill("Fictional reason: the corrected answer is complete.");
   await c.locator("#confirm").check();
   await Promise.all([c.waitForLoadState(), c.getByRole("button", { name: "Record review decision" }).click()]);
-  assert.match(await c.locator("#queue-status").innerText(), /: Approved for delivery, at .* nothing has been sent to the program\.$/i);
+  assert.match(await c.locator("#queue-status").innerText(), /: Approved for delivery, at .* It was delivered to the program's inbox at .* The program has not acknowledged it yet\.$/i);
   assert.equal(await s.db.applicationReviewDecision.count(), 2);
 
-  // ---- Participant A: approved in DOC review, and explicitly not delivered.
+  // ---- Participant A: approved in DOC review, then delivered (a separate step) and awaiting the program's acknowledgment.
   await p.goto(`${s.main.base}/participant`);
   const finalSection = await p.locator("section.applications").innerText();
-  assert.match(finalSection, /Approved in DOC review[\s\S]*It has not been delivered to the program yet\./);
+  assert.match(finalSection, /Delivered · Awaiting the program's acknowledgment[\s\S]*Delivered to the program on /);
   assert.equal(await noOverflow(p), true);
   await p.screenshot({ path: path.join(SHOTS, "application-review-approved-workspace-tablet.png"), fullPage: true });
   await Promise.all([p.waitForNavigation(), p.getByRole("link", { name: /View application/ }).first().click()]);

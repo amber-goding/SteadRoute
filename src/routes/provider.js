@@ -86,6 +86,33 @@ export function providerRouter(auth, workspaces, config) {
   router.get("/programs/:programId/intake", (req, res) => intake(req, res));
   router.get("/programs/:programId/colleagues", (req, res) => colleagues(req, res));
 
+  // The intake inbox (wireframe 13): applications and questions delivered to this program. Intake access for the program
+  // is rechecked by the service on every read and action. Opening an item logs the access; acknowledging records receipt.
+  const inbox = programPage("provider/inbox", "inbox", "Intake inbox");
+  router.get("/programs/:programId/inbox", (req, res) => inbox(req, res));
+  router.get("/programs/:programId/inbox/:itemId", (req, res) => render(req, res, "provider/inbox-item", async (token) => ({
+    pageTitle: "Delivered item", programId: req.params.programId, ...await workspaces.inboxItem(token, req.params.programId, req.params.itemId),
+    csrfFor: (id) => actionToken(`provider-acknowledge-${id}`, token),
+  })));
+  router.post("/programs/:programId/inbox/:itemId/acknowledge", form, async (req, res) => {
+    const token = sessionToken(req);
+    const { programId, itemId } = req.params;
+    if (!token) throw new StaffProblem("session", "Your session ended.");
+    if (!sameSecret(req.body?.csrf, actionToken(`provider-acknowledge-${itemId}`, token))) throw notAvailable();
+    try {
+      const result = await workspaces.acknowledgeReceipt({ token, programId, itemId });
+      const what = result.kind === "INQUIRY" ? "question" : "application";
+      return await inbox(req, res, {
+        notice: result.status === "already"
+          ? `Receipt of ${result.applicant}'s ${what} was already acknowledged by ${result.by} at ${formatTime(result.acknowledgedAt)}. Nothing changed.`
+          : `Receipt of ${result.applicant}'s ${what} acknowledged at ${formatTime(result.acknowledgedAt)}. This records that the program received it. It is not a reply, an admission decision or an offer.`,
+      });
+    } catch (error) {
+      if (!(error instanceof StaffProblem) || error.kind !== "changed") throw error;
+      return inbox(req, res, { status: 409, notice: error.message });
+    }
+  });
+
   // Recording a new program and its Arizona location: an organization-wide provider manager only, rechecked by the
   // service on the page and again inside the transaction that writes. Nothing is published and no channel is turned on.
   const programSetupView = (req, res, extra = {}) => render(req, res, "provider/program-new", async (token) => ({

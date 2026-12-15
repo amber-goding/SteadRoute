@@ -28,7 +28,7 @@ import {
 } from "./application-review-fixture.js";
 
 const OUTCOME_CASES = [
-  { outcome: "approve", status: "APPROVED_FOR_DELIVERY", label: "Approved for delivery", stage: "Approved in DOC review", page: /Approved in DOC review[\s\S]*It has not been delivered to the program yet/ },
+  { outcome: "approve", status: "APPROVED_FOR_DELIVERY", label: "Approved for delivery", stage: "Delivered · Awaiting the program's acknowledgment", page: /Delivered · Awaiting the program's acknowledgment[\s\S]*Approval for delivery is not delivery[\s\S]*Delivered to the program on .* The program hasn't acknowledged receipt yet/ },
   { outcome: "return", status: "RETURNED_FOR_CORRECTION", label: "Returned for correction", stage: "Returned for correction", page: /Returned for correction[\s\S]*kept exactly as you approved it/ },
   { outcome: "reject", status: "REJECTED", label: "Rejected", stage: "Not approved in DOC review", page: /Not approved in DOC review/ },
 ];
@@ -56,7 +56,7 @@ describe("application review helpers (units)", () => {
 
 describe("DOC review decisions on applications in the facility queue", () => {
   for (const c of OUTCOME_CASES) {
-    it(`records "${c.label}" once, after the original consent deadline, with logged access, no delivery and the outcome shown to the participant`, async (t) => {
+    it(`records "${c.label}" once, after the original consent deadline, with logged access, a delivery only for approval, and the outcome shown to the participant`, async (t) => {
       const s = await scene(t);
       const { p, draftId, consent, item } = await queuedApplication(s);
       const granted = await authorizeApplicationReview(s, s.officerId);
@@ -95,9 +95,11 @@ describe("DOC review decisions on applications in the facility queue", () => {
       const done = await decide(b, item.id, { outcome: c.outcome });
       assert.equal(done.status, 200, text(done.html).slice(0, 400));
       assert.match(text(done.html), new RegExp(`Decision recorded for Fictional Participant A's application: ${c.label}, at .* The participant can see the outcome and your reason\\.`));
-      assert.match(text(done.html), /nothing has been sent to the program\./i);
-      // Exactly one decision row: no delivery, notification or provider-readable record, and no new draft.
-      assert.deepEqual(countChanges(before, await tableCounts(s.db)), { application_review_decisions: 1 });
+      // Approval for delivery is distinct from delivery: the notice says what really happened. Return and rejection send nothing.
+      assert.match(text(done.html), c.status === "APPROVED_FOR_DELIVERY" ? /It was delivered to the program's inbox at .* The program has not acknowledged it yet\./ : /nothing has been sent to the program\./i);
+      // Exactly one decision row. An approval also creates its one delivery, one attempt and the program's inbox snapshot (the
+      // delivery's own tests are in test/provider-delivery.test.js); no other kind of change, and no new draft.
+      assert.deepEqual(countChanges(before, await tableCounts(s.db)), c.status === "APPROVED_FOR_DELIVERY" ? { application_review_decisions: 1, ...{ provider_delivery_attempts: 1, provider_deliveries: 1, provider_inbox_items: 1 } } : { application_review_decisions: 1 });
       const decision = await s.db.applicationReviewDecision.findUnique({ where: { reviewItemId: item.id } });
       assert.deepEqual([decision.outcome, decision.reason, decision.reviewerId, decision.reviewerAssignmentId, decision.reviewAuthorizationId, decision.facilityId,
         decision.independentReviewRequired, decision.reviewerSubmitted, +decision.decidedAt],
@@ -213,7 +215,7 @@ describe("DOC review decisions on applications in the facility queue", () => {
     // The participant sees the approval for delivery (not delivery) and both versions with their decisions.
     const pFinal = await participantAt(s);
     const final = text((await pFinal.get(reviewPath(correction.id))).html);
-    assert.match(final, /Approved in DOC review[\s\S]*It has not been delivered to the program yet\./);
+    assert.match(final, /Approval for delivery is not delivery[\s\S]*Delivered to the program on .* The program hasn't acknowledged receipt yet\./);
     assert.match(final, /Earlier versions[\s\S]*Returned for correction/);
     const oldPage = text((await pFinal.get(reviewPath(first.draftId))).html);
     assert.match(oldPage, /Returned for correction[\s\S]*Open your correction/);

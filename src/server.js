@@ -13,6 +13,7 @@ import { createSavedPrograms } from "./participant/saved-programs.js";
 import { createProfessionalAuth } from "./auth/professional-auth.js";
 import { createProfessionalDatabaseStore } from "./auth/professional-database.js";
 import { createDatabaseServices } from "./services.js";
+import { startDeliverySchedule } from "./delivery/schedule.js";
 
 let config;
 try {
@@ -122,10 +123,15 @@ if (workstation) {
   });
 }
 
+// Approved applications and questions are delivered by the database-backed delivery step; this timer retries the held and
+// backing-off ones (src/delivery/schedule.js). Only where the staff workspaces are composed.
+const stopDeliverySchedule = built.staffWorkspaces?.deliverDue ? startDeliverySchedule({ deliverDue: built.staffWorkspaces.deliverDue, logger }) : () => {};
+
 let shuttingDown = false;
 function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
+  stopDeliverySchedule();
   logger.info("Shutting down", { signal });
   const forceExit = setTimeout(() => process.exit(1), 10000);
   forceExit.unref();

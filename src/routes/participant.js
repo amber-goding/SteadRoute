@@ -202,6 +202,8 @@ export function participantRouter(auth, config, enrollment, saved, inquiries = N
     router.get("/applications/:draftId/review", async (req, res) => reply(req, res)(await applications.review(req, req.params.draftId)));
     router.post("/applications/:draftId/review", readForm, async (req, res) => reply(req, res)(await applications.approve(req, req.params.draftId, req.body)));
     router.post("/applications/:draftId/changes", readForm, async (req, res) => reply(req, res)(await applications.makeChanges(req, req.params.draftId, req.body)));
+    // Withdraw an application that is in DOC review or approved for delivery and not yet delivered.
+    router.post("/applications/:draftId/withdraw", readForm, async (req, res) => reply(req, res)(await applications.withdraw(req, req.params.draftId, req.body)));
     router.post("/applications/:draftId/correct", readForm, async (req, res) => reply(req, res)(await applications.correct(req, req.params.draftId, req.body)));
     // The participant's own reusable planning information.
     router.get("/planning", async (req, res) => reply(req, res)(await applications.planning(req)));
@@ -219,6 +221,8 @@ export function participantRouter(auth, config, enrollment, saved, inquiries = N
     router.get("/questions/:draftId/review", async (req, res) => reply(req, res)(await inquiries.reviewForm(req, req.params.draftId)));
     router.post("/questions/:draftId/review", readForm, async (req, res) => reply(req, res)(await inquiries.approve(req, req.params.draftId, req.body)));
     router.post("/questions/:draftId/changes", readForm, async (req, res) => reply(req, res)(await inquiries.makeChanges(req, req.params.draftId, req.body)));
+    // Withdraw a question that is in DOC review or approved for delivery and not yet delivered.
+    router.post("/questions/:draftId/withdraw", readForm, async (req, res) => reply(req, res)(await inquiries.withdraw(req, req.params.draftId, req.body)));
     router.get("/questions/:draftId/discard", async (req, res) => reply(req, res)(await inquiries.discardForm(req, req.params.draftId)));
     router.post("/questions/:draftId/discard", readForm, async (req, res) => reply(req, res)(await inquiries.discard(req, req.params.draftId, req.body)));
   }

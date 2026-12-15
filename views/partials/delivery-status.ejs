@@ -1,0 +1,23 @@
+<%
+  // Where a DOC-approved item stands with the program, in the participant's words. `delivery` comes from
+  // src/delivery/rules.js participantDelivery; `noun` is "application" or "question". Approval in DOC review is not
+  // delivery, delivery is not the program's acknowledgment, and an acknowledgment is not an admission decision or a reply.
+  const kindWord = noun === "question" ? "question" : "application";
+%>
+<% if (delivery) { %>
+<% if (delivery.key === "pending") { %>
+    <p><strong>Delivery to the program is pending.</strong> It has not been delivered yet. SteadRoute checks again before it is delivered.</p>
+<% } else if (delivery.key === "approved") { %>
+    <p><strong>It has not been delivered to the program yet.</strong></p>
+<% } else if (delivery.key === "held") { %>
+    <p><strong>Delivery is on hold.</strong> <%= delivery.reason %> <% if (delivery.nextAttemptAt) { %>SteadRoute tries again <%= fmt.dateTime(delivery.nextAttemptAt) %> and delivers it when this clears. <% } %>Your approval isn't ended by the wait.</p>
+<% } else if (delivery.key === "failed") { %>
+    <p><strong>Delivery needs attention.</strong> <%= delivery.reason %> A DOC reviewer can ask for another attempt. It has not been delivered.</p>
+<% } else if (delivery.key === "delivered") { %>
+    <p><strong>Delivered to the program on <%= fmt.dateTime(delivery.deliveredAt) %>.</strong> The program hasn't acknowledged receipt yet. Delivery isn't acceptance, and it doesn't mean the program has replied.</p>
+<% } else if (delivery.key === "acknowledged") { %>
+    <p><strong>Delivered to the program on <%= fmt.dateTime(delivery.deliveredAt) %>. The program acknowledged receipt on <%= fmt.dateTime(delivery.acknowledgedAt) %>.</strong> Acknowledging receipt isn't a reply, an admission decision or an offer.</p>
+<% } else if (delivery.key === "withdrawn") { %>
+    <p><strong>You withdrew this <%= kindWord %> on <%= fmt.dateTime(delivery.withdrawnAt) %>.</strong> It was not delivered to the program, and it won't be.</p>
+<% } %>
+<% } %>

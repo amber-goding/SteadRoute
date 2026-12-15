@@ -30,6 +30,8 @@ import { CONSENT_WINDOW_MS, consentUsable, contentDigest } from "../inquiries/co
 import { loadSubmissionPermissions } from "../capabilities/effective.js";
 import { publishedListingWhere } from "../catalog/database-catalog.js";
 import { providerInteractions } from "../provider/representation.js";
+import { PARTICIPANT_DELIVERY_SELECT, participantDelivery } from "../delivery/rules.js";
+import { withdrawBeforeDelivery } from "../delivery/service.js";
 
 const draftFields = { id: true, programLocationId: true, topic: true, question: true, revision: true, status: true, createdAt: true, lastEditedAt: true };
 // A participant's question row with its open approval (if any) and, once submitted, its review times, status and the
@@ -37,12 +39,12 @@ const draftFields = { id: true, programLocationId: true, topic: true, question: 
 const questionFields = {
   ...draftFields,
   consents: { where: { status: "APPROVED" }, select: { id: true, approvedAt: true, expiresAt: true, draftRevision: true }, take: 1 },
-  reviewItem: { select: { submittedAt: true, reviewDueAt: true, status: true, decision: { select: { outcome: true, reason: true, decidedAt: true } } } },
+  reviewItem: { select: { submittedAt: true, reviewDueAt: true, status: true, decision: { select: { outcome: true, reason: true, decidedAt: true } }, ...PARTICIPANT_DELIVERY_SELECT } },
 };
 const shaped = (row) => {
   if (!row) return null;
   const { consents, reviewItem, ...draft } = row;
-  const review = reviewItem && { submittedAt: reviewItem.submittedAt, reviewDueAt: reviewItem.reviewDueAt, status: reviewItem.status, decision: reviewItem.decision ?? null };
+  const review = reviewItem && { submittedAt: reviewItem.submittedAt, reviewDueAt: reviewItem.reviewDueAt, status: reviewItem.status, decision: reviewItem.decision ?? null, withdrawal: reviewItem.withdrawal ?? null, delivery: participantDelivery(reviewItem) };
   return { ...draft, consent: consents?.[0] ?? null, review: review ?? null };
 };
 // Every question row the participant still has: an editable draft, an approved question or one awaiting DOC review.
@@ -343,6 +345,30 @@ export function createDatabaseInquiryStore(getClient) {
         });
         await touch(tx, tokenHash, now);
         return { status: "reopened", revoked, draft };
+      });
+    },
+
+    // Withdraw: the participant takes back a question that was entered into DOC review and has not been delivered. See
+    // withdrawBeforeDelivery (src/delivery/service.js) for the locks and the statuses: "withdrawn", "already", "delivered",
+    // "decided", plus "unsubmitted" (not yet in DOC review: use Make changes), "session" and "missing".
+    async withdraw({ tokenHash, accountId, draftId, clock }) {
+      return serializable(async (tx) => {
+        await lockSession(tx, tokenHash);
+        if (!await liveSession(tx, { tokenHash, accountId, now: clock.now() })) return { status: "session" };
+        if ((await lockOwnDraft(tx, accountId, draftId)).length !== 1) return { status: "missing" };
+        const current = await tx.participantInquiryDraft.findUnique({ where: { id: draftId }, select: { status: true } });
+        if (current.status !== "SUBMITTED") return { status: "unsubmitted" };
+        // The review item and delivery locks are taken inside; the reading and the session check come after them.
+        let now = null;
+        const readNow = async () => {
+          const reading = readClock(clock).now;
+          if (!await liveSession(tx, { tokenHash, accountId, now: reading })) return null;
+          now = reading;
+          return reading;
+        };
+        const outcome = await withdrawBeforeDelivery(tx, { kind: "INQUIRY", draftId, accountId, readNow });
+        if (outcome.status === "withdrawn") await touch(tx, tokenHash, now);
+        return { ...outcome, draft: shaped(await tx.participantInquiryDraft.findUnique({ where: { id: draftId }, select: questionFields })) };
       });
     },
   };

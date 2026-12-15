@@ -4,7 +4,7 @@
 //
 // 1. First launch, interrupted: the editor's sign-in fails (a labeled test substitute for the one helper), so the form
 //    step doesn't finish. The settings, permission and application review authority steps are done and recorded; the form step is not.
-// 2. Second launch: the form step resumes and finishes; everything is recorded.
+// 2. Second launch: the form step resumes and finishes, then the intake account is enrolled; everything is recorded.
 // 3. Between launches, Canyon Path's application setting is turned off (directly: no management screen exists) and the
 //    Saguaro COIII turns Participant C's application permission off through the ordinary DOC page.
 // 4. Third launch: nothing is turned back on, nothing is written, and the overview says what is off.
@@ -88,8 +88,13 @@ describe("browser: the preview's application example across restarts", () => {
       prepared = await snapshot(run.rehearsal.db);
       assert.deepEqual(prepared.forms.map((f) => f.status), ["PUBLISHED"]);
       const recorded = readState(run.rehearsal.paths).applicationExample;
-      assert.deepEqual(recorded.done, ["channels", "permission", "review", "form"]);
+      assert.deepEqual(recorded.done, ["channels", "permission", "review", "form", "intake"]);
       assert.equal(recorded.formVersionId, prepared.forms[0].id);
+      // The fifth step enrolled the intake account through the ordinary pages: an active, whole-organization intake assignment.
+      assert.equal(await run.rehearsal.db.accessAssignment.count({
+        where: { account: { organizationalEmail: "rehearsal.intake@fictional-demo.example" }, permissionGroup: "INTAKE_STAFF", status: "ACTIVE", scopeType: "ORGANIZATION" },
+      }), 1);
+      assert.ok(readState(run.rehearsal.paths).people.intake.setupKey, "its credentials are recorded in the private state");
       assert.equal(prepared.changes, 1, "C's permission was turned on once");
 
       // 3. Turned off after setup: Canyon Path's setting directly (no screen exists), C's permission by the COIII.
@@ -121,7 +126,7 @@ describe("browser: the preview's application example across restarts", () => {
       assert.deepEqual([after.forms, after.changes, after.delegations], [prepared.forms, prepared.changes + 1, prepared.delegations], "only the COIII's own change was added");
       assert.equal(run.result.ready, false);
       assert.match(run.result.message, /^The application example was prepared earlier\. Since then, Canyon Path's application setting and Participant C's application permission were turned off or changed\. The preview leaves them as they are/);
-      assert.deepEqual(readState(run.rehearsal.paths).applicationExample.done, ["channels", "permission", "review", "form"]);
+      assert.deepEqual(readState(run.rehearsal.paths).applicationExample.done, ["channels", "permission", "review", "form", "intake"]);
       // 5. Also turn the Saguaro facility setting off (directly: no management screen exists).
       await run.rehearsal.db.facility.update({ where: { id: SAGUARO }, data: { applicationsEnabled: false } });
     } finally {
@@ -140,7 +145,7 @@ describe("browser: the preview's application example across restarts", () => {
       assert.deepEqual([adopted.forms, adopted.changes, adopted.delegations], [prepared.forms, prepared.changes + 1, prepared.delegations], "nothing is written");
       assert.equal(run.result.ready, false);
       assert.match(run.result.message, /^The application example was prepared earlier. Since then, the Saguaro facility's application setting, Canyon Path's application setting and Participant C's application permission were turned off or changed. The preview leaves them as they are/);
-      assert.deepEqual(readState(run.rehearsal.paths).applicationExample, { done: ["channels", "permission", "review", "form"], adopted: ["channels", "permission"] });
+      assert.deepEqual(readState(run.rehearsal.paths).applicationExample, { done: ["channels", "permission", "review", "form", "intake"], adopted: ["channels", "permission"] });
     } finally {
       await run.close();
     }

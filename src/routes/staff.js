@@ -2,6 +2,7 @@ import express, { Router } from "express";
 import { actionToken, readCookie } from "../auth/browser-tokens.js";
 import { sameSecret } from "../auth/secrets.js";
 import { StaffProblem } from "../staff/workspaces.js";
+import { reasonText as deliveryReason } from "../delivery/rules.js";
 import { professionalCookiesFor, professionalSessionView } from "./professional.js";
 
 const form = express.urlencoded({ extended: false, limit: "2kb", parameterLimit: 4 });
@@ -9,6 +10,21 @@ const form = express.urlencoded({ extended: false, limit: "2kb", parameterLimit:
 const decisionForm = express.urlencoded({ extended: false, limit: "16kb", parameterLimit: 6 });
 const when = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Phoenix" });
 const formatTime = (value) => (value ? `${when.format(value)} MST` : "");
+
+// What happened to the delivery after DOC review approved an item, in the reviewer's words. Approval for delivery is not
+// delivery: the notice names the real state (delivered, on hold with its reason, being retried, failed or withdrawn).
+function deliveryNotice(attempt, what) {
+  if (!attempt) return `Approval for delivery is not delivery: this ${what} has not been delivered yet.`;
+  const reason = attempt.reason ? deliveryReason(attempt.reason, "staff") : "";
+  switch (attempt.status) {
+    case "delivered": return `It was delivered to the program's inbox at ${formatTime(attempt.deliveredAt)}. The program has not acknowledged it yet.`;
+    case "held": return `Delivery is on hold: ${reason} SteadRoute tries again on its own and delivers it when this clears.`;
+    case "failed": return `Delivery failed: ${reason} It has not been delivered. Use Request another delivery attempt on the queue.`;
+    case "retry-scheduled": return "Delivery hit a problem and was not completed. SteadRoute will try again. It has not been delivered.";
+    case "withdrawn": return "The participant withdrew it, so it was not delivered.";
+    default: return `Approval for delivery is not delivery: this ${what} has not been delivered yet.`;
+  }
+}
 
 // Facility-scoped COIII and supervisor workspaces: the local fictional enrollment demo and the hosted DOC address.
 // app.js mounts this behind the approved-workstation gate (local) or the presenter-authorized workstation grant (hosted). Scope comes only from the signed-in account's current assignments:
@@ -115,7 +131,7 @@ export function staffRouter(auth, workspaces, config) {
     try {
       const result = await workspaces.decide({ token, facilityId, itemId, outcome: req.body.outcome, reason: req.body.reason, confirmed: req.body.confirm === "yes" });
       return await queuePage(req, res, {
-        notice: `Decision recorded for ${result.name}'s question: ${result.label}, at ${formatTime(result.decidedAt)}. The participant can see the outcome and your reason. Nothing has been sent to the program.`,
+        notice: `Decision recorded for ${result.name}'s question: ${result.label}, at ${formatTime(result.decidedAt)}. The participant can see the outcome and your reason. ${result.outcome === "APPROVED_FOR_DELIVERY" ? deliveryNotice(result.delivery, "question") : "Nothing has been sent to the program."}`,
       });
     } catch (error) {
       if (!(error instanceof StaffProblem) || !["invalid", "changed"].includes(error.kind)) throw error;
@@ -144,7 +160,7 @@ export function staffRouter(auth, workspaces, config) {
     try {
       const result = await workspaces.decideApplication({ token, facilityId, itemId, outcome: req.body.outcome, reason: req.body.reason, confirmed: req.body.confirm === "yes" });
       const next = result.outcome === "APPROVED_FOR_DELIVERY"
-        ? "Approval for delivery is not delivery: nothing has been sent to the program."
+        ? deliveryNotice(result.delivery, "application")
         : result.outcome === "RETURNED_FOR_CORRECTION" ? "The participant can correct it and approve a new version. Nothing has been sent to the program."
           : "Nothing has been sent to the program.";
       return await queuePage(req, res, {
@@ -155,6 +171,23 @@ export function staffRouter(auth, workspaces, config) {
       return applicationReviewPage(req, res, { status: error.kind === "invalid" ? 400 : 409, problem: error, typed });
     }
   });
+
+  // Another round of delivery attempts for a held or failed delivery, asked for by a reviewer with review authority.
+  for (const [path, method, kind, what] of [["reviews", "retryQuestionDelivery", "question", "question"], ["application-reviews", "retryApplicationDelivery", "application", "application"]]) {
+    router.post(`/queue/:facilityId/${path}/:itemId/retry-delivery`, form, async (req, res) => {
+      const token = sessionToken(req);
+      const { facilityId, itemId } = req.params;
+      if (!token) throw new StaffProblem("session", "Your session ended.");
+      if (!sameSecret(req.body?.csrf, actionToken(`staff-retry-delivery-${itemId}`, token))) throw notAvailable();
+      try {
+        const result = await workspaces[method]({ token, facilityId, itemId });
+        return await queuePage(req, res, { notice: `Another delivery attempt for ${result.name}'s ${what}: ${deliveryNotice(result.attempt, what)}` });
+      } catch (error) {
+        if (!(error instanceof StaffProblem) || error.kind !== "changed") throw error;
+        return queuePage(req, res, { status: 409, notice: error.message });
+      }
+    });
+  }
 
   const coverage = (req, res, extra) => render(req, res, "staff/coverage", async (token) => ({
     pageTitle: "Facility coverage and authorizations", basePath: `/staff/coverage/${req.params.facilityId}/assignments`,

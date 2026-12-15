@@ -1,0 +1,7 @@
+<% if (withdrawUrl) { %>
+  <form method="post" action="<%= withdrawUrl %>#application-status" class="inline-form form-actions">
+    <input type="hidden" name="csrf" value="<%= withdrawCsrf %>">
+    <button class="button button--secondary" type="submit">Withdraw this <%= noun %></button>
+    <p class="field__hint">You can withdraw it until it is delivered to the program. After that, withdrawing isn't available in SteadRoute yet.</p>
+  </form>
+<% } %>

@@ -1,0 +1,34 @@
+<%- include("../partials/top") %>
+<%
+  const groups = [
+    { id: "applications", title: "Applications", noun: "application", data: inbox.applications },
+    { id: "inquiries", title: "Questions", noun: "question", data: inbox.inquiries },
+  ];
+%>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1>Intake inbox</h1>
+  <p class="lede"><strong><%= program.name %></strong> · <%= program.organization %> · Signed in as <%= name %></p>
+  <%- include("nav", { current: "inbox" }) %>
+  <% if (locals.notice) { %><p class="notice" role="status" tabindex="-1" autofocus><%= notice %></p><% } %>
+  <p class="reference">Each item here was approved by the participant and by DOC review, then delivered to this program. You see only that delivered version. The participant's live profile and other applications are never visible. Acknowledging receipt records that the program received it. It is not a reply, an admission decision or an offer.</p>
+  <% for (const group of groups) { %>
+  <h2 id="<%= group.id %>"><%= group.title %></h2>
+  <p><strong><%= group.data.total %></strong> delivered · <strong><%= group.data.awaiting %></strong> awaiting acknowledgment</p>
+  <% if (!group.data.items.length) { %>
+  <p>No <%= group.noun %>s have been delivered to this program.</p>
+  <% } else { %>
+  <ul class="staff-list" aria-label="Delivered <%= group.title.toLowerCase() %>">
+    <% for (const item of group.data.items) { %>
+    <li class="staff-row">
+      <p><strong><%= item.applicant %></strong> · <%= item.location %></p>
+      <p><span class="badge"><%= item.status.label %></span> Delivered <%= formatTime(item.deliveredAt) %><% if (item.status.at) { %> · Acknowledged <%= formatTime(item.status.at) %><% } %></p>
+      <p><a class="action-link" href="/provider/programs/<%= program.id %>/inbox/<%= item.id %>">Open delivered <%= group.noun %><span class="visually-hidden"> from <%= item.applicant %></span></a></p>
+    </li>
+    <% } %>
+  </ul>
+  <% } %>
+  <% } %>
+  <p><a class="action-link" href="/provider/programs/<%= program.id %>">Back to program overview</a></p>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

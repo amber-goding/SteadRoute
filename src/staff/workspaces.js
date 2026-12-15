@@ -5,6 +5,7 @@ import { createCapabilityManagement, delegatedFacilities, delegationHistory } fr
 import { createInquirySubmissions, facilityInquiries } from "./inquiry-submissions.js";
 import { createApplicationSubmissions, facilityApplications } from "./application-submissions.js";
 import { createInquiryReviews, facilityReviews } from "./inquiry-reviews.js";
+import { createDeliveryService } from "../delivery/service.js";
 import { createReviewAuthority, reviewAuthorityHistory } from "./review-authority.js";
 import { createApplicationReviews, facilityApplicationReviews } from "./application-reviews.js";
 import { applicationReviewAuthorityHistory, createApplicationReviewAuthority } from "./application-review-authority.js";
@@ -47,6 +48,8 @@ const assignmentFields = {
 // submission; it is the same clock except in tests that move the catalog separately.
 export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstationGrant = false, clock = () => new Date(), catalogClock = clock }) {
   const { read, atomic } = createRunner({ db, passwordOnlyAccount, requireWorkstationGrant, clock });
+  // Approved applications and questions are delivered to the program's inbox by this service (src/delivery/service.js).
+  const delivery = createDeliveryService({ db, clock, catalogClock });
 
   // Capability-management delegation applies to COIII rows only. A delegation stays on record while its
   // assignment is suspended but cannot be used then; the supervisor can still revoke it.
@@ -113,8 +116,10 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
     ...createCapabilityManagement({ read, atomic }),
     ...createInquirySubmissions({ read, atomic, catalogClock }),
     ...createApplicationSubmissions({ read, atomic, catalogClock }),
-    ...createInquiryReviews({ read, atomic }),
-    ...createApplicationReviews({ read, atomic }),
+    ...createInquiryReviews({ read, atomic, delivery }),
+    ...createApplicationReviews({ read, atomic, delivery }),
+    // The scheduled sweep: attempts every delivery that is due (new, held and waiting, or backing off after an error).
+    deliverDue: (options) => delivery.deliverDue(options),
     ...createReviewAuthority({ atomic }),
     ...createApplicationReviewAuthority({ atomic }),
 

@@ -90,7 +90,9 @@ const recoveryCodesOf = (html) => [...html.matchAll(/<li><code>([^<]+)<\/code><\
 // `web` and `doc` are the two entries' base URLs. `adminPassword` is the H4 administrator's passphrase. `record(key,
 // details)` stores one person's credentials as soon as they exist. `wait(ms)` lets a sign-in move to a fresh
 // authenticator time step when needed.
-export async function prepareRehearsal({ web, doc, presenterKey, workstationSecret, adminPassword, record, phrase = newPassphrase, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
+// The ordinary-page steps shared by the first preparation and the later one-at-a-time enrollments (the preview's intake
+// account): each goes through the hosted pages over HTTP, as a person's own browser profile would.
+function enrollmentTools({ web, doc, wait }) {
   const step = async (name, work) => {
     try {
       return await work();
@@ -121,6 +123,24 @@ export async function prepareRehearsal({ web, doc, presenterKey, workstationSecr
       const recoveryCodes = recoveryCodesOf(done.html);
       expect(name, recoveryCodes.length > 0, "no recovery codes were shown");
       return { browser: b, setupKey, recoveryCodes };
+    });
+  }
+  // A person whose authenticator is already set up: the password, then a current code from the recorded setup key. Returns the browser.
+  async function signInKnown(person, password, setupKey) {
+    const name = `${person.label}: web sign-in`;
+    return step(name, async () => {
+      const b = formClient(web);
+      const page = await b.get("/professional/sign-in");
+      const started = await b.post("/professional/sign-in", { csrf: formValue(page.html, "/professional/sign-in") ?? "none", email: person.email, password });
+      expect(name, started.status === 303 && started.location === "/professional/factor", `sign-in answered ${started.status}`);
+      const factor = await b.get("/professional/factor");
+      if (codeSecondsLeft() < 3) await wait(codeSecondsLeft() * 1000 + 200);
+      const submit = () => b.post("/professional/factor", { csrf: formValue(factor.html, "/professional/factor") ?? "none", method: "authenticator", code: authenticatorCode(setupKey) });
+      let done = await submit();
+      // A code already used in this 30-second step (an earlier sign-in by the same person) is refused as a replay; the next step's code is not.
+      if (done.status === 401) { await wait(codeSecondsLeft() * 1000 + 200); done = await submit(); }
+      expect(name, done.status === 303, `the authenticator code answered ${done.status}`);
+      return b;
     });
   }
   async function signInDoc(b, person, password) {
@@ -190,6 +210,11 @@ export async function prepareRehearsal({ web, doc, presenterKey, workstationSecr
       expect(name, done.status === 200 && /Decision recorded/.test(pageText(done.html)), `the decision answered ${done.status}`);
     });
   }
+  return { step, expect, signInWeb, signInKnown, signInDoc, signOut, invite, invitationCode, redeem, approve };
+}
+
+export async function prepareRehearsal({ web, doc, presenterKey, workstationSecret, adminPassword, record, phrase = newPassphrase, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
+  const { step, expect, signInWeb, signInDoc, signOut, invite, invitationCode, redeem, approve } = enrollmentTools({ web, doc, wait });
   // Invite, read the simulated message, redeem with a new passphrase and record it.
   async function enroll(key, inviter, b, choice) {
     const person = REHEARSAL_PEOPLE[key];
@@ -248,5 +273,36 @@ export async function prepareRehearsal({ web, doc, presenterKey, workstationSecr
   await step("Presenter mailbox: sign out", async () => {
     const out = await presenter.post("/demo-presenter/sign-out", {});
     expect("Presenter mailbox: sign out", out.status === 200, `sign-out answered ${out.status}`);
+  });
+}
+
+// The preview's fictional Canyon Path intake account (INTAKE_STAFF for the whole Canyon Path organization). It is not part of
+// REHEARSAL_PEOPLE, so a rehearsal folder prepared before it existed is still complete; the preview adds it once, later.
+export const INTAKE_PERSON = Object.freeze({ label: "Canyon Path intake staff (whole organization)", email: "rehearsal.intake@fictional-demo.example", name: "Fictional Canyon Path Intake Staff", entry: "web", authenticator: true, live: true });
+
+// Enrolls that account through the ordinary pages, exactly as the listing editor is: the signed-in manager invites it, the
+// invitee redeems the simulated link with a new passphrase, the designated reviewer verifies it and the manager grants the
+// role, and the invitee completes authenticator setup. `manager` and `reviewer` are the rehearsal's recorded people (email,
+// passphrase, authenticator setup key). `record(details)` stores the new person's credentials as soon as they exist.
+// Nothing is written to the database directly, and no permission or review rule is bypassed.
+export async function enrollIntake({ web, presenterKey, manager, reviewer, record, phrase = newPassphrase, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
+  const { step, expect, signInWeb, signInKnown, signOut, invite, invitationCode, redeem, approve } = enrollmentTools({ web, doc: null, wait });
+  const presenter = formClient(web);
+  await step("Presenter mailbox: sign in with the presenter key", async () => {
+    expect("Presenter mailbox: sign in with the presenter key", (await presenter.post("/demo-presenter/session", { key: presenterKey })).status === 303, "the presenter key was not accepted");
+  });
+  const password = phrase();
+  const managerIn = await signInKnown(REHEARSAL_PEOPLE.manager, manager.password, manager.setupKey);
+  await invite(managerIn, "Canyon Path manager", INTAKE_PERSON, organizationChoiceKey("INTAKE_STAFF", CANYON_ORGANIZATION));
+  await redeem(INTAKE_PERSON, await invitationCode(presenter, INTAKE_PERSON), password);
+  await record({ email: INTAKE_PERSON.email, password });
+  const reviewerIn = await signInKnown(REHEARSAL_PEOPLE.reviewer, reviewer.password, reviewer.setupKey);
+  await approve(reviewerIn, "Reviewer", INTAKE_PERSON);
+  await approve(managerIn, "Canyon Path manager", INTAKE_PERSON);
+  const intake = await signInWeb(INTAKE_PERSON, password);
+  await record({ setupKey: intake.setupKey, recoveryCodes: intake.recoveryCodes });
+  for (const [b, label] of [[intake.browser, "Canyon Path intake"], [managerIn, "Canyon Path manager"], [reviewerIn, "Reviewer"]]) await signOut(b, label);
+  await step("Presenter mailbox: sign out", async () => {
+    expect("Presenter mailbox: sign out", (await presenter.post("/demo-presenter/sign-out", {})).status === 200, "sign-out failed");
   });
 }

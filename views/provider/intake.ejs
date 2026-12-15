@@ -3,13 +3,9 @@
   <h1>Intake responsibilities</h1>
   <p class="lede"><strong><%= program.name %></strong> · <%= program.organization %> · Signed in as <%= name %></p>
   <%- include("nav", { current: "intake" }) %>
-  <div class="notice">
-    <p>No inquiry or delivered application exists for this program, and applicant access is not built yet. When it arrives, only the approved delivered version for an application to this program will open here.</p>
-  </div>
   <h2>Inquiries and delivered applications</h2>
-  <% if (!items.length) { %>
-  <p>Nothing is waiting for intake. Your access is working: items will appear here when inquiry and application workflows arrive.</p>
-  <% } %>
+  <p>Delivered applications: <%= inbox.applications.total %> (<%= inbox.applications.awaiting %> awaiting acknowledgment). Delivered questions: <%= inbox.inquiries.total %> (<%= inbox.inquiries.awaiting %> awaiting acknowledgment).</p>
+  <p><a class="action-link" href="/provider/programs/<%= program.id %>/inbox">Open the inbox</a></p>
   <h2>Provider interactions</h2>
   <%- include("interactions") %>
   <p class="reference">The participant's live profile and other applications are never visible to intake staff.</p>

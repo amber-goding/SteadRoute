@@ -118,7 +118,7 @@ try {
       await staffPage.getByLabel(/^Reason/).fill(reason);
       await staffPage.getByLabel(/^I checked authority/).check();
       await Promise.all([staffPage.waitForLoadState(), staffPage.getByRole("button", { name: "Record review decision" }).click()]);
-      if (!new RegExp(`^Decision recorded for .*: ${label}, at .* [Nn]othing has been sent to the program\\.$`).test(await staffPage.locator("#queue-status").innerText())) throw new Error("Workspace check failed: the decision was not confirmed for " + label);
+      if (!new RegExp(`^Decision recorded for .*: ${label}, at .* (?:[Nn]othing has been sent to the program\\.|It was delivered to the program's inbox at .* The program has not acknowledged it yet\\.)$`).test(await staffPage.locator("#queue-status").innerText())) throw new Error("Workspace check failed: the decision was not confirmed for " + label);
     };
     await decide("return", "Fictional preview reason: please name the employer in the city answer.", "Returned for correction");
     await programPage.goto(`${rehearsal.urls.web}/participant`);
@@ -143,8 +143,26 @@ try {
     if (!/Corrected version/.test(await staffPage.locator("main").innerText())) throw new Error("Workspace check failed: the queue doesn't mark the corrected version");
     await decide("approve", "Fictional preview reason: the corrected answer is complete.", "Approved for delivery");
     await programPage.goto(`${rehearsal.urls.web}/participant`);
-    if (!/Approved in DOC review[\s\S]*It has not been delivered to the program yet/.test(await programPage.locator("section.applications").innerText())) throw new Error("Workspace check failed: the participant doesn't see approval for delivery without delivery");
-    console.log("Workspace check passed: the COIII returns the application, the participant corrects and freshly approves it, and approval for delivery is shown as not delivered");
+    if (!/Delivered · Awaiting the program's acknowledgment[\s\S]*Delivered to the program on /.test(await programPage.locator("section.applications").innerText())) throw new Error("Workspace check failed: the participant doesn't see the delivery awaiting acknowledgment");
+    console.log("Workspace check passed: the COIII returns the application, the participant corrects and freshly approves it, and approval for delivery is followed by a delivery the participant sees with its time");
+    // The program's intake staff (an ordinary intake assignment) receives exactly that version, opens it (logged) and acknowledges receipt.
+    if (!(await preview.open("intake"))) throw new Error("Workspace check failed: intake");
+    const intakePage = preview.browser.contexts().flatMap((context) => context.pages()).find((page) => /\/inbox$/.test(new URL(page.url()).pathname));
+    if (!intakePage) throw new Error("Workspace check failed: the intake inbox page is not open");
+    await intakePage.reload();
+    const inboxText = await intakePage.locator("main").innerText();
+    if (!/Applications\s+1 delivered · 1 awaiting acknowledgment[\s\S]*Questions\s+0 delivered/.test(inboxText)) throw new Error("Workspace check failed: the inbox doesn't show one delivered application and no questions");
+    await Promise.all([intakePage.waitForURL(/\/inbox\/[0-9a-f-]{36}$/), intakePage.getByRole("link", { name: /^Open delivered application/ }).first().click()]);
+    const delivered = await intakePage.locator("main").innerText();
+    if (!/Kingman, working at a fictional bakery/.test(delivered) || /Fictional preview reason|DOC number|C0007733|0007733/.test(delivered)) throw new Error("Workspace check failed: the delivered item is not exactly the approved version");
+    await Promise.all([intakePage.waitForLoadState(), intakePage.getByRole("button", { name: "Acknowledge receipt" }).click()]);
+    if (!/acknowledged at .* It is not a reply, an admission decision or an offer\./.test(await intakePage.locator("main").innerText())) throw new Error("Workspace check failed: the acknowledgment was not recorded");
+    console.log("Workspace check passed: the intake staff open the delivered application and acknowledge receipt");
+    await programPage.goto(`${rehearsal.urls.web}/participant`);
+    if (!/Delivered · Program acknowledged receipt[\s\S]*acknowledged receipt on /.test(await programPage.locator("section.applications").innerText())) throw new Error("Workspace check failed: the participant doesn't see the acknowledgment");
+    await staffPage.goto(`${rehearsal.urls.doc}/staff/queue/${SAGUARO_ID}`);
+    if (!/Delivery: Delivered · Program acknowledged receipt/.test(await staffPage.locator("main").innerText())) throw new Error("Workspace check failed: DOC doesn't see the acknowledgment");
+    console.log("Workspace check passed: the participant and DOC see the acknowledged delivery");
     await Promise.all([programPage.waitForURL(/\/participant\/planning$/), programPage.getByRole("link", { name: "Update planning information" }).click()]);
     await programPage.getByRole("heading", { level: 1, name: "Your planning information" }).waitFor();
     await programPage.close();

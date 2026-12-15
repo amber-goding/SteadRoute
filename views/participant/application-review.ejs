@@ -11,7 +11,7 @@
   // After DOC review: "review-approved" (approved for delivery, NOT delivered), "returned" (returned for correction) and
   // "rejected". `decision` carries the reviewer's outcome, the reason written for the participant and the time.
   const headings = { draft: "Review your application", submitted: "Application awaiting DOC review", approved: "Approved version", expired: "Approval expired",
-    "review-approved": "Approved in DOC review", returned: "Returned for correction", rejected: "Not approved in DOC review" };
+    "review-approved": "Approved in DOC review", withdrawn: "Withdrawn by you", returned: "Returned for correction", rejected: "Not approved in DOC review" };
   const heading = headings[stage];
 %>
 <div class="measure question-page application-page application-review">
@@ -68,12 +68,19 @@
   </section>
 <% } else if (stage === "review-approved") { %>
   <section class="question-status question-status--approved" aria-labelledby="application-stage">
-    <h2 class="question-status__title" id="application-stage"><%= stageLabels["review-approved"] %></h2>
-    <p>A DOC reviewer approved your application for delivery on <%= fmt.dateTime(decision.decidedAt) %>. <strong>It has not been delivered to the program yet.</strong> Approval for delivery is not delivery, and it doesn't mean the program has accepted you.</p>
+    <h2 class="question-status__title" id="application-stage"><%= delivery ? delivery.label : stageLabels["review-approved"] %></h2>
+    <p>A DOC reviewer approved your application for delivery on <%= fmt.dateTime(decision.decidedAt) %>. Approval for delivery is not delivery, and it doesn't mean the program has accepted you.</p>
+<%- include("../partials/delivery-status", { noun: "application" }) %>
     <p><strong>Reviewer's note:</strong> <span class="question-text"><%= decision.reason %></span></p>
-    <p>This application no longer changes here. Delivery to the program, withdrawal and the program's response aren't available in SteadRoute yet.</p>
+    <p>This application no longer changes here. The program's response isn't available in SteadRoute yet.</p>
   </section>
-  <p class="question-private">DOC reviewers at your facility can read this application as part of review. The program can't see it yet.</p>
+<%- include("../partials/withdraw-form", { noun: "application" }) %>
+  <p class="question-private"><%= delivery && ["delivered", "acknowledged"].includes(delivery.key) ? "DOC reviewers at your facility can read this application as part of review. The program received the version you approved." : "DOC reviewers at your facility can read this application as part of review. The program can't see it until it is delivered." %></p>
+<% } else if (stage === "withdrawn") { %>
+  <section class="question-status question-status--expired" aria-labelledby="application-stage">
+    <h2 class="question-status__title" id="application-stage"><%= stageLabels.withdrawn %></h2>
+    <p>You withdrew this application on <%= fmt.dateTime(review.withdrawal.withdrawnAt) %>. <strong>It was not delivered to the program, and it won't be.</strong> DOC reviewers can't decide it any more.</p>
+  </section>
 <% } else if (stage === "returned") { %>
   <section class="question-status question-status--expired" aria-labelledby="application-stage">
     <h2 class="question-status__title" id="application-stage"><%= stageLabels.returned %></h2>
@@ -106,8 +113,9 @@
   <section class="question-status question-status--submitted" aria-labelledby="application-stage">
     <h2 class="question-status__title" id="application-stage"><%= stageLabels.submitted %></h2>
     <p>An authorized COIII entered your application into DOC review on <%= fmt.dateTime(review.submittedAt) %>. It has not been sent to the program.</p>
-    <p>DOC staff review it before anything is delivered, and your approval stays valid through review. This application no longer changes here. Withdrawing it and delivery aren't available in SteadRoute yet.</p>
+    <p>DOC staff review it before anything is delivered, and your approval stays valid through review. This application no longer changes here. You can withdraw it until it is delivered.</p>
   </section>
+<%- include("../partials/withdraw-form", { noun: "application" }) %>
   <p class="question-private">DOC reviewers at your facility can read this application as part of review. The program can't see it yet.</p>
 <% } %>
 <% if (history.length) { %>

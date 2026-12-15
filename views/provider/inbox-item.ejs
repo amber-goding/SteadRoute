@@ -1,0 +1,49 @@
+<%- include("../partials/top") %>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <h1>Delivered <%= item.kindWord.toLowerCase() %></h1>
+  <p class="lede"><strong><%= program.name %></strong> · <%= program.organization %> · Signed in as <%= name %></p>
+  <%- include("nav", { current: "inbox" }) %>
+  <dl class="profile-facts">
+    <div class="profile-facts__row"><dt>From</dt><dd><%= item.applicant %></dd></div>
+    <div class="profile-facts__row"><dt>Location</dt><dd><%= item.location %></dd></div>
+    <div class="profile-facts__row"><dt>Delivered</dt><dd><%= formatTime(item.deliveredAt) %></dd></div>
+    <div class="profile-facts__row"><dt>Status</dt><dd><%= item.status.label %><% if (item.status.at) { %> · <%= formatTime(item.status.at) %><% } %></dd></div>
+  </dl>
+<% if (withheld) { %>
+  <p class="notice" role="alert">This delivered item no longer matches the version the participant approved, so it isn't shown. Nothing was changed. Contact SteadRoute staff.</p>
+<% } else if (content.kind === "INQUIRY") { %>
+  <p class="reference">Exactly the question the participant approved. Only this program received it.</p>
+  <h2>Question</h2>
+  <dl class="profile-facts">
+    <div class="profile-facts__row"><dt>Topic</dt><dd><%= content.topic %></dd></div>
+    <div class="profile-facts__row"><dt>Question</dt><dd class="question-text"><%= content.question %></dd></div>
+  </dl>
+<% } else { %>
+  <p class="reference">Exactly the application the participant approved, on application form version <%= content.formVersionNumber %>. Only the approved delivered version is available. The participant's live profile and other applications are not visible.</p>
+  <h2>Information the participant confirmed</h2>
+  <dl class="profile-facts">
+<% for (const row of content.information) { %>
+    <div class="profile-facts__row"><dt><%= row.label %></dt><dd class="question-text"><%= row.text ?? "Not filled in" %></dd></div>
+<% } %>
+    <div class="profile-facts__row"><dt>Release date</dt><dd><%= content.release ?? "Not included" %></dd></div>
+  </dl>
+  <h2>Answers</h2>
+  <ol class="saved-list">
+<% for (const answer of content.answers) { %>
+    <li class="saved-list__item"><p><strong><%= answer.prompt %></strong><%= answer.required ? "" : " (optional)" %></p><p class="question-text"><%= answer.text ?? "Not answered" %></p></li>
+<% } %>
+  </ol>
+<% } %>
+<% if (!withheld && canAcknowledge) { %>
+  <form method="post" action="/provider/programs/<%= program.id %>/inbox/<%= item.id %>/acknowledge" class="inline-form form-actions">
+    <input type="hidden" name="csrf" value="<%= csrfFor(item.id) %>">
+    <button class="button button--primary" type="submit">Acknowledge receipt</button>
+    <p class="field__hint">This records the time the program received it. It is not a reply, an admission decision or an offer.</p>
+  </form>
+<% } else if (!withheld) { %>
+  <p class="reference">Receipt was acknowledged <%= formatTime(item.status.at) %>.</p>
+<% } %>
+  <p><a class="action-link" href="/provider/programs/<%= program.id %>/inbox">Back to the inbox</a></p>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

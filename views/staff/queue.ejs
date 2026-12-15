@@ -85,7 +85,7 @@
     </li>
     <% } %>
   </ul>
-  <p class="reference">Claiming reviews isn't built yet. Nothing in review has been sent to a program.</p>
+  <p class="reference">Claiming reviews isn't built yet. Nothing is delivered to a program until DOC review approves it.</p>
   <% } %>
 
   <% if (decidedApplications.length) { %>
@@ -94,12 +94,13 @@
     <% for (const item of decidedApplications) { %>
     <li class="staff-row">
       <h3 class="staff-row__name"><%= item.name %> · DOC <%= item.docNumber %></h3>
-      <p><span class="badge"><%= item.outcome %></span> <%= formatTime(item.decidedAt) %> by <%= item.reviewer %></p>
+      <p><span class="badge"><%= item.outcome %></span> <%= formatTime(item.decidedAt) %><% if (item.reviewer) { %> by <%= item.reviewer %><% } %></p>
+      <%- include("delivery-row", { item, retryPath: "application-reviews" }) %>
       <% if (item.canOpen) { %><p><a class="action-link" href="/staff/queue/<%= facility.id %>/application-reviews/<%= item.id %>">Open decided application review<span class="visually-hidden"> for <%= item.name %></span></a></p><% } %>
     </li>
     <% } %>
   </ul>
-  <p class="reference">Approval for delivery is not delivery. Delivery to programs isn't built yet.</p>
+  <p class="reference">Approval for delivery is not delivery. Each row shows where its delivery stands; a held or failed delivery can be retried.</p>
   <% } %>
 
   <h2 id="review-questions">Questions awaiting DOC review</h2>
@@ -128,7 +129,7 @@
     </li>
     <% } %>
   </ul>
-  <p class="reference">Claiming reviews isn't built yet. Nothing in review has been sent to a program.</p>
+  <p class="reference">Claiming reviews isn't built yet. Nothing is delivered to a program until DOC review approves it.</p>
   <% } %>
 
   <% if (decidedQuestions.length) { %>
@@ -137,12 +138,13 @@
     <% for (const item of decidedQuestions) { %>
     <li class="staff-row">
       <h3 class="staff-row__name"><%= item.name %> · DOC <%= item.docNumber %></h3>
-      <p><span class="badge"><%= item.outcome %></span> <%= formatTime(item.decidedAt) %> by <%= item.reviewer %></p>
+      <p><span class="badge"><%= item.outcome %></span> <%= formatTime(item.decidedAt) %><% if (item.reviewer) { %> by <%= item.reviewer %><% } %></p>
+      <%- include("delivery-row", { item, retryPath: "reviews" }) %>
       <% if (item.canOpen) { %><p><a class="action-link" href="/staff/queue/<%= facility.id %>/reviews/<%= item.id %>">Open decided review<span class="visually-hidden"> for <%= item.name %></span></a></p><% } %>
     </li>
     <% } %>
   </ul>
-  <p class="reference">Approval for delivery is not delivery. Delivery to programs isn't built yet.</p>
+  <p class="reference">Approval for delivery is not delivery. Each row shows where its delivery stands; a held or failed delivery can be retried.</p>
   <% } %>
 
   <h2>Other work items</h2>

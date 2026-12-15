@@ -39,6 +39,8 @@ import { liveSession } from "../auth/database-store.js";
 import { loadSubmissionPermissions } from "../capabilities/effective.js";
 import { publishedListingWhere } from "../catalog/database-catalog.js";
 import { providerInteractions } from "../provider/representation.js";
+import { PARTICIPANT_DELIVERY_SELECT, participantDelivery } from "../delivery/rules.js";
+import { withdrawBeforeDelivery } from "../delivery/service.js";
 import { CONSENT_WINDOW_MS, applicationDigest, consentUsable, incompleteReasons } from "../applications/consent.js";
 import { answerMap, sameAnswers } from "./application-answers.js";
 import { PLANNING_FIELDS, PLANNING_KEYS, samePlanning, sameRelease } from "./planning-fields.js";
@@ -57,7 +59,7 @@ const draftDetail = {
   // The open approval (if any) and, once submitted, the review item's times and status (never who submitted it) with the
   // reviewer's decision (outcome, the reason written for the participant and the time; never who decided it).
   consents: { where: { status: "APPROVED" }, select: { id: true, approvedAt: true, expiresAt: true, draftRevision: true }, take: 1 },
-  reviewItem: { select: { submittedAt: true, reviewDueAt: true, status: true, decision: { select: { outcome: true, reason: true, decidedAt: true } } } },
+  reviewItem: { select: { submittedAt: true, reviewDueAt: true, status: true, decision: { select: { outcome: true, reason: true, decidedAt: true } }, ...PARTICIPANT_DELIVERY_SELECT } },
   // The correction of this (returned) version, if the participant already started one.
   correction: { select: { id: true } },
 };
@@ -72,7 +74,7 @@ const shaped = (row) => {
   if (!row) return null;
   const { formVersion, answers, consents, reviewItem, correction, ...draft } = row;
   const { questions, ...version } = formVersion;
-  return { ...draft, version, questions, saved: answerMap(answers), info: infoOf(draft), consent: consents?.[0] ?? null, review: reviewItem ?? null, correction: correction ?? null };
+  return { ...draft, version, questions, saved: answerMap(answers), info: infoOf(draft), consent: consents?.[0] ?? null, review: reviewItem ? { submittedAt: reviewItem.submittedAt, reviewDueAt: reviewItem.reviewDueAt, status: reviewItem.status, decision: reviewItem.decision ?? null, withdrawal: reviewItem.withdrawal ?? null, delivery: participantDelivery(reviewItem) } : null, correction: correction ?? null };
 };
 // The participant's reusable planning information, as the planning page and the copy read it.
 const PLANNING_SELECT = { ...Object.fromEntries(PLANNING_KEYS.map((key) => [key, true])), releaseDate: true, releaseDateCertainty: true, planningRevision: true, planningUpdatedAt: true };
@@ -534,6 +536,32 @@ export function createDatabaseApplicationStore(getClient) {
         await tx.applicationEvent.create({ data: { draftId, consentId: consent.id, accountId, actorId: accountId, kind: "APPROVED", occurredAt: now } });
         await touch(tx, tokenHash, now);
         return { status: "approved", draft: shaped(await findAny(tx, { id: draftId })) };
+      });
+    },
+
+    // Withdraw: the participant takes back an application that was entered into DOC review and has not been delivered.
+    // It locks what DOC review's decision and the delivery lock, in their order (see withdrawBeforeDelivery), so a
+    // withdrawal and a decision or delivery racing for one application have exactly one winner. Statuses: "withdrawn"
+    // (recorded), "already", "delivered" (too late), "decided" (DOC review returned or rejected it), "unsubmitted" (not
+    // yet in DOC review: use Make changes), "session" or "missing".
+    async withdraw({ tokenHash, accountId, draftId, clock }) {
+      return serializable(async (tx) => {
+        await lockSession(tx, tokenHash);
+        if (!await liveSession(tx, { tokenHash, accountId, now: clock.now() })) return { status: "session" };
+        if ((await lockOwnDraft(tx, accountId, draftId)).length !== 1) return { status: "missing" };
+        const current = await tx.participantApplicationDraft.findUnique({ where: { id: draftId }, select: { status: true } });
+        if (current.status !== "SUBMITTED" && current.status !== "RETURNED") return { status: "unsubmitted" };
+        // The review item and delivery locks are taken inside; the reading and the session check come after them.
+        let now = null;
+        const readNow = async () => {
+          const reading = readClock(clock).now;
+          if (!await liveSession(tx, { tokenHash, accountId, now: reading })) return null;
+          now = reading;
+          return reading;
+        };
+        const outcome = await withdrawBeforeDelivery(tx, { kind: "APPLICATION", draftId, accountId, readNow });
+        if (outcome.status === "withdrawn") await touch(tx, tokenHash, now);
+        return { ...outcome, draft: shaped(await findAny(tx, { id: draftId })) };
       });
     },
 
