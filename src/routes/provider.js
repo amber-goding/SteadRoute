@@ -90,10 +90,24 @@ export function providerRouter(auth, workspaces, config) {
   // is rechecked by the service on every read and action. Opening an item logs the access; acknowledging records receipt.
   const inbox = programPage("provider/inbox", "inbox", "Intake inbox");
   router.get("/programs/:programId/inbox", (req, res) => inbox(req, res));
-  router.get("/programs/:programId/inbox/:itemId", (req, res) => render(req, res, "provider/inbox-item", async (token) => ({
+  const deliveredPage = (req, res, extra = {}) => render(req, res, "provider/inbox-item", async (token) => ({
     pageTitle: "Delivered item", programId: req.params.programId, ...await workspaces.inboxItem(token, req.params.programId, req.params.itemId),
     csrfFor: (id) => actionToken(`provider-acknowledge-${id}`, token),
-  })));
+    replyToken: (id, seq) => actionToken(`provider-reply-${id}-${seq}`, token),
+  }), extra);
+  router.get("/programs/:programId/inbox/:itemId", (req, res) => deliveredPage(req, res));
+  router.post("/programs/:programId/inbox/:itemId/reply", express.urlencoded({ extended: false, limit: "26kb", parameterLimit: 6 }), async (req, res) => {
+    const token = sessionToken(req);
+    const { programId, itemId } = req.params;
+    if (!token || !sameSecret(req.body?.csrf, actionToken(`provider-reply-${itemId}-${req.body?.sequence}`, token))) throw notAvailable();
+    try {
+      await workspaces.submitReply({ token, programId, itemId, reply: req.body });
+      return res.redirect(303, `/provider/programs/${programId}/inbox/${itemId}#responses`);
+    } catch (error) {
+      if (!(error instanceof StaffProblem) || error.kind !== "changed") throw error;
+      return deliveredPage(req, res, { status: 409, replyError: error.message, typedReply: typeof req.body.body === "string" ? req.body.body : "" });
+    }
+  });
   router.post("/programs/:programId/inbox/:itemId/acknowledge", form, async (req, res) => {
     const token = sessionToken(req);
     const { programId, itemId } = req.params;

@@ -84,7 +84,10 @@ export function deliveryState(delivery, ack = null) {
 // (never who at the program handled it, or anything DOC reviewers wrote about it).
 export const PARTICIPANT_DELIVERY_SELECT = {
   withdrawal: { select: { withdrawnAt: true, stage: true } },
-  delivery: { select: { status: true, holdReason: true, deliveredAt: true, nextAttemptAt: true, inboxItem: { select: { acknowledgment: { select: { acknowledgedAt: true } } } } } },
+  delivery: { select: { status: true, holdReason: true, deliveredAt: true, nextAttemptAt: true, inboxItem: { select: { replies: {
+    where: { outcome: "Approved", deliveredAt: { not: null } }, orderBy: { sequence: "asc" },
+    select: { category: true, body: true, deliveredAt: true },
+  }, acknowledgment: { select: { acknowledgedAt: true } } } } } },
 };
 
 // A participant's view of one review item's delivery, from the item as read with PARTICIPANT_DELIVERY_SELECT plus status.
@@ -98,7 +101,7 @@ export function participantDelivery(review) {
   const ack = review.delivery?.inboxItem?.acknowledgment ?? null;
   const state = deliveryState(review.delivery, ack);
   return {
-    ...state, withdrawnAt: null, deliveredAt: review.delivery?.deliveredAt ?? null, acknowledgedAt: ack?.acknowledgedAt ?? null,
+    ...state, replies: review.delivery?.inboxItem?.replies ?? [], withdrawnAt: null, deliveredAt: review.delivery?.deliveredAt ?? null, acknowledgedAt: ack?.acknowledgedAt ?? null,
     nextAttemptAt: ["HELD", "PENDING"].includes(review.delivery?.status) ? review.delivery.nextAttemptAt : null,
     reason: review.delivery?.holdReason ? reasonText(review.delivery.holdReason, "participant") : null,
     canWithdraw: ["approved", "pending", "held", "failed"].includes(state.key),

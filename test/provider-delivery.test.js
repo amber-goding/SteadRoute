@@ -750,3 +750,57 @@ describe("provider delivery and the intake inbox (fictional accounts)", () => {
     }
   });
 });
+
+describe("program responses through DOC review", () => {
+  for (const application of [true, false]) it("gates, reviews and delivers a " + (application ? "waitlist update" : "question reply"), async t => {
+    const s = await scene(t);
+    let q;
+    if (application) q = await approvedApplication(s);
+    else {
+      await authorizeQuestionReview(s);
+      q = await queuedQuestion(s);
+      q.b = await station(s, s.officer);
+      await decideQuestion(q.b, q.item.id);
+    }
+    const delivery = await deliveryOf(s, application ? "applicationReviewItemId" : "inquiryReviewItemId", q.item.id);
+    const inbox = await inboxOf(s, delivery.id);
+    const actor = s.people.intake;
+    const message = "Please check the schedule next Monday. <b>Safe</b>";
+    const respond = (seq, who = actor, category = application ? "Waitlisted" : "Reply") =>
+      send(s.w, ITEM(inbox.id) + "/reply", who, { csrf: s.w.ptoken("reply", inbox.id + "-" + seq, who.session), sequence: String(seq), category, body: message, confirm: "yes" });
+    assert.equal((await respond(1)).status, 403);
+    await page(s.w, ITEM(inbox.id), actor);
+    await acknowledge(s, actor, inbox.id);
+    assert.match((await page(s.w, ITEM(inbox.id), actor)).html, /Send for DOC review/);
+    assert.equal((await respond(1, s.people.manager)).status, 403);
+    if (!application) assert.equal((await respond(1, actor, "Waitlisted")).status, 409);
+    const sent = await respond(1);
+    assert.equal(sent.status, 303, text(sent.html).slice(0, 200));
+    assert.equal((await respond(1)).status, 409);
+    const queue = "/staff/queue/" + SAGUARO;
+    const check = async (outcome) => {
+      const current = await s.db.providerReply.findFirstOrThrow({ where: { outcome: null } });
+      const path = queue + "/responses/" + current.id;
+      const decideReply = () => q.b.post(path, { csrf: actionToken("staff-reply-" + SAGUARO + "-" + current.id, q.b.cookie(DOC_SESSION)), outcome, reason: "Checked participant and program", confirm: "yes" });
+      const list = await q.b.get(queue);
+      assert.ok(list.html.includes(path), text(list.html).slice(0,300));
+      assert.ok(!list.html.includes("next Monday"));
+      assert.ok(!(await participantText(q.p)).includes("next Monday"));
+      assert.equal((await decideReply()).status, 403);
+      const open = await q.b.get(path);
+      assert.equal(open.status, 200);
+      assert.match(open.html, /next Monday.*&lt;b&gt;/);
+      assert.equal((await decideReply()).status, 200);
+      assert.equal((await decideReply()).status, 409);
+    };
+    await check("Returned");
+    assert.ok(!(await participantText(q.p)).includes("next Monday"));
+    assert.equal((await respond(1)).status, 409);
+    assert.equal((await respond(2)).status, 303);
+    await check("Approved");
+    const visible = await q.p.get("/participant");
+    assert.match(visible.html, /next Monday.*&lt;b&gt;/);
+    assert.ok(!visible.html.includes("Checked participant and program"));
+    assert.equal(await s.db.providerReplyOpen.count(), 2);
+  });
+});

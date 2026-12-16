@@ -341,11 +341,15 @@ export function createProviderWorkspaces({ db, passwordOnlyAccount, requireWorks
     async inboxItem(token, programId, itemId) {
       return atomic(token, async (tx, firstActor, firstNow, recheck) => {
         const opened = await openInboxItem(tx, { token, programId, itemId, firstActor, firstNow, recheck, contextOf: (t, a, n, p) => context(t, a, n, p, INTAKE) });
-        return { ...header(opened.program, opened.roles, opened.actor), item: opened.item, content: opened.content, withheld: opened.withheld, canAcknowledge: !!opened.canAcknowledge };
+        return { ...header(opened.program, opened.roles, opened.actor), replies: opened.replies ?? [], item: opened.item, content: opened.content, withheld: opened.withheld, canAcknowledge: !!opened.canAcknowledge };
       });
     },
 
     // The program's acknowledgment of receipt of one delivered item: once, with its time and who recorded it.
+    async submitReply({ token, programId, itemId, reply }) {
+      return atomic(token, (tx, firstActor, firstNow, recheck) =>
+        acknowledgeInboxItem(tx, { reply: reply ?? {}, token, programId, itemId, firstActor, firstNow, recheck, contextOf: (t, a, n, p) => context(t, a, n, p, INTAKE) }));
+    },
     async acknowledgeReceipt({ token, programId, itemId }) {
       return atomic(token, (tx, firstActor, firstNow, recheck) =>
         acknowledgeInboxItem(tx, { token, programId, itemId, firstActor, firstNow, recheck, contextOf: (t, a, n, p) => context(t, a, n, p, INTAKE) }));

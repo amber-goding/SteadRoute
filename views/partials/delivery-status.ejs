@@ -5,6 +5,13 @@
   const kindWord = noun === "question" ? "question" : "application";
 %>
 <% if (delivery) { %>
+<% for (const reply of delivery.replies ?? []) { %>
+  <article class="saved-list__item">
+    <strong>Program response · <%= reply.category %></strong>
+    <p class="question-text"><%= reply.body %></p>
+    <p class="reference">Delivered <%= fmt.dateTime(reply.deliveredAt) %></p>
+  </article>
+<% } %>
 <% if (delivery.key === "pending") { %>
     <p><strong>Delivery to the program is pending.</strong> It has not been delivered yet. SteadRoute checks again before it is delivered.</p>
 <% } else if (delivery.key === "approved") { %>

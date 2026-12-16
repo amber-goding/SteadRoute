@@ -6,6 +6,7 @@
   <p class="lede"><strong><%= facility.name %></strong> · Signed in as <%= name %></p>
   </div>
   <nav aria-label="Jump to work" class="workspace-links">
+    <% if (replies.length) { %><a href="#provider-responses">Program responses (<%= replies.length %>)</a><% } %>
     <a href="#approved-questions">Question submissions</a>
     <a href="#approved-applications">Application submissions</a>
     <a href="#review-applications">Review applications</a>
@@ -13,6 +14,21 @@
     <% if (decidedApplications.length) { %><a href="#decided-applications">Application decisions</a><% } %>
     <% if (decidedQuestions.length) { %><a href="#decided-questions">Question decisions</a><% } %>
   </nav>
+  <% if (replies.length) { %>
+  <section id="provider-responses">
+    <h2>Program responses</h2>
+    <ul class="saved-list">
+    <% for (const reply of replies) { const record = reply.inboxItem; %>
+      <li class="saved-list__item">
+        <strong><%= record.account.displayName %> · <%= record.account.docNumber %></strong>
+        <p><%= record.programLocation.program.name %> · <%= record.kind === "APPLICATION" ? "Application" : "Question" %></p>
+        <p>Review due <%= formatTime(reply.dueAt) %></p>
+        <a class="button button--secondary" href="/staff/queue/<%= facility.id %>/responses/<%= reply.id %>">Review response</a>
+      </li>
+    <% } %>
+    </ul>
+  </section>
+  <% } %>
   <% if (locals.notice) { %><p class="notice" id="queue-status" role="status" tabindex="-1" autofocus><%= notice %></p><% } %>
   <div class="notice">
     <p>Queue previews identify the work. They never show a participant's question, draft, application or attachment.</p>

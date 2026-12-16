@@ -51,7 +51,7 @@ import { deliveryState, reasonText } from "../delivery/rules.js";
 export { OUTCOME_LABELS, OUTCOMES, REASON_MAX, readReason };
 
 // Locks (these may wait), always in this order. The caller calls recheck() afterwards and judges everything again.
-async function lockReviewScope(tx, { participantId, draftId = null, itemId = null, actorId, facilityId, token }) {
+export async function lockReviewScope(tx, { participantId, draftId = null, itemId = null, actorId, facilityId, token }) {
   await tx.$queryRaw`
     SELECT account.id FROM accounts AS account JOIN participant_profiles AS profile ON profile.account_id = account.id
     WHERE account.id = ${participantId}::uuid FOR SHARE OF account, profile`;

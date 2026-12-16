@@ -43,6 +43,40 @@
 <% } else if (!withheld) { %>
   <p class="reference">Receipt was acknowledged <%= formatTime(item.status.at) %>.</p>
 <% } %>
+  <% if (!withheld && !canAcknowledge) { %>
+    <section id="responses">
+      <h2>Responses</h2>
+      <% if (locals.replyError) { %><p role="alert" class="error-summary"><%= replyError %></p><% } %>
+      <% for (const response of replies) { %>
+        <article class="saved-list__item">
+          <strong><%= response.category %> · <%= formatTime(response.queuedAt) %></strong>
+          <p class="question-text"><%= response.body %></p>
+          <p><%= response.outcome === "Approved" ? "Delivered to the participant" : response.outcome ?? "Waiting for DOC review" %> <%= formatTime(response.decidedAt) %></p>
+          <% if (response.reason) { %><p>Review reason: <%= response.reason %></p><% } %>
+        </article>
+      <% } %>
+      <% if (!replies.length || replies.at(-1).outcome) { const seq = replies.length + 1; %>
+        <form method="post" action="/provider/programs/<%= program.id %>/inbox/<%= item.id %>/reply">
+          <input type="hidden" name="csrf" value="<%= replyToken(item.id, seq) %>">
+          <input type="hidden" name="sequence" value="<%= seq %>">
+          <div class="field"><label for="category">Response type</label>
+            <select class="input" id="category" name="category">
+              <option>Reply</option>
+              <% if (item.kind === "APPLICATION") { %>
+                <option>Information requested</option><option>Under consideration</option><option>Waitlisted</option><option>Declined</option>
+              <% } %>
+            </select>
+          </div>
+          <div class="field"><label for="response-body">Message to the participant</label>
+            <p class="field__hint">Keep this about housing. Leave out personal contact details and private records. DOC will review the exact wording.</p>
+            <textarea class="input" id="response-body" name="body" rows="5" maxlength="2000" required><%= locals.typedReply ?? "" %></textarea>
+          </div>
+          <p><label><input type="checkbox" name="confirm" value="yes" required> I checked the recipient and wording.</label></p>
+          <button class="button button--primary">Send for DOC review</button>
+        </form>
+      <% } %>
+    </section>
+  <% } %>
   <p><a class="action-link" href="/provider/programs/<%= program.id %>/inbox">Back to the inbox</a></p>
   <%- include("../professional/session-controls") %>
 </section>

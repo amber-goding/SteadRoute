@@ -1,0 +1,27 @@
+<%- include("../partials/top") %>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <a href="/staff/queue/<%= facilityId %>#provider-responses">Back to the queue</a>
+  <h1>Review program response</h1>
+  <p class="lede">From <%= reply.inboxItem.programLocation.program.name %> to <%= reply.inboxItem.account.displayName %> · <%= reply.inboxItem.account.docNumber %></p>
+  <p>Review due <%= formatTime(reply.dueAt) %></p>
+  <article class="saved-list__item">
+    <strong><%= content.category %></strong>
+    <p class="question-text"><%= content.body %></p>
+  </article>
+  <form method="post" action="/staff/queue/<%= facilityId %>/responses/<%= reply.id %>">
+    <input type="hidden" name="csrf" value="<%= formToken('reply', facilityId + '-' + reply.id) %>">
+    <fieldset><legend>Review decision</legend>
+      <p><label><input type="radio" name="outcome" value="Approved" required> Approve and deliver to participant</label></p>
+      <p><label><input type="radio" name="outcome" value="Returned"> Return for correction</label></p>
+      <p><label><input type="radio" name="outcome" value="Rejected"> Reject</label></p>
+    </fieldset>
+    <div class="field">
+      <label for="reason">Reason the program will see</label>
+      <input class="input" id="reason" name="reason" required maxlength="500">
+    </div>
+    <p><label><input type="checkbox" name="confirm" value="yes" required> I checked the recipient, communication rules, disclosure and completeness.</label></p>
+    <button class="button button--primary">Record decision</button>
+  </form>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

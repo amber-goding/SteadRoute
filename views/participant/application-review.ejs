@@ -72,7 +72,7 @@
     <p>A DOC reviewer approved your application for delivery on <%= fmt.dateTime(decision.decidedAt) %>. Approval for delivery is not delivery, and it doesn't mean the program has accepted you.</p>
 <%- include("../partials/delivery-status", { noun: "application" }) %>
     <p><strong>Reviewer's note:</strong> <span class="question-text"><%= decision.reason %></span></p>
-    <p>This application no longer changes here. The program's response isn't available in SteadRoute yet.</p>
+    <p>The answers you submitted are locked. Reviewed program responses appear here.</p>
   </section>
 <%- include("../partials/withdraw-form", { noun: "application" }) %>
   <p class="question-private"><%= delivery && ["delivered", "acknowledged"].includes(delivery.key) ? "DOC reviewers at your facility can read this application as part of review. The program received the version you approved." : "DOC reviewers at your facility can read this application as part of review. The program can't see it until it is delivered." %></p>

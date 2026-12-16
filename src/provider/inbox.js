@@ -14,6 +14,7 @@
 // the participant approved. Never the live profile, a private draft, another application, the DOC number, DOC review
 // notes or the reviewer's reason. The snapshot is shown only if it still matches the digest the participant consented to.
 // Acknowledging receipt is a separate, immutable record; it is not a reply, an admission decision or an offer.
+import { reviewDueAt } from "../inquiries/consent.js";
 import { changed, denied, idPattern } from "../staff/common.js";
 import { lockSession } from "../staff/transaction.js";
 import { coversProgram } from "./representation.js";
@@ -117,12 +118,16 @@ export async function openInboxItem(tx, { token, programId, itemId, firstActor, 
       recordType: "PROVIDER_INBOX_ITEM", recordId: row.id, action: "OPENED_BY_PROVIDER", occurredAt: now,
     },
   });
-  return { ...base, withheld: false, content: present(row), canAcknowledge: !row.acknowledgment };
+  const replies = await tx.providerReply.findMany({
+    where: { inboxItemId: row.id }, orderBy: { sequence: "asc" },
+    select: { sequence: true, category: true, body: true, queuedAt: true, outcome: true, reason: true, decidedAt: true },
+  });
+  return { ...base, replies, withheld: false, content: present(row), canAcknowledge: !row.acknowledgment };
 }
 
 // Records the program's acknowledgment of receipt, once, with the time. Needs the same current intake authority as
 // opening, and the actor's own earlier logged opening of this exact item: receipt is acknowledged by someone who read it.
-export async function acknowledgeInboxItem(tx, { token, programId, itemId, firstActor, firstNow, recheck, contextOf }) {
+export async function acknowledgeInboxItem(tx, { reply, token, programId, itemId, firstActor, firstNow, recheck, contextOf }) {
   if (!idPattern.test(itemId)) throw denied();
   const first = await contextOf(tx, firstActor, firstNow, programId);
   if (!intakeGrant(first.grants, first.program)) throw denied();
@@ -140,9 +145,23 @@ export async function acknowledgeInboxItem(tx, { token, programId, itemId, first
     select: { id: true, kind: true, contentDigest: true, content: true, programLocationId: true, formVersionId: true, acknowledgment: { select: { acknowledgedAt: true, acknowledgedBy: { select: { displayName: true } } } } },
   });
   if (!row) throw denied();
-  if (row.acknowledgment) return { status: "already", applicant: labelOf(row), kind: row.kind, acknowledgedAt: row.acknowledgment.acknowledgedAt, by: row.acknowledgment.acknowledgedBy.displayName };
+  if (reply && (!row.acknowledgment || snapshotDigest(row) !== row.contentDigest)) throw denied();
+  if (!reply && row.acknowledgment) return { status: "already", applicant: labelOf(row), kind: row.kind, acknowledgedAt: row.acknowledgment.acknowledgedAt, by: row.acknowledgment.acknowledgedBy.displayName };
   const opened = await tx.sensitiveAccessEvent.count({ where: { actorId: actor.id, recordType: "PROVIDER_INBOX_ITEM", recordId: row.id, action: "OPENED_BY_PROVIDER" } });
   if (opened === 0) throw changed("Open and read the delivered item before acknowledging receipt. Nothing was recorded.");
+  if (reply) {
+    const location = await tx.programLocation.findUnique({ where: { id: row.programLocationId } });
+    if (location?.participationStatus !== "PARTICIPATING") throw changed("Communication with this program is paused.");
+    const last = await tx.providerReply.findFirst({ where: { inboxItemId: itemId }, orderBy: { sequence: "desc" } });
+    const sequence = (last?.sequence ?? 0) + 1;
+    if ((last && !last.outcome) || reply.sequence !== String(sequence)) throw changed("The conversation changed. Reopen the item to see the latest response.");
+    const categories = row.kind === "INQUIRY" ? ["Reply"] : ["Reply", "Information requested", "Under consideration", "Waitlisted", "Declined"];
+    const body = typeof reply.body === "string" ? reply.body.trim() : "";
+    if (!body || body.length > 2000 || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(body) || reply.confirm !== "yes" || !categories.includes(reply.category)) {
+      throw changed("Choose an available response, enter up to 2,000 characters and confirm the message.");
+    }
+    return tx.providerReply.create({ data: { inboxItemId: itemId, sequence, category: reply.category, body, senderAssignmentId: grant.id, queuedAt: now, dueAt: reviewDueAt(now) }, select: { id: true } });
+  }
   await tx.providerReceiptAcknowledgment.create({ data: { inboxItemId: row.id, acknowledgedById: actor.id, assignmentId: grant.id, acknowledgedAt: now } });
   return { status: "acknowledged", applicant: labelOf(row), kind: row.kind, acknowledgedAt: now };
 }

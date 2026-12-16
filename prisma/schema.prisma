@@ -788,6 +788,9 @@ model ParticipantAccessCode {
 /// CHECK: ACTIVE/SUSPENDED need granted_at; SUSPENDED needs suspended_at;
 ///        REVOKED needs revoked_at; effective_until follows effective_from.
 model AccessAssignment {
+  sentReplies ProviderReply[] @relation("ReplySender")
+  reviewedReplies ProviderReply[] @relation("ReplyReviewer")
+  replyOpens ProviderReplyOpen[]
   id                    String           @id @default(uuid(7)) @db.Uuid
   accountId             String           @map("account_id") @db.Uuid
   accountCategory       AccountCategory  @default(PROFESSIONAL) @map("account_category")
@@ -2706,7 +2709,42 @@ model ProviderDeliveryAttempt {
 /// CHECKs: the digest is 64 hex characters; an application names its form version and a question does not.
 /// Triggers: inserted only by a delivery that is still undelivered and not withdrawn, for that delivery's participant,
 ///         program-location, kind and digest; never updated or deleted.
+model ProviderReply {
+  id String @id @default(uuid(7)) @db.Uuid
+  inboxItemId String @map("inbox_item_id") @db.Uuid
+  sequence Int
+  category String @db.VarChar(24)
+  body String @db.VarChar(2000)
+  senderAssignmentId String @map("sender_assignment_id") @db.Uuid
+  queuedAt DateTime @map("queued_at") @db.Timestamptz(3)
+  dueAt DateTime @map("due_at") @db.Timestamptz(3)
+  outcome String? @db.VarChar(16)
+  reason String? @db.VarChar(500)
+  reviewerAssignmentId String? @map("reviewer_assignment_id") @db.Uuid
+  decidedAt DateTime? @map("decided_at") @db.Timestamptz(3)
+  deliveredAt DateTime? @map("delivered_at") @db.Timestamptz(3)
+  inboxItem ProviderInboxItem @relation(fields:[inboxItemId], references:[id], onDelete:Restrict)
+  sender AccessAssignment @relation("ReplySender", fields:[senderAssignmentId], references:[id], onDelete:Restrict)
+  reviewer AccessAssignment? @relation("ReplyReviewer", fields:[reviewerAssignmentId], references:[id], onDelete:Restrict)
+  opens ProviderReplyOpen[]
+  @@unique([inboxItemId, sequence])
+  @@index([outcome, dueAt])
+  @@map("provider_replies")
+}
+
+model ProviderReplyOpen {
+  id String @id @default(uuid(7)) @db.Uuid
+  replyId String @map("reply_id") @db.Uuid
+  assignmentId String @map("assignment_id") @db.Uuid
+  openedAt DateTime @map("opened_at") @db.Timestamptz(3)
+  reply ProviderReply @relation(fields:[replyId], references:[id], onDelete:Restrict)
+  assignment AccessAssignment @relation(fields:[assignmentId], references:[id], onDelete:Restrict)
+  @@index([replyId, assignmentId])
+  @@map("provider_reply_opens")
+}
+
 model ProviderInboxItem {
+  replies ProviderReply[]
   id                String          @id @default(uuid(7)) @db.Uuid
   deliveryId        String          @unique @map("delivery_id") @db.Uuid
   kind              DeliveryKind

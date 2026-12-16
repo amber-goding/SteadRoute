@@ -1,3 +1,4 @@
+import { createReplyReviews, facilityReplies } from "./reply-reviews.js";
 import { examplesForFacility } from "./queue-examples.js";
 import { StaffProblem, changed, denied, holds, idPattern, reasonText, stateOf } from "./common.js";
 import { createRunner } from "./transaction.js";
@@ -118,6 +119,7 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
     ...createApplicationSubmissions({ read, atomic, catalogClock }),
     ...createInquiryReviews({ read, atomic, delivery }),
     ...createApplicationReviews({ read, atomic, delivery }),
+    ...createReplyReviews(atomic),
     // The scheduled sweep: attempts every delivery that is due (new, held and waiting, or backing off after an error).
     deliverDue: (options) => delivery.deliverDue(options),
     ...createReviewAuthority({ atomic }),
@@ -151,6 +153,7 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
           ...await facilityApplications(tx, facilityId, now),
           ...await facilityReviews(tx, actor, facilityId, now),
           ...await facilityApplicationReviews(tx, actor, facilityId, now),
+          replies: await facilityReplies(tx, actor, facilityId, now),
         };
       });
     },

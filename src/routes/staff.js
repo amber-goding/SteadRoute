@@ -64,6 +64,31 @@ export function staffRouter(auth, workspaces, config) {
   const queuePage = (req, res, extra) => render(req, res, "staff/queue",
     async (token) => ({ pageTitle: "COIII facility queue", ...await workspaces.queue(token, req.params.facilityId) }), extra);
   router.get("/queue/:facilityId", (req, res) => queuePage(req, res));
+  const replyPath = "/queue/:facilityId/responses/:id";
+  router.get(replyPath, async (req, res) => {
+    const { facilityId, id } = req.params;
+    try {
+      return await render(req, res, "staff/provider-response", async token => ({
+        pageTitle: "Review program response", facilityId,
+        ...await workspaces.reviewReply({ token, facilityId, id }),
+      }));
+    } catch (error) {
+      if (!(error instanceof StaffProblem) || error.kind !== "changed") throw error;
+      return queuePage(req, res, { status: 409, notice: error.message });
+    }
+  });
+  router.post(replyPath, decisionForm, async (req, res) => {
+    const token = sessionToken(req);
+    const { facilityId, id } = req.params;
+    if (!token || !sameSecret(req.body?.csrf, actionToken(`staff-reply-${facilityId}-${id}`, token))) throw notAvailable();
+    try {
+      const result = await workspaces.reviewReply({ token, facilityId, id, decision: req.body ?? {} });
+      return queuePage(req, res, { notice: result.outcome === "Approved" ? "Response delivered to the participant." : "Decision recorded. The participant did not receive this response." });
+    } catch (error) {
+      if (!(error instanceof StaffProblem) || error.kind !== "changed") throw error;
+      return queuePage(req, res, { status: 409, notice: error.message });
+    }
+  });
 
   // Submitting a participant-approved question into DOC review. The URL names a candidate facility and approval; the
   // service re-checks the COIII's coverage of the participant's current facility and every submission gate.
