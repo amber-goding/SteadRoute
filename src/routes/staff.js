@@ -64,6 +64,26 @@ export function staffRouter(auth, workspaces, config) {
   const queuePage = (req, res, extra) => render(req, res, "staff/queue",
     async (token) => ({ pageTitle: "COIII facility queue", ...await workspaces.queue(token, req.params.facilityId) }), extra);
   router.get("/queue/:facilityId", (req, res) => queuePage(req, res));
+  const offerPath = "/queue/:facilityId/offers/:id";
+  router.get(offerPath, (req, res) => render(req, res, "staff/offer", async token => ({
+    pageTitle: "Housing offer", facilityId: req.params.facilityId,
+    ...await workspaces.offerTask({ token, facilityId: req.params.facilityId, id: req.params.id }),
+  })));
+  const offerForm = express.urlencoded({ extended: false, limit: "32kb", parameterLimit: 15 });
+  for (const action of ["decide", "placement"]) {
+    router.post(offerPath + "/" + action, offerForm, async (req, res) => {
+      const token = sessionToken(req);
+      const { facilityId, id } = req.params;
+      if (!token || !sameSecret(req.body?.csrf, actionToken(`staff-offer-${action}-${facilityId}-${id}`, token))) throw notAvailable();
+      try {
+        const notice = await workspaces.offerTask({ token, facilityId, id, action, body: req.body });
+        return queuePage(req, res, { notice });
+      } catch (error) {
+        if (!(error instanceof StaffProblem) || error.kind !== "changed") throw error;
+        return queuePage(req, res, { status: 409, notice: error.message });
+      }
+    });
+  }
   const replyPath = "/queue/:facilityId/responses/:id";
   router.get(replyPath, async (req, res) => {
     const { facilityId, id } = req.params;

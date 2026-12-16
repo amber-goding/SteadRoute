@@ -14,6 +14,7 @@ import { describe, it } from "node:test";
 import { ids } from "../prisma/seed-data.js";
 import { actionToken } from "../src/auth/browser-tokens.js";
 import { tokenDigest } from "../src/auth/secrets.js";
+import { postOfferReminders } from "../src/delivery/offers.js";
 import { createDeliveryService } from "../src/delivery/service.js";
 import { createDatabaseApplicationStore } from "../src/participant/application-store.js";
 import { createDatabaseInquiryStore } from "../src/participant/inquiry-store.js";
@@ -802,5 +803,71 @@ describe("program responses through DOC review", () => {
     assert.match(visible.html, /next Monday.*&lt;b&gt;/);
     assert.ok(!visible.html.includes("Checked participant and program"));
     assert.equal(await s.db.providerReplyOpen.count(), 2);
+  });
+});
+describe("versioned housing offers", () => {
+  for (const kind of ["Proceed", "Decline", "Question"]) it("reviews " + kind + " on the exact offer and protects placement", async t => {
+    const s = await scene(t);
+    const { b, p, draftId, item } = await approvedApplication(s);
+    const delivered = await deliveryOf(s, "applicationReviewItemId", item.id);
+    const inbox = await inboxOf(s, delivered.id);
+    const actor = s.people.intake;
+    await page(s.w, ITEM(inbox.id), actor);
+    await acknowledge(s, actor, inbox.id);
+    const queue = "/staff/queue/" + SAGUARO;
+    const offer = async seq => {
+      const sent = await send(s.w, ITEM(inbox.id) + "/reply", actor, {
+        csrf: s.w.ptoken("reply", inbox.id + "-" + seq, actor.session), sequence: String(seq),
+        category: "Offer", body: "$175 each week", conditions: "Intake meeting", arrival: "Front office at 10", deadline: "2030-09-11T12:00", confirm: "yes",
+      });
+      assert.equal(sent.status,303,text(sent.html).slice(0,250));
+      const r = await s.db.providerReply.findFirstOrThrow({ where: { outcome: null } });
+      const path = queue + "/responses/" + r.id;
+      assert.match((await b.get(path)).html, /Front office at 10/);
+      assert.equal((await b.post(path, { csrf: actionToken("staff-reply-" + SAGUARO + "-" + r.id, b.cookie(DOC_SESSION)), outcome: "Approved", reason: "Reviewed terms", confirm: "yes" })).status,200);
+      return r.id;
+    };
+    const base = "/participant/applications/" + draftId;
+    const answer = (id, revision = "0") => p.post(base + "/offer", { csrf: actionToken("application:offer:" + draftId + ":" + id + ":" + revision, p.cookie(PARTICIPANT_SESSION)), offerId: id, revision, kind, question: kind === "Question" ? "Will the bus stop nearby?" : "", confirm: "yes" });
+    const first = await offer(1);
+    const review = await p.get(base + "/review");
+    assert.match(review.html, /Record response for review/);
+    const id = await offer(2);
+    if (kind === "Question") {
+      const end = Date.parse("2030-09-11T12:00-07:00");
+      for (const [hours, expected] of [[49,0],[48,1],[48,0],[24,1],[0,1],[0,0]]) {
+        assert.equal(await postOfferReminders(s.db, new Date(end - hours * HOUR)), expected);
+      }
+      assert.equal(await s.db.offerReminder.count({ where: { offerId:first } }),0);
+    }
+    assert.equal((await answer(first)).status,409);
+    await s.db.programLocation.update({ where: { id: CANYON_LOCATION }, data: { applicationsEnabled: false } });
+    const acted = await answer(id);
+    assert.equal(acted.status,303,text(acted.html).slice(0,260));
+    assert.equal((await answer(id)).status,409);
+    assert.doesNotMatch((await page(s.w,ITEM(inbox.id),actor)).html,/Participant chose/);
+    const r = await s.db.offerResponse.findFirstOrThrow();
+    const path = queue + "/offers/" + r.id;
+    const post = (action, fields) => b.post(path + "/" + action, { csrf: actionToken("staff-offer-" + action + "-" + SAGUARO + "-" + r.id,b.cookie(DOC_SESSION)),confirm:"yes",...fields });
+    assert.ok((await b.get(queue)).html.includes(path));
+    assert.equal((await b.get(path)).status,200);
+    const plan = { participant:"yes",provider:"yes",external:"yes",authorization:"External step documented privately",transport:"Pending",cost:"Unconfirmed",arrival:"10 am",arrangements:"Confirm a ride",revision:"0" };
+    assert.equal((await post("placement",plan)).status,403);
+    assert.equal((await post("decide",{outcome:"Approved",reason:"Reviewed obligations"})).status,200);
+    assert.ok((await page(s.w,ITEM(inbox.id),actor)).html.includes("Participant chose " + kind));
+    assert.equal(await s.db.placementEvent.count(),0);
+    if (kind !== "Proceed") {
+      assert.equal((await post("placement",plan)).status,403);
+      return;
+    }
+    assert.match((await b.get(path)).html,/Record coordinated placement/);
+    assert.equal((await post("placement",{...plan,external:"no"})).status,409);
+    assert.equal((await post("placement",plan)).status,200);
+    assert.equal((await post("placement",plan)).status,409);
+    const visible = await participantText(p);
+    assert.match(visible,/Transportation: Pending/);
+    assert.ok(!visible.includes(plan.authorization));
+    assert.equal((await post("placement",{...plan,transport:"Arranged",revision:"1"})).status,200);
+    assert.match(await participantText(p),/Transportation: Arranged/);
   });
 });

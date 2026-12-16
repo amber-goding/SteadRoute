@@ -1,0 +1,29 @@
+<section id="offer">
+  <h2>Current housing offer</h2>
+  <p class="question-text"><%= offer.body %></p>
+  <%- include("../partials/offer-terms", { offer }) %>
+  <% const expired = offer.deadline && offer.deadline <= offerNow;
+     const decision = offer.responses.find(r => r.kind === "Decline" || (r.kind === "Proceed" && r.outcome === "Approved")); %>
+  <% if (decision) { %>
+    <p><%= decision.kind === "Decline" ? "You declined this offer. Your decision is recorded even while DOC reviews the notification." : "You chose to proceed. Check the coordination details above or ask your COIII about next steps." %></p>
+  <% } else if (offer.responses.some(r => !r.outcome)) { %>
+    <p>Your response is waiting for DOC review.</p>
+  <% } else { %>
+    <% if (expired) { %><p role="status">The deadline passed. Ask the program to confirm availability with a new offer.</p><% } %>
+    <p>Proceed tells the program you want to move forward. It does not confirm placement or release. Your other applications stay open.</p>
+    <form method="post" action="/participant/applications/<%= draft.id %>/offer">
+      <input type="hidden" name="csrf" value="<%= offerToken(offer) %>">
+      <input type="hidden" name="offerId" value="<%= offer.id %>">
+      <input type="hidden" name="revision" value="<%= offer.responses.length %>">
+      <fieldset><legend>How would you like to respond?</legend>
+        <% if (!expired) { %><p><label><input type="radio" name="kind" value="Proceed" required> Proceed</label></p><% } %>
+        <p><label><input type="radio" name="kind" value="Decline" required> Decline this offer now</label></p>
+        <p><label><input type="radio" name="kind" value="Question"> Ask a question</label></p>
+        <label for="offer-question">Question only. Leave blank for Proceed or Decline.</label>
+        <textarea class="input" name="question" id="offer-question" maxlength="1000" rows="3"></textarea>
+      </fieldset>
+      <p><label><input name="confirm" type="checkbox" required value="yes"> I approve this exact response for the program named on this application after DOC review.</label></p>
+      <button class="button button--primary">Record response for review</button>
+    </form>
+  <% } %>
+</section>

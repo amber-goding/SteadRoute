@@ -14,6 +14,7 @@
 // the participant approved. Never the live profile, a private draft, another application, the DOC number, DOC review
 // notes or the reviewer's reason. The snapshot is shown only if it still matches the digest the participant consented to.
 // Acknowledging receipt is a separate, immutable record; it is not a reply, an admission decision or an offer.
+import { currentOffer, fixedTerms, offerFields, deliveredResponses } from "../delivery/offers.js";
 import { reviewDueAt } from "../inquiries/consent.js";
 import { changed, denied, idPattern } from "../staff/common.js";
 import { lockSession } from "../staff/transaction.js";
@@ -52,13 +53,14 @@ export async function inboxList(tx, program) {
     where: { programLocation: { programId: program.id } },
     orderBy: [{ deliveredAt: "desc" }, { id: "desc" }],
     select: {
+      replies: { orderBy: { sequence: "desc" }, take: 1, select: { category: true, outcome: true } },
       id: true, kind: true, deliveredAt: true, contentDigest: true, content: true, programLocationId: true, formVersionId: true,
       acknowledgment: { select: { acknowledgedAt: true } },
       programLocation: { select: { location: { select: { city: true, state: true } } } },
     },
   });
   const shape = (row) => ({
-    id: row.id, applicant: labelOf(row), deliveredAt: row.deliveredAt, status: statusOf(row),
+    latest: row.replies[0] ?? null, id: row.id, applicant: labelOf(row), deliveredAt: row.deliveredAt, status: statusOf(row),
     location: `${row.programLocation.location.city}, ${row.programLocation.location.state}`,
   });
   const group = (kind) => {
@@ -120,7 +122,7 @@ export async function openInboxItem(tx, { token, programId, itemId, firstActor, 
   });
   const replies = await tx.providerReply.findMany({
     where: { inboxItemId: row.id }, orderBy: { sequence: "asc" },
-    select: { sequence: true, category: true, body: true, queuedAt: true, outcome: true, reason: true, decidedAt: true },
+    select: { sequence: true, ...fixedTerms, responses: deliveredResponses, reminders: { orderBy: { hours: "asc" }, take: 1, select: { hours: true } }, queuedAt: true, outcome: true, reason: true, decidedAt: true },
   });
   return { ...base, replies, withheld: false, content: present(row), canAcknowledge: !row.acknowledgment };
 }
@@ -155,12 +157,14 @@ export async function acknowledgeInboxItem(tx, { reply, token, programId, itemId
     const last = await tx.providerReply.findFirst({ where: { inboxItemId: itemId }, orderBy: { sequence: "desc" } });
     const sequence = (last?.sequence ?? 0) + 1;
     if ((last && !last.outcome) || reply.sequence !== String(sequence)) throw changed("The conversation changed. Reopen the item to see the latest response.");
-    const categories = row.kind === "INQUIRY" ? ["Reply"] : ["Reply", "Information requested", "Under consideration", "Waitlisted", "Declined"];
+    const categories = row.kind === "INQUIRY" ? ["Reply"] : ["Reply", "Information requested", "Under consideration", "Waitlisted", "Declined", "Offer", "Offer withdrawn"];
     const body = typeof reply.body === "string" ? reply.body.trim() : "";
     if (!body || body.length > 2000 || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(body) || reply.confirm !== "yes" || !categories.includes(reply.category)) {
       throw changed("Choose an available response, enter up to 2,000 characters and confirm the message.");
     }
-    return tx.providerReply.create({ data: { inboxItemId: itemId, sequence, category: reply.category, body, senderAssignmentId: grant.id, queuedAt: now, dueAt: reviewDueAt(now) }, select: { id: true } });
+    const fields = offerFields(reply, now);
+    if (reply.category === "Offer withdrawn" && (await currentOffer(tx, itemId))?.category !== "Offer") throw changed("There is no current offer to withdraw.");
+    return tx.providerReply.create({ data: { ...fields, inboxItemId: itemId, sequence, category: reply.category, body, senderAssignmentId: grant.id, queuedAt: now, dueAt: reviewDueAt(now) }, select: { id: true } });
   }
   await tx.providerReceiptAcknowledgment.create({ data: { inboxItemId: row.id, acknowledgedById: actor.id, assignmentId: grant.id, acknowledgedAt: now } });
   return { status: "acknowledged", applicant: labelOf(row), kind: row.kind, acknowledgedAt: now };

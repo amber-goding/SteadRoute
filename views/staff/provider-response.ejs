@@ -6,6 +6,7 @@
   <p>Review due <%= formatTime(reply.dueAt) %></p>
   <article class="saved-list__item">
     <strong><%= content.category %></strong>
+    <%- include("../partials/offer-terms", { offer: content }) %>
     <p class="question-text"><%= content.body %></p>
   </article>
   <form method="post" action="/staff/queue/<%= facilityId %>/responses/<%= reply.id %>">

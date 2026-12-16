@@ -1,0 +1,10 @@
+<% if (offer?.category === "Offer") { %>
+  <% if (offer.reminders?.length) { %>
+    <p class="notice">Deadline reminder: <%= offer.reminders[0].hours ? offer.reminders[0].hours + " hours before the response deadline" : "Deadline passed. Availability needs confirmation." %></p>
+  <% } %>
+  <dl class="profile-facts">
+    <div class="profile-facts__row"><dt>Conditions</dt><dd><%= offer.conditions %></dd></div>
+    <div class="profile-facts__row"><dt>Arrival</dt><dd><%= offer.arrival %></dd></div>
+    <div class="profile-facts__row"><dt>Response deadline</dt><dd><%= offer.deadline ? new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Phoenix" }).format(offer.deadline) + " MST" : "No deadline given" %></dd></div>
+  </dl>
+<% } %>

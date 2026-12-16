@@ -258,6 +258,10 @@ ${example ? `<p id="example-status">${escapeHtml(example.message)}</p>` : ""}
 <li>Choose <strong>Open delivered application</strong>. You see only the delivered version: the information the participant confirmed and the answers. Opening it is logged.</li>
 <li>Choose <strong>Acknowledge receipt</strong>. This records the time the program received it. It is not a reply, an admission decision or an offer.</li>
 <li>Choose <strong>Participant</strong> and open <strong>My workspace</strong>: the application shows <strong>Delivered · Program acknowledged receipt</strong> with both times. Choose <strong>DOC workstation</strong> to see the same status.</li>
+<li>In <strong>Intake</strong>, reopen the delivered application. Select <strong>Offer</strong> under Response type. Expand Offer details, fill in conditions and arrival, write the terms, check the confirmation and choose <strong>Send for DOC review</strong>.</li>
+<li>In the <strong>DOC workstation</strong> queue, refresh and choose <strong>Review response</strong>. Approve, give a reason, confirm and record.</li>
+<li>In <strong>Participant</strong>, open My workspace, View application, then <strong>Proceed</strong>. Confirm and record the response.</li>
+<li>In <strong>DOC workstation</strong>, refresh and choose <strong>Review offer response</strong>. Approve delivery to intake. Only after the fictional coordination steps, choose <strong>Coordinate placement</strong>. Record transportation as Pending and check My workspace for the next step.</li>
 </ol>
 <p>Everything is fictional and nothing is sent to anyone.</p>
 </main></body></html>`);

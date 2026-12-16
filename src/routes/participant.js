@@ -203,6 +203,7 @@ export function participantRouter(auth, config, enrollment, saved, inquiries = N
     router.post("/applications/:draftId/review", readForm, async (req, res) => reply(req, res)(await applications.approve(req, req.params.draftId, req.body)));
     router.post("/applications/:draftId/changes", readForm, async (req, res) => reply(req, res)(await applications.makeChanges(req, req.params.draftId, req.body)));
     // Withdraw an application that is in DOC review or approved for delivery and not yet delivered.
+    router.post("/applications/:draftId/offer", readApplicationForm, async (req, res) => reply(req, res)(await applications.answerOffer(req, req.params.draftId, req.body)));
     router.post("/applications/:draftId/withdraw", readForm, async (req, res) => reply(req, res)(await applications.withdraw(req, req.params.draftId, req.body)));
     router.post("/applications/:draftId/correct", readForm, async (req, res) => reply(req, res)(await applications.correct(req, req.params.draftId, req.body)));
     // The participant's own reusable planning information.

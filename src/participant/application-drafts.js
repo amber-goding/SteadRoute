@@ -148,6 +148,8 @@ export const reviewPath = (id) => `/participant/applications/${id}/review`;
 export const changesPath = (id) => `/participant/applications/${id}/changes`;
 export const correctPath = (id) => `/participant/applications/${id}/correct`;
 export const withdrawPath = (id) => `/participant/applications/${id}/withdraw`;
+import { latestOffer } from "../delivery/offers.js";
+const offerAction = (draftId, offerId, revision) => `application:offer:${draftId}:${offerId}:${revision}`;
 const withdrawAction = (draftId) => `application:withdraw:${draftId}`;
 // The Make changes form's action name: the application and the exact approval the page showed.
 const changesAction = (draftId, consentId) => `application:changes:${draftId}:${consentId}`;
@@ -327,6 +329,9 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
       changesCsrf: draft.consent && (stage === "approved" || stage === "expired") ? actionToken(changesAction(draft.id, draft.consent.id), who.token) : null,
       draftUrl: draftPath(draft.id), informationUrl: informationPath(draft.id), changesUrl: changesPath(draft.id), readOnly: true,
       // Delivery status after DOC approval, and the one control that takes the application back while it isn't delivered.
+      offer: latestOffer(draft.review?.delivery?.replies ?? []),
+      offerNow: now,
+      offerToken: (offer) => actionToken(offerAction(draft.id, offer.id, offer.responses.length), who.token),
       delivery: draft.review?.delivery ?? null,
       withdrawUrl: canWithdraw(draft, stage) ? withdrawPath(draft.id) : null,
       withdrawCsrf: canWithdraw(draft, stage) ? actionToken(withdrawAction(draft.id), who.token) : null,
@@ -683,6 +688,31 @@ export function createApplicationDrafts({ store, auth, catalog, cookies, logger 
 
     // Withdraw an application that is in DOC review or approved for delivery and has not been delivered. Withdrawal after
     // delivery is not available here. Delivery and withdrawal lock the same rows, so exactly one of them wins a race.
+    async answerOffer(req, draftId, body) {
+      const who = await current(req);
+      if (!who || who.ended) return signedOut(who, WITHDRAW_ENDED, true);
+      if (!isId(draftId)) return notFound();
+      const { offerId, revision, kind } = body ?? {};
+      const draft = await store.getDraft(who.accountId, draftId);
+      if (!draft) return notFound();
+      const profile = await visible(draft.programLocationId);
+      const error = (code, message) => reviewPage(who, draft, profile, code, { notice: { kind: "error", message } });
+      if (!isId(offerId) || typeof revision !== "string" || !sameSecret(text(body.csrf), actionToken(offerAction(draftId, offerId, revision), who.token))) {
+        return error(403, "Open the offer again to verify your response.");
+      }
+      const question = typeof body.question === "string" ? body.question.trim() : "";
+      if (!["Proceed", "Decline", "Question"].includes(kind) || body.confirm !== "yes" ||
+        (kind === "Question" ? !question || question.length > 1000 || question.includes("\0") : !!question)) {
+        return error(400, "Confirm one choice. Only include a message when asking a question (up to 1,000 characters).");
+      }
+      const status = await store.answerOffer({ accountId: who.accountId, tokenHash: tokenDigest(who.token), draftId, offerId, revision, kind, question, clock });
+      if (status === "session") return sessionEnded("Your session ended. No response was saved.");
+      if (status === "overdue") return error(409, "The deadline passed. Ask the program to confirm availability.");
+      if (status === "paused") return error(409, "Communication is paused. Contact your COIII.");
+      if (status !== "saved") return error(409, "Your offer or response changed. Check the latest version.");
+      return { kind: "redirect", location: reviewPath(draftId) + "#offer" };
+    },
+
     async withdraw(req, draftId, body) {
       const who = await current(req);
       if (!who || who.ended) return signedOut(who, WITHDRAW_ENDED, true);

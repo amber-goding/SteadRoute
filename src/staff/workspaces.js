@@ -1,3 +1,5 @@
+import { postOfferReminders } from "../delivery/offers.js";
+import { offerQueue, offerService } from "./offers.js";
 import { createReplyReviews, facilityReplies } from "./reply-reviews.js";
 import { examplesForFacility } from "./queue-examples.js";
 import { StaffProblem, changed, denied, holds, idPattern, reasonText, stateOf } from "./common.js";
@@ -120,8 +122,13 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
     ...createInquiryReviews({ read, atomic, delivery }),
     ...createApplicationReviews({ read, atomic, delivery }),
     ...createReplyReviews(atomic),
+    ...offerService(atomic),
     // The scheduled sweep: attempts every delivery that is due (new, held and waiting, or backing off after an error).
-    deliverDue: (options) => delivery.deliverDue(options),
+    async deliverDue(options) {
+      const counts = await delivery.deliverDue(options);
+      await postOfferReminders(db, clock());
+      return counts;
+    },
     ...createReviewAuthority({ atomic }),
     ...createApplicationReviewAuthority({ atomic }),
 
@@ -153,6 +160,7 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
           ...await facilityApplications(tx, facilityId, now),
           ...await facilityReviews(tx, actor, facilityId, now),
           ...await facilityApplicationReviews(tx, actor, facilityId, now),
+          offers: await offerQueue(tx, actor, facilityId, now),
           replies: await facilityReplies(tx, actor, facilityId, now),
         };
       });

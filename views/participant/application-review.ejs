@@ -71,6 +71,7 @@
     <h2 class="question-status__title" id="application-stage"><%= delivery ? delivery.label : stageLabels["review-approved"] %></h2>
     <p>A DOC reviewer approved your application for delivery on <%= fmt.dateTime(decision.decidedAt) %>. Approval for delivery is not delivery, and it doesn't mean the program has accepted you.</p>
 <%- include("../partials/delivery-status", { noun: "application" }) %>
+<% if (locals.offer?.category === "Offer") { %><%- include("offer") %><% } %>
     <p><strong>Reviewer's note:</strong> <span class="question-text"><%= decision.reason %></span></p>
     <p>The answers you submitted are locked. Reviewed program responses appear here.</p>
   </section>

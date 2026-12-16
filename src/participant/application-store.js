@@ -35,6 +35,8 @@
 // approval before anything can be edited. Approval and Make changes lock the application row FOR UPDATE, as facility
 // staff submission does, so whichever completes first wins and the other sees the result. Once approved, the answers
 // and information are locked by the database as well, and a submitted application never changes here.
+import { currentOffer } from "../delivery/offers.js";
+import { reviewDueAt } from "../inquiries/consent.js";
 import { liveSession } from "../auth/database-store.js";
 import { loadSubmissionPermissions } from "../capabilities/effective.js";
 import { publishedListingWhere } from "../catalog/database-catalog.js";
@@ -544,6 +546,33 @@ export function createDatabaseApplicationStore(getClient) {
     // withdrawal and a decision or delivery racing for one application have exactly one winner. Statuses: "withdrawn"
     // (recorded), "already", "delivered" (too late), "decided" (DOC review returned or rejected it), "unsubmitted" (not
     // yet in DOC review: use Make changes), "session" or "missing".
+    async answerOffer({ tokenHash, accountId, draftId, clock, offerId, revision, kind, question }) {
+      return serializable(async tx => {
+        await lockSession(tx, tokenHash);
+        if (!await liveSession(tx, { tokenHash, accountId, now: clock.now() })) return "session";
+        if (!(await lockOwnDraft(tx, accountId, draftId)).length) return "changed";
+        const item = await tx.providerInboxItem.findFirst({
+          where: { accountId, kind: "APPLICATION", delivery: { applicationReviewItem: { draftId, accountId } } },
+          select: { id: true, programLocationId: true },
+        });
+        if (!item) return "changed";
+        await tx.$queryRaw`SELECT id FROM provider_inbox_items WHERE id=${item.id}::uuid FOR UPDATE`;
+        await tx.$queryRaw`SELECT id FROM provider_replies WHERE inbox_item_id=${item.id}::uuid FOR SHARE`;
+        const now = clock.now();
+        if (!await liveSession(tx, { tokenHash, accountId, now })) return "session";
+        const active = await currentOffer(tx, item.id);
+        if (active?.category !== "Offer" || active.id !== offerId) return "changed";
+        const previous = await tx.offerResponse.findMany({ where: { offerId }, select: { kind: true, outcome: true } });
+        if (String(previous.length) !== revision || previous.some(r => r.kind === "Decline" ||
+          (r.kind === "Proceed" && r.outcome === "Approved") || !r.outcome)) return "changed";
+        if (kind === "Proceed" && active.deadline && active.deadline <= now) return "overdue";
+        if (kind !== "Decline" && !(await providerInteractions(tx, item.programLocationId, now))?.available) return "paused";
+        await tx.offerResponse.create({ data: { offerId, kind, question: kind === "Question" ? question : null, respondedAt: now, dueAt: reviewDueAt(now) } });
+        await touch(tx, tokenHash, now);
+        return "saved";
+      });
+    },
+
     async withdraw({ tokenHash, accountId, draftId, clock }) {
       return serializable(async (tx) => {
         await lockSession(tx, tokenHash);

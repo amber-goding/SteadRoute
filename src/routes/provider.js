@@ -96,7 +96,7 @@ export function providerRouter(auth, workspaces, config) {
     replyToken: (id, seq) => actionToken(`provider-reply-${id}-${seq}`, token),
   }), extra);
   router.get("/programs/:programId/inbox/:itemId", (req, res) => deliveredPage(req, res));
-  router.post("/programs/:programId/inbox/:itemId/reply", express.urlencoded({ extended: false, limit: "26kb", parameterLimit: 6 }), async (req, res) => {
+  router.post("/programs/:programId/inbox/:itemId/reply", express.urlencoded({ extended: false, limit: "40kb", parameterLimit: 10 }), async (req, res) => {
     const token = sessionToken(req);
     const { programId, itemId } = req.params;
     if (!token || !sameSecret(req.body?.csrf, actionToken(`provider-reply-${itemId}-${req.body?.sequence}`, token))) throw notAvailable();

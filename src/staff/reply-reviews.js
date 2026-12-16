@@ -1,3 +1,4 @@
+import { fixedTerms, offerEvents } from "../delivery/offers.js";
 import { changed, denied, idPattern, reasonText } from "./common.js";
 import { participantAt } from "./inquiry-submissions.js";
 import { reviewAuthority } from "./review-authority.js";
@@ -48,7 +49,7 @@ export function createReplyReviews(atomic) {
         const access = { replyId: id, assignmentId: grant.assignmentId };
         if (!decision) {
           await tx.providerReplyOpen.create({ data: { ...access, openedAt: now } });
-          const content = await tx.providerReply.findUniqueOrThrow({ where: { id }, select: { body: true, category: true } });
+          const content = await tx.providerReply.findUniqueOrThrow({ where: { id }, select: fixedTerms });
           return { reply, content };
         }
         if (!await tx.providerReplyOpen.count({ where: access })) throw denied();
@@ -62,6 +63,14 @@ export function createReplyReviews(atomic) {
         if (approved && (place.participationStatus !== "PARTICIPATING" ||
           !(await programRepresentatives(tx, place.program, now)).some(person => person.accountId === reply.sender.accountId && person.roles.includes("INTAKE_STAFF")))) {
           throw changed("The sender no longer has active intake access or the program is paused. Check access before approving.");
+        }
+        const version = await tx.providerReply.findUniqueOrThrow({ where: { id }, select: { inboxItemId: true, category: true, deadline: true } });
+        if (approved && version.category === "Offer" && version.deadline && version.deadline <= now) throw changed("This offer deadline has passed. Return it for an updated offer.");
+        if (approved && offerEvents.includes(version.category)) {
+          // A replacement changes the active version. Coordination always rechecks the latest delivered version.
+          if (await tx.offerResponse.count({ where: { offer: { inboxItemId: version.inboxItemId }, outcome: null } })) {
+            throw changed("Review the outstanding participant response before changing the offer.");
+          }
         }
         const result = await tx.providerReply.updateMany({ where: { id, outcome: null }, data: {
           outcome, reason, reviewerAssignmentId: grant.assignmentId, decidedAt: now, deliveredAt: approved ? now : null,

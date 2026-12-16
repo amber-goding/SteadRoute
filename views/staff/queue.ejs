@@ -6,6 +6,7 @@
   <p class="lede"><strong><%= facility.name %></strong> · Signed in as <%= name %></p>
   </div>
   <nav aria-label="Jump to work" class="workspace-links">
+    <% if (offers.length) { %><a href="#offer-work">Offers and placement (<%= offers.length %>)</a><% } %>
     <% if (replies.length) { %><a href="#provider-responses">Program responses (<%= replies.length %>)</a><% } %>
     <a href="#approved-questions">Question submissions</a>
     <a href="#approved-applications">Application submissions</a>
@@ -14,6 +15,22 @@
     <% if (decidedApplications.length) { %><a href="#decided-applications">Application decisions</a><% } %>
     <% if (decidedQuestions.length) { %><a href="#decided-questions">Question decisions</a><% } %>
   </nav>
+  <% if (offers.length) { %>
+  <section id="offer-work">
+    <h2>Offers and placement</h2>
+    <ul class="saved-list">
+    <% for (const task of offers) { const item = task.offer.inboxItem; const event = task.placements[0]; %>
+      <li class="saved-list__item">
+        <strong><%= item.account.displayName %> · <%= item.account.docNumber %></strong>
+        <p><%= item.programLocation.program.name %></p>
+        <% if (event) { %><p class="notice"><strong>Transportation: <%= event.transport %></strong> · <%= event.assignment.account.displayName %></p>
+        <% } else if (!task.outcome) { %><p>Review due <%= formatTime(task.dueAt) %></p><% } %>
+        <a class="button button--secondary" href="/staff/queue/<%= facility.id %>/offers/<%= task.id %>"><%= !task.outcome ? "Review offer response" : event ? "Manage transportation" : "Coordinate placement" %></a>
+      </li>
+    <% } %>
+    </ul>
+  </section>
+  <% } %>
   <% if (replies.length) { %>
   <section id="provider-responses">
     <h2>Program responses</h2>

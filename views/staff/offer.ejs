@@ -1,0 +1,49 @@
+<%- include("../partials/top") %>
+<section class="measure" data-professional-session data-expires-in="<%= expiresIn %>" data-warning-ms="<%= warningMs %>" data-session-expiry-url="/professional">
+  <% const item = task.offer.inboxItem; const base = "/staff/queue/" + facilityId; const path = base + "/offers/" + task.id; %>
+  <a href="<%= base %>#offer-work">Back to facility queue</a>
+  <h1><%= task.outcome ? "Placement coordination" : "Review offer response" %></h1>
+  <p class="lede"><%= item.account.displayName %> · <%= item.account.docNumber %> · <%= item.programLocation.program.name %></p>
+  <p class="question-text"><%= response.offer.body %></p>
+  <%- include("../partials/offer-terms", { offer: response.offer }) %>
+  <p><strong><%= response.kind %></strong> · <%= formatTime(response.respondedAt) %></p>
+  <% if (response.question) { %><p class="question-text"><%= response.question %></p><% } %>
+  <% if (!current) { %><p class="notice">The offer changed. Review the latest version and coordinate any earlier placement separately.</p>
+  <% } else if (expired && !prior) { %><p class="notice">Deadline passed. The provider must reconfirm availability before placement.</p><% } %>
+  <% if (!task.outcome) { %>
+  <form method="post" action="<%= path %>/decide">
+    <input type="hidden" name="csrf" value="<%= formToken('offer-decide', facilityId + '-' + task.id) %>">
+    <fieldset><legend>Review the notification to intake</legend>
+      <p><label><input type="radio" name="outcome" value="Approved" required> Approve and deliver</label></p>
+      <p><label><input type="radio" name="outcome" value="Returned"> Return for correction</label></p>
+      <p><label><input type="radio" name="outcome" value="Rejected"> Reject</label></p>
+    </fieldset>
+    <label class="field">Reason shown to participant<input class="input" name="reason" maxlength="500" required></label>
+    <p><label><input name="confirm" value="yes" type="checkbox" required> I checked the offer, recipient, consent and disclosure rules.</label></p>
+    <button class="button button--primary">Record review</button>
+  </form>
+  <% } else if (task.outcome === "Approved" && response.kind === "Proceed" && current && (prior || !expired)) { %>
+  <form method="post" action="<%= path %>/placement">
+    <input type="hidden" name="csrf" value="<%= formToken('offer-placement', facilityId + '-' + task.id) %>">
+    <input type="hidden" name="revision" value="<%= prior?.revision ?? 0 %>">
+    <% if (!prior) { %>
+      <h2>Confirm coordination</h2>
+      <p>Record steps already completed outside SteadRoute. This action cannot authorize release.</p>
+      <p><label><input type="checkbox" required name="participant" value="yes"> Coordinated with participant</label></p>
+      <p><label><input type="checkbox" required name="provider" value="yes"> Confirmed availability and arrival with provider</label></p>
+      <p><label><input type="checkbox" required name="external" value="yes"> Applicable external approvals complete</label></p>
+      <label class="field">External approval reference or explanation<input class="input" name="authorization" maxlength="500" required></label>
+    <% } else { %><p>Current owner: <%= task.placements[0].assignment.account.displayName %>. Saving takes responsibility for this plan.</p><% } %>
+    <h2>Transportation</h2>
+    <p>The participant can read these details.</p>
+    <label class="field">Status<select class="input" name="transport"><% for (const value of ["Pending","Arranged","Completed"]) { %><option <%= value === prior?.transport ? "selected" : "" %>><%= value %></option><% } %></select></label>
+    <% for (const [key, label, limit] of [["arrangements","Arrangements and outstanding needs",500],["cost","Cost or what remains unknown",120],["arrival","Arrival and timing conflicts",300]]) { %>
+      <label class="field"><%= label %><input class="input" name="<%= key %>" value="<%= prior?.[key] ?? '' %>" maxlength="<%= limit %>" required></label>
+    <% } %>
+    <p><label><input name="confirm" type="checkbox" required value="yes"> I take responsibility for this plan.</label></p>
+    <button class="button button--primary"><%= prior ? "Update transportation" : "Record coordinated placement" %></button>
+  </form>
+  <% } %>
+  <%- include("../professional/session-controls") %>
+</section>
+<%- include("../partials/bottom") %>

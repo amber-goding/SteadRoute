@@ -788,6 +788,9 @@ model ParticipantAccessCode {
 /// CHECK: ACTIVE/SUSPENDED need granted_at; SUSPENDED needs suspended_at;
 ///        REVOKED needs revoked_at; effective_until follows effective_from.
 model AccessAssignment {
+  responseReviews OfferResponse[]
+  responseOpens OfferResponseOpen[]
+  placements PlacementEvent[]
   sentReplies ProviderReply[] @relation("ReplySender")
   reviewedReplies ProviderReply[] @relation("ReplyReviewer")
   replyOpens ProviderReplyOpen[]
@@ -2709,7 +2712,71 @@ model ProviderDeliveryAttempt {
 /// CHECKs: the digest is 64 hex characters; an application names its form version and a question does not.
 /// Triggers: inserted only by a delivery that is still undelivered and not withdrawn, for that delivery's participant,
 ///         program-location, kind and digest; never updated or deleted.
+model OfferResponse {
+  id String @id @default(uuid(7)) @db.Uuid
+  offerId String @map("offer_id") @db.Uuid
+  kind String @db.VarChar(16)
+  question String? @db.VarChar(1000)
+  respondedAt DateTime @map("responded_at") @db.Timestamptz(3)
+  dueAt DateTime @map("due_at") @db.Timestamptz(3)
+  reviewerId String? @map("reviewer_id") @db.Uuid
+  decidedAt DateTime? @map("decided_at") @db.Timestamptz(3)
+  outcome String? @db.VarChar(16)
+  reason String? @db.VarChar(500)
+  deliveredAt DateTime? @map("delivered_at") @db.Timestamptz(3)
+  offer ProviderReply @relation(fields:[offerId], references:[id], onDelete:Restrict)
+  reviewer AccessAssignment? @relation(fields:[reviewerId], references:[id], onDelete:Restrict)
+  opens OfferResponseOpen[]
+  placements PlacementEvent[]
+  @@index([offerId, respondedAt])
+  @@index([outcome, dueAt])
+  @@map("offer_responses")
+}
+
+model OfferResponseOpen {
+  id String @id @default(uuid(7)) @db.Uuid
+  responseId String @map("response_id") @db.Uuid
+  assignmentId String @map("assignment_id") @db.Uuid
+  openedAt DateTime @map("opened_at") @db.Timestamptz(3)
+  response OfferResponse @relation(fields:[responseId], references:[id], onDelete:Restrict)
+  assignment AccessAssignment @relation(fields:[assignmentId], references:[id], onDelete:Restrict)
+  @@index([responseId, assignmentId])
+  @@map("offer_response_opens")
+}
+
+model PlacementEvent {
+  id String @id @default(uuid(7)) @db.Uuid
+  responseId String @map("response_id") @db.Uuid
+  assignmentId String @map("assignment_id") @db.Uuid
+  recordedAt DateTime @map("recorded_at") @db.Timestamptz(3)
+  authorization String @db.VarChar(500)
+  transport String @db.VarChar(16)
+  arrangements String @db.VarChar(500)
+  cost String @db.VarChar(120)
+  arrival String @db.VarChar(300)
+  revision Int
+  response OfferResponse @relation(fields:[responseId], references:[id], onDelete:Restrict)
+  assignment AccessAssignment @relation(fields:[assignmentId], references:[id], onDelete:Restrict)
+  @@unique([responseId, revision])
+  @@map("placement_events")
+}
+
+model OfferReminder {
+  offerId String @map("offer_id") @db.Uuid
+  hours Int
+  dueAt DateTime @map("due_at") @db.Timestamptz(3)
+  postedAt DateTime @map("posted_at") @db.Timestamptz(3)
+  offer ProviderReply @relation(fields:[offerId], references:[id], onDelete:Restrict)
+  @@id([offerId,hours])
+  @@map("offer_reminders")
+}
+
 model ProviderReply {
+  reminders OfferReminder[]
+  conditions String? @db.VarChar(500)
+  arrival String? @db.VarChar(500)
+  deadline DateTime? @db.Timestamptz(3)
+  responses OfferResponse[]
   id String @id @default(uuid(7)) @db.Uuid
   inboxItemId String @map("inbox_item_id") @db.Uuid
   sequence Int

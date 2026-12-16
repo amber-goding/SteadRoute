@@ -7,8 +7,22 @@
 <% if (delivery) { %>
 <% for (const reply of delivery.replies ?? []) { %>
   <article class="saved-list__item">
-    <strong>Program response · <%= reply.category %></strong>
+    <% const historicalOffer = reply.category === "Offer" && reply !== delivery.replies.findLast(r => ["Offer","Offer withdrawn","Declined"].includes(r.category)); %>
+    <strong>Program response · <%= historicalOffer ? "Earlier offer" : reply.category %></strong>
+    <% if (historicalOffer) { %><p>This offer is no longer current. Check with your COIII about any earlier arrangements.</p><% } %>
     <p class="question-text"><%= reply.body %></p>
+    <%- include("offer-terms", { offer: historicalOffer ? { ...reply, reminders: [] } : reply }) %>
+    <% for (const action of reply.responses ?? []) { %>
+      <p><strong>Your response: <%= action.kind %></strong> · <%= action.deliveredAt ? "Delivered to the program" : action.outcome ?? "In DOC review" %></p>
+      <% if (action.question) { %><p class="question-text"><%= action.question %></p><% } %>
+      <% if (action.reason) { %><p>Review reason: <%= action.reason %></p><% } %>
+      <% for (const plan of action.placements) { %>
+        <div class="notice"><strong>Placement coordinated · Transportation: <%= plan.transport %></strong>
+          <p><%= plan.arrangements %></p><p>Cost: <%= plan.cost %></p><p>Arrival: <%= plan.arrival %></p>
+          <p>DOC makes the release decision.</p>
+        </div>
+      <% } %>
+    <% } %>
     <p class="reference">Delivered <%= fmt.dateTime(reply.deliveredAt) %></p>
   </article>
 <% } %>

@@ -51,6 +51,13 @@
         <article class="saved-list__item">
           <strong><%= response.category %> · <%= formatTime(response.queuedAt) %></strong>
           <p class="question-text"><%= response.body %></p>
+          <%- include("../partials/offer-terms", { offer: response }) %>
+          <% for (const answer of response.responses) { %>
+            <div class="notice"><strong>Participant chose <%= answer.kind %> · <%= formatTime(answer.deliveredAt) %></strong>
+              <% if (answer.question) { %><p class="question-text"><%= answer.question %></p><% } %>
+              <% if (answer.kind === "Proceed") { %><p>Coordinate arrival with DOC. Placement still requires confirmation.</p><% } %>
+            </div>
+          <% } %>
           <p><%= response.outcome === "Approved" ? "Delivered to the participant" : response.outcome ?? "Waiting for DOC review" %> <%= formatTime(response.decidedAt) %></p>
           <% if (response.reason) { %><p>Review reason: <%= response.reason %></p><% } %>
         </article>
@@ -63,10 +70,19 @@
             <select class="input" id="category" name="category">
               <option>Reply</option>
               <% if (item.kind === "APPLICATION") { %>
-                <option>Information requested</option><option>Under consideration</option><option>Waitlisted</option><option>Declined</option>
+                <option>Information requested</option><option>Under consideration</option><option>Waitlisted</option><option>Declined</option><option>Offer</option><option>Offer withdrawn</option>
               <% } %>
             </select>
           </div>
+          <% if (item.kind === "APPLICATION") { %>
+          <details class="saved-list__item">
+            <summary>Offer details · required for an offer</summary>
+            <p>Choose Offer above. Enter terms in the message below. A revised or extended offer needs a new review and response. Choose Offer withdrawn to retract an offer through review.</p>
+            <label class="field">Conditions (enter None if there are none)<input name="conditions" maxlength="500" class="input"></label>
+            <label class="field">Arrival date, time and instructions<input name="arrival" maxlength="500" class="input"></label>
+            <label class="field">Optional deadline in Phoenix time (MST)<input type="datetime-local" name="deadline" class="input"></label>
+          </details>
+          <% } %>
           <div class="field"><label for="response-body">Message to the participant</label>
             <p class="field__hint">Keep this about housing. Leave out personal contact details and private records. DOC will review the exact wording.</p>
             <textarea class="input" id="response-body" name="body" rows="5" maxlength="2000" required><%= locals.typedReply ?? "" %></textarea>
