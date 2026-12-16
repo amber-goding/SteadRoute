@@ -85,7 +85,7 @@ export function deliveryState(delivery, ack = null) {
 import { fixedTerms, participantResponses } from "./offers.js";
 export const PARTICIPANT_DELIVERY_SELECT = {
   withdrawal: { select: { withdrawnAt: true, stage: true } },
-  delivery: { select: { status: true, holdReason: true, deliveredAt: true, nextAttemptAt: true, inboxItem: { select: { replies: {
+  delivery: { select: { status: true, holdReason: true, deliveredAt: true, nextAttemptAt: true, inboxItem: { select: { id: true, withdrawal: { select: { requestedAt: true, closedAt: true, deliveredAt: true, acknowledgedAt: true } }, replies: {
     where: { outcome: "Approved", deliveredAt: { not: null } }, orderBy: { sequence: "asc" },
     select: { id: true, ...fixedTerms, deliveredAt: true, responses: participantResponses, reminders: { orderBy: { hours: "asc" }, take: 1, select: { hours: true } } },
   }, acknowledgment: { select: { acknowledgedAt: true } } } } } },
@@ -101,12 +101,15 @@ export function participantDelivery(review) {
   if (review.status !== "APPROVED_FOR_DELIVERY") return null;
   const ack = review.delivery?.inboxItem?.acknowledgment ?? null;
   const state = deliveryState(review.delivery, ack);
+  const { id: inboxId, withdrawal: request } = review.delivery?.inboxItem ?? {};
   return {
     ...state, ...(review.delivery?.inboxItem?.replies?.length ? { label: "Program response · " + review.delivery.inboxItem.replies.at(-1).category } : {}),
     replies: review.delivery?.inboxItem?.replies ?? [], withdrawnAt: null, deliveredAt: review.delivery?.deliveredAt ?? null, acknowledgedAt: ack?.acknowledgedAt ?? null,
     nextAttemptAt: ["HELD", "PENDING"].includes(review.delivery?.status) ? review.delivery.nextAttemptAt : null,
     reason: review.delivery?.holdReason ? reasonText(review.delivery.holdReason, "participant") : null,
-    canWithdraw: ["approved", "pending", "held", "failed"].includes(state.key),
+    inboxId, request,
+    ...(request ? { label: request.closedAt ? "Withdrawal complete" : request.acknowledgedAt ? "Withdrawal acknowledged" : request.deliveredAt ? "Withdrawal delivered" : "Withdrawal requested" } : {}),
+    canWithdraw: (Boolean(inboxId) && !request) || ["approved", "pending", "held", "failed"].includes(state.key),
   };
 }
 

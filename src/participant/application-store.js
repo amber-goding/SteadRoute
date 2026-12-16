@@ -218,7 +218,7 @@ export function createDatabaseApplicationStore(getClient) {
     }
   }
   // The participant's current version for a program (or a given row): see CURRENT.
-  const findActive = (client, where) => client.participantApplicationDraft.findFirst({ where: { AND: [where, CURRENT] }, select: draftDetail });
+  const findActive = (client, where) => client.participantApplicationDraft.findFirst({ where: { AND: [where, CURRENT], closedAt: null }, select: draftDetail });
   // One of the participant's own rows, whatever its status (history included). Callers pass the owner in `where`.
   const findAny = (client, where) => client.participantApplicationDraft.findFirst({ where, select: draftDetail });
 
@@ -560,6 +560,7 @@ export function createDatabaseApplicationStore(getClient) {
         await tx.$queryRaw`SELECT id FROM provider_replies WHERE inbox_item_id=${item.id}::uuid FOR SHARE`;
         const now = clock.now();
         if (!await liveSession(tx, { tokenHash, accountId, now })) return "session";
+        if (await tx.deliveryWithdrawal.count({ where: { inboxItemId: item.id } })) return "changed";
         const active = await currentOffer(tx, item.id);
         if (active?.category !== "Offer" || active.id !== offerId) return "changed";
         const previous = await tx.offerResponse.findMany({ where: { offerId }, select: { kind: true, outcome: true } });
@@ -573,7 +574,7 @@ export function createDatabaseApplicationStore(getClient) {
       });
     },
 
-    async withdraw({ tokenHash, accountId, draftId, clock }) {
+    async withdraw({ inboxId, tokenHash, accountId, draftId, clock }) {
       return serializable(async (tx) => {
         await lockSession(tx, tokenHash);
         if (!await liveSession(tx, { tokenHash, accountId, now: clock.now() })) return { status: "session" };
@@ -588,8 +589,8 @@ export function createDatabaseApplicationStore(getClient) {
           now = reading;
           return reading;
         };
-        const outcome = await withdrawBeforeDelivery(tx, { kind: "APPLICATION", draftId, accountId, readNow });
-        if (outcome.status === "withdrawn") await touch(tx, tokenHash, now);
+        const outcome = await withdrawBeforeDelivery(tx, { kind: "APPLICATION", draftId, accountId, readNow, inboxId });
+        if (["requested", "withdrawn"].includes(outcome.status)) await touch(tx, tokenHash, now);
         return { ...outcome, draft: shaped(await findAny(tx, { id: draftId })) };
       });
     },

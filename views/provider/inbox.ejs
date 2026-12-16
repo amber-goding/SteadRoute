@@ -21,7 +21,7 @@
     <% for (const item of group.data.items) { %>
     <li class="staff-row">
       <p><strong><%= item.applicant %></strong> · <%= item.location %></p>
-      <p><span class="badge"><%= item.status.label %></span> Delivered <%= formatTime(item.deliveredAt) %><% if (item.status.at) { %> · Acknowledged <%= formatTime(item.status.at) %><% } %></p>
+      <p><% if (item.withdrawal) { %><strong><%= item.withdrawal.acknowledgedAt ? "Withdrawal acknowledged" : "Withdrawal notice" %></strong> · <% } %><span class="badge"><%= item.status.label %></span> Delivered <%= formatTime(item.deliveredAt) %><% if (item.status.at) { %> · Acknowledged <%= formatTime(item.status.at) %><% } %></p>
       <% if (item.latest) { %><p><strong><%= item.latest.category %></strong> · <%= item.latest.outcome ?? "Waiting for DOC review" %></p><% } %>
       <p><a class="action-link" href="/provider/programs/<%= program.id %>/inbox/<%= item.id %>">Open delivered <%= group.noun %><span class="visually-hidden"> from <%= item.applicant %></span></a></p>
     </li>

@@ -32,6 +32,7 @@ export function offerService(atomic) {
         const where = { id, ...participantScope(facilityId) };
         const first = await tx.offerResponse.findFirst({ where, select: overview });
         if (!first) throw denied();
+        await tx.$queryRaw`SELECT id FROM provider_inbox_items WHERE id=${first.offer.inboxItemId}::uuid FOR SHARE`;
         await tx.$queryRaw`SELECT id FROM provider_replies WHERE inbox_item_id=${first.offer.inboxItemId}::uuid FOR SHARE`;
         await tx.$queryRaw`SELECT id FROM offer_responses WHERE id=${id}::uuid FOR UPDATE`;
         await lockReviewScope(tx, { participantId: first.offer.inboxItem.accountId, actorId: initial.id, facilityId, token });
@@ -49,7 +50,8 @@ export function offerService(atomic) {
           placements: { orderBy: { revision: "desc" }, take: 1 },
         } });
         const active = await currentOffer(tx, task.offer.inboxItemId);
-        const current = active?.id === task.offerId;
+        const withdrawing = await tx.deliveryWithdrawal.count({ where: { inboxItemId: task.offer.inboxItemId } });
+        const current = active?.id === task.offerId && (!withdrawing || response.placements.length > 0);
         const expired = !!active?.deadline && active.deadline <= now;
         const prior = response.placements[0];
         if (!action) return { task, response, current, expired, prior };

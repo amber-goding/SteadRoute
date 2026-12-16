@@ -9,6 +9,21 @@
     <div class="profile-facts__row"><dt>Delivered</dt><dd><%= formatTime(item.deliveredAt) %></dd></div>
     <div class="profile-facts__row"><dt>Status</dt><dd><%= item.status.label %><% if (item.status.at) { %> · <%= formatTime(item.status.at) %><% } %></dd></div>
   </dl>
+<% if (item.withdrawal && !withheld) { const stamp = item.withdrawal.deliveredAt.toISOString(); %>
+  <section class="notice">
+    <h2>Withdrawal notice</h2>
+    <p>The participant has requested withdrawal. Please acknowledge and coordinate closure with DOC.</p>
+    <% if (item.withdrawal.acknowledgedAt) { %>
+      <strong>Withdrawal acknowledged <%= formatTime(item.withdrawal.acknowledgedAt) %></strong>
+    <% } else { %>
+      <form method="post" action="/provider/programs/<%= program.id %>/inbox/<%= item.id %>/withdrawal">
+        <input type="hidden" name="stamp" value="<%= stamp %>">
+        <input type="hidden" name="csrf" value="<%= noticeToken(item.id, stamp) %>">
+        <button type="submit" class="button">Acknowledge withdrawal</button>
+      </form>
+    <% } %>
+  </section>
+<% } %>
 <% if (withheld) { %>
   <p class="notice" role="alert">This delivered item no longer matches the version the participant approved, so it isn't shown. Nothing was changed. Contact SteadRoute staff.</p>
 <% } else if (content.kind === "INQUIRY") { %>
@@ -62,7 +77,7 @@
           <% if (response.reason) { %><p>Review reason: <%= response.reason %></p><% } %>
         </article>
       <% } %>
-      <% if (!replies.length || replies.at(-1).outcome) { const seq = replies.length + 1; %>
+      <% if (!item.withdrawal && (!replies.length || replies.at(-1).outcome)) { const seq = replies.length + 1; %>
         <form method="post" action="/provider/programs/<%= program.id %>/inbox/<%= item.id %>/reply">
           <input type="hidden" name="csrf" value="<%= replyToken(item.id, seq) %>">
           <input type="hidden" name="sequence" value="<%= seq %>">

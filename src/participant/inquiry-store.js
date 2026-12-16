@@ -351,7 +351,7 @@ export function createDatabaseInquiryStore(getClient) {
     // Withdraw: the participant takes back a question that was entered into DOC review and has not been delivered. See
     // withdrawBeforeDelivery (src/delivery/service.js) for the locks and the statuses: "withdrawn", "already", "delivered",
     // "decided", plus "unsubmitted" (not yet in DOC review: use Make changes), "session" and "missing".
-    async withdraw({ tokenHash, accountId, draftId, clock }) {
+    async withdraw({ inboxId, tokenHash, accountId, draftId, clock }) {
       return serializable(async (tx) => {
         await lockSession(tx, tokenHash);
         if (!await liveSession(tx, { tokenHash, accountId, now: clock.now() })) return { status: "session" };
@@ -366,8 +366,8 @@ export function createDatabaseInquiryStore(getClient) {
           now = reading;
           return reading;
         };
-        const outcome = await withdrawBeforeDelivery(tx, { kind: "INQUIRY", draftId, accountId, readNow });
-        if (outcome.status === "withdrawn") await touch(tx, tokenHash, now);
+        const outcome = await withdrawBeforeDelivery(tx, { kind: "INQUIRY", draftId, accountId, readNow, inboxId });
+        if (["requested", "withdrawn"].includes(outcome.status)) await touch(tx, tokenHash, now);
         return { ...outcome, draft: shaped(await tx.participantInquiryDraft.findUnique({ where: { id: draftId }, select: questionFields })) };
       });
     },

@@ -93,6 +93,7 @@ export function providerRouter(auth, workspaces, config) {
   const deliveredPage = (req, res, extra = {}) => render(req, res, "provider/inbox-item", async (token) => ({
     pageTitle: "Delivered item", programId: req.params.programId, ...await workspaces.inboxItem(token, req.params.programId, req.params.itemId),
     csrfFor: (id) => actionToken(`provider-acknowledge-${id}`, token),
+    noticeToken: (id, stamp) => actionToken(`provider-withdrawal-${id}-${stamp}`, token),
     replyToken: (id, seq) => actionToken(`provider-reply-${id}-${seq}`, token),
   }), extra);
   router.get("/programs/:programId/inbox/:itemId", (req, res) => deliveredPage(req, res));
@@ -107,6 +108,14 @@ export function providerRouter(auth, workspaces, config) {
       if (!(error instanceof StaffProblem) || error.kind !== "changed") throw error;
       return deliveredPage(req, res, { status: 409, replyError: error.message, typedReply: typeof req.body.body === "string" ? req.body.body : "" });
     }
+  });
+  router.post("/programs/:programId/inbox/:itemId/withdrawal", form, async (req, res) => {
+    const token = sessionToken(req);
+    const { programId, itemId } = req.params;
+    const stamp = req.body?.stamp;
+    if (!token || typeof stamp !== "string" || !sameSecret(req.body?.csrf, actionToken(`provider-withdrawal-${itemId}-${stamp}`, token))) throw notAvailable();
+    await workspaces.acknowledgeReceipt({ token, programId, itemId, withdrawalStamp: stamp });
+    return res.redirect(303, `/provider/programs/${programId}/inbox/${itemId}`);
   });
   router.post("/programs/:programId/inbox/:itemId/acknowledge", form, async (req, res) => {
     const token = sessionToken(req);

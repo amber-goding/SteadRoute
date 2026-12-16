@@ -478,7 +478,7 @@ describe("provider delivery and the intake inbox (fictional accounts)", () => {
     const before = await s.db.providerDelivery.findUnique({ where: { applicationReviewItemId: item.id } });
     const result = await p.post(`/participant/applications/${draftId}/withdraw`, { csrf: actionToken(`application:withdraw:${draftId}`, p.cookie(PARTICIPANT_SESSION)) });
     assert.equal(result.status, 409);
-    assert.match(text(result.html), /was delivered to the program on .*, so it can't be withdrawn here\. Withdrawal after delivery isn't available in SteadRoute yet\./);
+    assert.match(text(result.html), /was delivered to the program on .*, so you must confirm a separate withdrawal request below\./);
     assert.equal(await s.db.participantWithdrawal.count(), 0);
     assert.deepEqual(await s.db.providerDelivery.findUnique({ where: { applicationReviewItemId: item.id } }), before);
     // Another participant can't withdraw it either: it isn't theirs, so it isn't found.
@@ -805,6 +805,58 @@ describe("program responses through DOC review", () => {
     assert.equal(await s.db.providerReplyOpen.count(), 2);
   });
 });
+describe("withdrawal after delivery", () => {
+  for (const application of [true,false]) it("requires fresh intent, reviewed notice and separate receipt for " + (application ? "application" : "question"), async t => {
+    const s = await scene(t);
+    if (!application) await authorizeQuestionReview(s);
+    const q = application ? await approvedApplication(s) : await queuedQuestion(s);
+    const { p, draftId, item } = q;
+    const b = q.b ?? await station(s, s.officer);
+    if (!application) await decideQuestion(b, item.id);
+    const delivered = await deliveryOf(s, application ? "applicationReviewItemId" : "inquiryReviewItemId", item.id);
+    const inbox = await inboxOf(s, delivered.id);
+    const actor = s.people.intake;
+    const base = (application ? "/participant/applications/" : "/participant/questions/") + draftId;
+    const url = application ? base + "/review" : base;
+    const csrf = actionToken((application ? "application" : "inquiry") + ":withdraw:" + draftId + ":" + inbox.id, p.cookie(PARTICIPANT_SESSION));
+    assert.ok((await p.get(url)).html.includes(csrf));
+    const request = confirm => p.post(base + "/withdraw", { csrf, inboxId: inbox.id, confirm });
+    assert.equal((await request("no")).status,403);
+    assert.equal(await s.db.deliveryWithdrawal.count(),0);
+    assert.match((await request("yes")).html,/Withdrawal requested/);
+    await request("yes");
+    assert.equal(await s.db.deliveryWithdrawal.count(),1);
+    assert.ok(!(await page(s.w, ITEM(inbox.id), actor)).html.includes("Acknowledge withdrawal"));
+    const queue = "/staff/queue/" + SAGUARO;
+    const path = queue + "/withdrawals/" + inbox.id;
+    assert.ok((await b.get(queue)).html.includes(path));
+    const review = () => b.post(path, { csrf: actionToken("staff-withdrawal-" + SAGUARO + "-" + inbox.id,b.cookie(DOC_SESSION)), confirm:"yes", reason:"Internal review only" });
+    assert.equal((await review()).status,200);
+    assert.equal((await review()).status,409);
+    const opened = await page(s.w, ITEM(inbox.id), actor);
+    assert.ok(opened.html.includes("Acknowledge withdrawal"),text(opened.html).slice(0,200));
+    assert.ok(!opened.html.includes("Internal review only"));
+    const stamp = (await s.db.deliveryWithdrawal.findFirstOrThrow()).deliveredAt.toISOString();
+    const receipt = () => send(s.w, ITEM(inbox.id) + "/withdrawal", actor, { stamp, csrf:s.w.ptoken("withdrawal",inbox.id + "-" + stamp,actor.session) });
+    assert.equal((await receipt()).status,303);
+    assert.equal((await receipt()).status,403);
+    assert.match((await p.get(url)).html,/Withdrawal acknowledged/);
+    const close = program => b.post(path, { csrf: actionToken("staff-close-" + SAGUARO + "-" + inbox.id,b.cookie(DOC_SESSION)), action:"close", participant:"yes", program, confirm:"yes", reason:"Private closure record" });
+    assert.equal((await close("no")).status,409);
+    assert.equal((await close("yes")).status,200);
+    assert.equal((await close("yes")).status,409);
+    const finished = await p.get(url);
+    assert.match(text(finished.html),/Withdrawal complete/);
+    assert.ok(!finished.html.includes("Private closure record"));
+    if (application) {
+      const previous = await s.db.participantApplicationDraft.findUniqueOrThrow({ where: { id: draftId } });
+      assert.ok(previous.closedAt);
+      const next = await s.db.participantApplicationDraft.create({ data: { accountId: previous.accountId, programLocationId: previous.programLocationId, formVersionId: previous.formVersionId, createdAt: previous.closedAt, lastEditedAt: previous.closedAt } });
+      assert.notEqual(next.id, draftId);
+    }
+  });
+});
+
 describe("versioned housing offers", () => {
   for (const kind of ["Proceed", "Decline", "Question"]) it("reviews " + kind + " on the exact offer and protects placement", async t => {
     const s = await scene(t);

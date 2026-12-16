@@ -161,6 +161,7 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
           ...await facilityReviews(tx, actor, facilityId, now),
           ...await facilityApplicationReviews(tx, actor, facilityId, now),
           offers: await offerQueue(tx, actor, facilityId, now),
+          withdrawals: await facilityReplies(tx, actor, facilityId, now, true),
           replies: await facilityReplies(tx, actor, facilityId, now),
         };
       });

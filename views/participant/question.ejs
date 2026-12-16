@@ -137,7 +137,7 @@
     <p>Your question is kept. To send it, review and approve it again, or make changes first.</p>
 <% } else if (mode === "submitted") { %>
     <p>An authorized COIII entered your question into DOC review on <%= fmt.dateTime(review.submittedAt) %>. It has not been sent to the program.</p>
-    <p>DOC staff review it before anything is delivered. This question no longer changes here. You can withdraw it until it is delivered.</p>
+    <p>DOC staff review it before anything is delivered. This question no longer changes here.</p>
 <% } else if (mode === "withdrawn") { %>
     <p>You withdrew this question on <%= fmt.dateTime(review.withdrawal.withdrawnAt) %>. It was not delivered to the program, and it won't be.</p>
 <% } else { %>

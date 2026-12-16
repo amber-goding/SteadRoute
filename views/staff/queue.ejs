@@ -14,7 +14,44 @@
     <a href="#review-questions">Review questions</a>
     <% if (decidedApplications.length) { %><a href="#decided-applications">Application decisions</a><% } %>
     <% if (decidedQuestions.length) { %><a href="#decided-questions">Question decisions</a><% } %>
+    <% if (withdrawals.length) { %><a href="#withdrawals">Withdrawal notices</a><% } %>
   </nav>
+  <% if (withdrawals.length) { %>
+    <section id="withdrawals">
+      <h2>Withdrawal notices</h2>
+      <% for (const w of withdrawals) { const record = w.inboxItem; %>
+        <article class="notice">
+          <h3><%= record.account.displayName %> · <%= record.programLocation.program.name %></h3>
+          <p>Requested <%= formatTime(w.requestedAt) %> · <%= record.kind === "APPLICATION" ? "Application" : "Question" %></p>
+          <% if (w.closedAt) { %>
+            <p>Closed <%= formatTime(w.closedAt) %></p>
+          <% } else if (w.acknowledgedAt) { %>
+            <p>Acknowledged <%= formatTime(w.acknowledgedAt) %>. Closure does not cancel a confirmed placement.</p>
+            <form method="post" action="/staff/queue/<%= facility.id %>/withdrawals/<%= w.inboxItemId %>">
+              <input type="hidden" name="csrf" value="<%= closureToken(w.inboxItemId) %>">
+              <input type="hidden" name="action" value="close">
+              <label class="field">Internal coordination note<input class="input" name="reason" maxlength="500" required></label>
+              <label class="field"><input type="checkbox" name="participant" value="yes" required> Coordinated with the participant</label>
+              <label class="field"><input type="checkbox" name="program" value="yes" required> Coordinated with the program</label>
+              <label class="field"><input type="checkbox" name="confirm" value="yes" required> Confirm closure of this record</label>
+              <button class="button" type="submit">Record closure</button>
+            </form>
+          <% } else if (w.deliveredAt) { %>
+            <p>Delivered <%= formatTime(w.deliveredAt) %> · <%= w.acknowledgedAt ? "Acknowledged " + formatTime(w.acknowledgedAt) : "Awaiting program acknowledgment" %>. Coordinate closure separately.</p>
+          <% } else { %>
+            <p>Review due <%= formatTime(w.dueAt) %></p>
+            <p>Notice to intake: The participant has requested withdrawal. Please acknowledge and coordinate closure with DOC.</p>
+            <form method="post" action="/staff/queue/<%= facility.id %>/withdrawals/<%= w.inboxItemId %>">
+              <input type="hidden" name="csrf" value="<%= withdrawalToken(w.inboxItemId) %>">
+              <label class="field">Internal review reason<input class="input" name="reason" maxlength="500" required></label>
+              <label><input type="checkbox" name="confirm" value="yes" required> I checked the notice and recipient.</label>
+              <button class="button" type="submit">Deliver withdrawal notice</button>
+            </form>
+          <% } %>
+        </article>
+      <% } %>
+    </section>
+  <% } %>
   <% if (offers.length) { %>
   <section id="offer-work">
     <h2>Offers and placement</h2>

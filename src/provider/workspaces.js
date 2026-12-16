@@ -350,9 +350,9 @@ export function createProviderWorkspaces({ db, passwordOnlyAccount, requireWorks
       return atomic(token, (tx, firstActor, firstNow, recheck) =>
         acknowledgeInboxItem(tx, { reply: reply ?? {}, token, programId, itemId, firstActor, firstNow, recheck, contextOf: (t, a, n, p) => context(t, a, n, p, INTAKE) }));
     },
-    async acknowledgeReceipt({ token, programId, itemId }) {
+    async acknowledgeReceipt({ withdrawalStamp, token, programId, itemId }) {
       return atomic(token, (tx, firstActor, firstNow, recheck) =>
-        acknowledgeInboxItem(tx, { token, programId, itemId, firstActor, firstNow, recheck, contextOf: (t, a, n, p) => context(t, a, n, p, INTAKE) }));
+        acknowledgeInboxItem(tx, { withdrawalStamp, token, programId, itemId, firstActor, firstNow, recheck, contextOf: (t, a, n, p) => context(t, a, n, p, INTAKE) }));
     },
 
     // Colleague management for a manager: the provider assignments that cover this program.

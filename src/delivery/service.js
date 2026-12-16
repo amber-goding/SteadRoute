@@ -259,6 +259,7 @@ export async function reopenDelivery(tx, { kind, itemId, now }) {
   return moved.count === 1 ? delivery.id : null;
 }
 
+import { reviewDueAt as withdrawalDue } from "../inquiries/consent.js";
 // The participant's withdrawal of one of their own items BEFORE delivery. The caller holds the participant's account and
 // profile and the application or question row locked (as their own approval does) and has proven the item is theirs.
 // Here: the item, then its delivery, are locked in DOC review's order, and only then `readNow()` is called: it takes
@@ -266,21 +267,30 @@ export async function reopenDelivery(tx, { kind, itemId, now }) {
 // which answers { status: "session" } with nothing recorded). So a wait on either lock can never leave the decision with a
 // reading or a session check from before it. Returns { status }:
 //   "withdrawn" (recorded; an undelivered delivery is cancelled in the same transaction), "already" (an earlier
-//   withdrawal), "delivered" (too late: it was delivered, and withdrawal after delivery isn't built here), "decided" (DOC
+//   withdrawal), "delivered" (delivered since page load; require explicit request), "decided" (DOC
 //   review returned or rejected it, so there is nothing to withdraw) or "missing".
-export async function withdrawBeforeDelivery(tx, { kind, draftId, accountId, readNow }) {
+export async function withdrawBeforeDelivery(tx, { kind, draftId, accountId, readNow, inboxId }) {
   const spec = SPEC[kind];
   const named = await tx[spec.itemModel].findFirst({ where: { draftId, accountId }, select: { id: true } });
   if (!named) return { status: "missing" };
   await tx.$queryRawUnsafe(`SELECT id FROM ${spec.itemTable} WHERE id = $1::uuid FOR UPDATE`, named.id);
   const delivery = await tx.providerDelivery.findUnique({ where: { [spec.field]: named.id }, select: { id: true } });
   if (delivery) await tx.$queryRaw`SELECT id FROM provider_deliveries WHERE id = ${delivery.id}::uuid FOR UPDATE`;
+  const [received] = delivery && inboxId ? await tx.$queryRaw`SELECT id FROM provider_inbox_items WHERE delivery_id=${delivery.id}::uuid AND account_id=${accountId}::uuid FOR UPDATE` : [];
   const now = await readNow();
   if (!now) return { status: "session" };
   const item = await tx[spec.itemModel].findUnique({ where: { id: named.id }, select: { status: true } });
   const earlier = await tx.participantWithdrawal.findUnique({ where: { [spec.field]: named.id }, select: { withdrawnAt: true } });
   if (earlier) return { status: "already", withdrawnAt: earlier.withdrawnAt };
   const current = delivery ? await tx.providerDelivery.findUnique({ where: { id: delivery.id }, select: { status: true, deliveredAt: true } }) : null;
+  if (inboxId) {
+    if (current?.status !== "DELIVERED" || received?.id !== inboxId) return { status: "missing" };
+    await tx.deliveryWithdrawal.upsert({
+      where: { inboxItemId: inboxId }, update: {},
+      create: { inboxItemId: inboxId, requestedAt: now, dueAt: withdrawalDue(now) },
+    });
+    return { status: "requested" };
+  }
   if (current?.status === "DELIVERED") return { status: "delivered", deliveredAt: current.deliveredAt };
   if (!["AWAITING_REVIEW", "APPROVED_FOR_DELIVERY"].includes(item.status)) return { status: "decided", outcome: item.status };
   const stage = item.status === "AWAITING_REVIEW" ? "BEFORE_REVIEW_DECISION" : "BEFORE_DELIVERY";

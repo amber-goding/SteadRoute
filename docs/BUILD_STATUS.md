@@ -1,8 +1,10 @@
 # Build status
 
-Updated December 15, 2026.
+Updated December 16, 2026.
 
 ## Current handoff
+
+**December 16 · delivered withdrawal.** 6a14a29 was live on both entries with 12/12 smoke checks. Migration 44 validated in rollback and applied on fictional Neon. Participant request → channel-authorized COIII notice → intake acknowledgment → coordinated closure now covers applications and questions. The closed application stays immutable and leaves the active uniqueness rule. Confirmed placement remains separate. Added private presenter setup and walkthrough guides. Prisma validate and generate succeeded. Focused node --test provider-delivery withdrawal, program responses and exact-offer cases plus browser application/inquiry decisions and provider-workspaces 12/12. Hosted-mailbox presenter-key case 1/1. Local fictional data. No full suite or live account journey. Next address hosted facility and program settings, enrollment and form publication.
 
 **December 16 · offers.** Provider release b83afa4 deployed to both services, 12/12 hosted checks passed. Applied migration 43 after rolled-back validation. Offers, extensions/revisions, withdrawals of offers, in-app 48/24 hour and overdue notices, Proceed/Decline/Question, DOC-reviewed notifications, placement evidence and transport history now connect. Phoenix time. The participant sees the plan without the internal authorization reference. Focused 9/9, final service rerun 6/6. Local Chrome workspace-preview --check passed including placement with pending transport. Hosted accounts still require administrator enrollment. No external approvals or messages. Review permission currently required for coordination. Reassignment escalation, delivery withdrawal and retention remain open.
 

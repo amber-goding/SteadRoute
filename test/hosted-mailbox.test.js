@@ -646,6 +646,9 @@ describe("hosted presenter mailbox: access", () => {
     assert.equal(accepted.location, "/demo-presenter/mailbox");
     const launcher = await b.get("/demo-presenter/workspaces");
     assert.equal(launcher.status, 200);
+    assert.match(launcher.html, /Walk through an application/);
+    assert.match(launcher.html, /professional\/access\/redeem/);
+    assert.ok(!launcher.html.includes(s.web.secret));
     assert.match(launcher.html, /href="\/participant"/);
     assert.match(launcher.html, /href="\/professional"/);
     assert.doesNotMatch(launcher.html, /Manual code|demo-presenter\/mailbox\//);

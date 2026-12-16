@@ -49,6 +49,7 @@ export async function postOfferReminders(db, now) {
       AND r.deadline - window_hours * interval '1 hour' > r.delivered_at
       AND r.deadline - window_hours * interval '1 hour' <= ${now}::timestamptz
       AND (window_hours=0 OR r.deadline - (window_hours-24) * interval '1 hour' > ${now}::timestamptz)
+      AND NOT EXISTS (SELECT 1 FROM delivery_withdrawals d WHERE d.inbox_item_id=r.inbox_item_id)
       AND NOT EXISTS (SELECT 1 FROM provider_replies n WHERE n.inbox_item_id=r.inbox_item_id AND n.sequence>r.sequence
         AND n.category IN ('Offer','Offer withdrawn','Declined') AND n.outcome='Approved')
       AND NOT EXISTS (SELECT 1 FROM offer_responses a WHERE a.offer_id=r.id AND

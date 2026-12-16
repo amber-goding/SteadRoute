@@ -1,7 +1,13 @@
 <% if (withdrawUrl) { %>
   <form method="post" action="<%= withdrawUrl %>#application-status" class="inline-form form-actions">
     <input type="hidden" name="csrf" value="<%= withdrawCsrf %>">
+    <% if (delivery?.inboxId) { %>
+      <input type="hidden" name="inboxId" value="<%= delivery.inboxId %>">
+      <label><input type="checkbox" name="confirm" value="yes" required> I want to withdraw this <%= noun %>. DOC will review a notice to the program. This cannot recall what the program received or cancel a confirmed placement.</label>
+      <button class="button button--secondary" type="submit">Request withdrawal</button>
+    <% } else { %>
     <button class="button button--secondary" type="submit">Withdraw this <%= noun %></button>
-    <p class="field__hint">You can withdraw it until it is delivered to the program. After that, withdrawing isn't available in SteadRoute yet.</p>
+    <p class="field__hint">Withdrawing now stops delivery. After delivery, you can request withdrawal through a notice to the program.</p>
+    <% } %>
   </form>
 <% } %>

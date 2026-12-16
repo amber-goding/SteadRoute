@@ -267,12 +267,12 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
       // Delivery status after DOC approval, and the control that takes the question back while it isn't delivered.
       delivery: draft.review?.delivery ?? null,
       withdrawUrl: canWithdraw(draft, stage) ? withdrawPath(draft.id) : null,
-      withdrawCsrf: canWithdraw(draft, stage) ? actionToken(withdrawAction(draft.id), who.token) : null,
+      withdrawCsrf: canWithdraw(draft, stage) ? actionToken(withdrawAction(draft.id) + (draft.review?.delivery?.inboxId ? ":" + draft.review.delivery.inboxId : ""), who.token) : null,
       ...extra,
     }, ended);
   }
 
-  // Withdrawal is offered while the question is in DOC review or approved for delivery and not yet delivered.
+  // Withdrawal is offered while the question is in review or approved. Delivered items require a separate confirmation.
   const canWithdraw = (draft, stage) => stage === "submitted" || (stage === "review-approved" && !!draft.review?.delivery?.canWithdraw);
 
   // The page for this question at its current stage.
@@ -574,17 +574,19 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
         const draft = await store.getDraft(who.accountId, draftId);
         if (!draft) return notFound();
         const profile = await visible(draft.programLocationId);
-        if (!sameSecret(text(body?.csrf), actionToken(withdrawAction(draftId), who.token))) {
+        const inboxId = text(body?.inboxId);
+        if ((inboxId && body?.confirm !== "yes") || !sameSecret(text(body?.csrf), actionToken(withdrawAction(draftId) + (inboxId ? ":" + inboxId : ""), who.token))) {
           return questionPage(who, draft, profile, 403, { notice: { kind: "error", message: "This request could not be verified, so nothing was withdrawn. Try again." } }, WITHDRAW_ENDED);
         }
-        const outcome = await store.withdraw({ tokenHash: tokenDigest(who.token), accountId: who.accountId, draftId, clock });
+        const outcome = await store.withdraw({ inboxId, tokenHash: tokenDigest(who.token), accountId: who.accountId, draftId, clock });
         if (outcome.status === "session") return sessionEnded(WITHDRAW_ENDED);
         if (outcome.status === "missing") return { kind: "workspace", status: 409, endedMessage: WITHDRAW_ENDED, notice: { kind: "error", message: "That question is no longer in your workspace." } };
         const latest = await reread(who, draftId, outcome.draft ?? draft);
         const page = (code, kind, message) => questionPage(who, latest, profile, code, { notice: { kind, message } }, WITHDRAW_ENDED);
+        if (outcome.status === "requested") return page(200, "success", "Withdrawal requested. DOC will review the notice for the program.");
         if (outcome.status === "withdrawn") return page(200, "success", `You withdrew this question on ${dateTime(outcome.withdrawnAt)}. It was not delivered to the program, and it won't be.`);
         if (outcome.status === "already") return page(200, "info", `You already withdrew this question on ${dateTime(outcome.withdrawnAt)}. It was not delivered.`);
-        if (outcome.status === "delivered") return page(409, "error", `This question was delivered to the program on ${dateTime(outcome.deliveredAt)}, so it can't be withdrawn here. Withdrawal after delivery isn't available in SteadRoute yet.`);
+        if (outcome.status === "delivered") return page(409, "error", `This question was delivered to the program on ${dateTime(outcome.deliveredAt)}, so you must confirm a separate withdrawal request below.`);
         if (outcome.status === "decided") return page(409, "error", "DOC review already returned or didn't approve this question, so there is nothing to withdraw. Nothing was sent to the program.");
         return page(409, "error", "This question hasn't been entered into DOC review. To change it, use Make changes.");
       } catch (error) {

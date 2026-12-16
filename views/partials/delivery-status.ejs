@@ -26,7 +26,13 @@
     <p class="reference">Delivered <%= fmt.dateTime(reply.deliveredAt) %></p>
   </article>
 <% } %>
-<% if (delivery.key === "pending") { %>
+<% if (delivery.request) { const w = delivery.request; %>
+  <section class="notice"><h3><%= delivery.label %></h3>
+    <p>Requested <%= fmt.dateTime(w.requestedAt) %>. <% if (w.deliveredAt) { %>Notice delivered <%= fmt.dateTime(w.deliveredAt) %>. <% } else { %>Your notice is with DOC for review. <% } %>
+    <% if (w.acknowledgedAt) { %>The program acknowledged it on <%= fmt.dateTime(w.acknowledgedAt) %>.<% } %></p>
+    <p>The original <%= kindWord %> was already delivered. <% if (w.closedAt) { %>Closure recorded <%= fmt.dateTime(w.closedAt) %>.<% if (kindWord === "application") { %> You can start a new application if the program is accepting applications and you have permission.<% } %><% } else { %>Talk to your COIII about closure and any placement arrangements.<% } %></p>
+  </section>
+<% } else if (delivery.key === "pending") { %>
     <p><strong>Delivery to the program is pending.</strong> It has not been delivered yet. SteadRoute checks again before it is delivered.</p>
 <% } else if (delivery.key === "approved") { %>
     <p><strong>It has not been delivered to the program yet.</strong></p>

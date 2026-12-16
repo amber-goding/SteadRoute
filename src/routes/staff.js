@@ -62,7 +62,7 @@ export function staffRouter(auth, workspaces, config) {
 
   router.get("/queue", (req, res) => choose(req, res, "queues", "Choose a facility queue", "/staff/queue"));
   const queuePage = (req, res, extra) => render(req, res, "staff/queue",
-    async (token) => ({ pageTitle: "COIII facility queue", ...await workspaces.queue(token, req.params.facilityId) }), extra);
+    async (token) => ({ pageTitle: "COIII facility queue", closureToken: id => actionToken(`staff-close-${req.params.facilityId}-${id}`, token), withdrawalToken: id => actionToken(`staff-withdrawal-${req.params.facilityId}-${id}`, token), ...await workspaces.queue(token, req.params.facilityId) }), extra);
   router.get("/queue/:facilityId", (req, res) => queuePage(req, res));
   const offerPath = "/queue/:facilityId/offers/:id";
   router.get(offerPath, (req, res) => render(req, res, "staff/offer", async token => ({
@@ -84,6 +84,19 @@ export function staffRouter(auth, workspaces, config) {
       }
     });
   }
+  router.post("/queue/:facilityId/withdrawals/:id", decisionForm, async (req, res) => {
+    const { facilityId, id } = req.params;
+    const token = sessionToken(req);
+    const closing = req.body?.action === "close";
+    if (!token || !sameSecret(req.body?.csrf, actionToken(`staff-${closing ? "close" : "withdrawal"}-${facilityId}-${id}`, token))) throw notAvailable();
+    try {
+      await workspaces.reviewWithdrawal({ token, facilityId, id, body: req.body });
+      return queuePage(req, res, { notice: closing ? "Coordinated closure recorded. Any placement remains separate." : "Withdrawal notice delivered to the program. Coordinate closure separately." });
+    } catch (error) {
+      if (!(error instanceof StaffProblem) || error.kind !== "changed") throw error;
+      return queuePage(req, res, { status: 409, notice: error.message });
+    }
+  });
   const replyPath = "/queue/:facilityId/responses/:id";
   router.get(replyPath, async (req, res) => {
     const { facilityId, id } = req.params;

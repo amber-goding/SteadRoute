@@ -788,6 +788,9 @@ model ParticipantAccessCode {
 /// CHECK: ACTIVE/SUSPENDED need granted_at; SUSPENDED needs suspended_at;
 ///        REVOKED needs revoked_at; effective_until follows effective_from.
 model AccessAssignment {
+  withdrawalClosures DeliveryWithdrawal[] @relation("WithdrawalClosure")
+  withdrawalReviews DeliveryWithdrawal[] @relation("WithdrawalReviewer")
+  withdrawalReceipts DeliveryWithdrawal[] @relation("WithdrawalReceipt")
   responseReviews OfferResponse[]
   responseOpens OfferResponseOpen[]
   placements PlacementEvent[]
@@ -2309,6 +2312,7 @@ model ApplicationFormSubmission {
 /// participant confirmed they reviewed this information; any change to it
 /// clears or renews that confirmation (trigger).
 model ParticipantApplicationDraft {
+  closedAt DateTime? @map("closed_at") @db.Timestamptz(3)
   id                String                 @id @default(uuid(7)) @db.Uuid
   accountId         String                 @map("account_id") @db.Uuid
   programLocationId String                 @map("program_location_id") @db.Uuid
@@ -2342,7 +2346,7 @@ model ParticipantApplicationDraft {
   reviewItem      ApplicationReviewItem?
   events          ApplicationEvent[]
 
-  @@unique([accountId, programLocationId], map: "participant_application_drafts_one_active", where: raw("status IN ('DRAFT', 'APPROVED', 'SUBMITTED')"))
+  @@unique([accountId, programLocationId], map: "participant_application_drafts_one_active", where: raw("closed_at IS NULL AND status IN ('DRAFT', 'APPROVED', 'SUBMITTED')"))
   @@index([accountId, lastEditedAt])
   @@index([programLocationId])
   @@index([formVersionId])
@@ -2810,7 +2814,29 @@ model ProviderReplyOpen {
   @@map("provider_reply_opens")
 }
 
+model DeliveryWithdrawal {
+  closedAt DateTime? @map("closed_at") @db.Timestamptz(3)
+  closedById String? @map("closed_by_id") @db.Uuid
+  closureNote String? @map("closure_note") @db.VarChar(500)
+  closedBy AccessAssignment? @relation("WithdrawalClosure", fields:[closedById], references:[id], onDelete:Restrict)
+  inboxItemId String @id @map("inbox_item_id") @db.Uuid
+  requestedAt DateTime @map("requested_at") @db.Timestamptz(3)
+  dueAt DateTime @map("due_at") @db.Timestamptz(3)
+  reviewReason String? @map("review_reason") @db.VarChar(500)
+  reviewerId String? @map("reviewer_id") @db.Uuid
+  reviewedAt DateTime? @map("reviewed_at") @db.Timestamptz(3)
+  deliveredAt DateTime? @map("delivered_at") @db.Timestamptz(3)
+  acknowledgedAt DateTime? @map("acknowledged_at") @db.Timestamptz(3)
+  acknowledgedById String? @map("acknowledged_by_id") @db.Uuid
+  inboxItem ProviderInboxItem @relation(fields:[inboxItemId], references:[id], onDelete:Restrict)
+  reviewer AccessAssignment? @relation("WithdrawalReviewer", fields:[reviewerId], references:[id], onDelete:Restrict)
+  intake AccessAssignment? @relation("WithdrawalReceipt", fields:[acknowledgedById], references:[id], onDelete:Restrict)
+  @@index([deliveredAt,dueAt])
+  @@map("delivery_withdrawals")
+}
+
 model ProviderInboxItem {
+  withdrawal DeliveryWithdrawal?
   replies ProviderReply[]
   id                String          @id @default(uuid(7)) @db.Uuid
   deliveryId        String          @unique @map("delivery_id") @db.Uuid

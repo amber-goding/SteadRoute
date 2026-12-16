@@ -21,6 +21,31 @@
   <p><a href="/" target="_blank" rel="noopener noreferrer">Public home page</a>
   <% if (workstationOrigin) { %> · <a href="<%= workstationOrigin %>/workstation" target="_blank" rel="noopener noreferrer">Authorize DOC browser</a><% } %>
   · <a href="/demo-presenter/mailbox">Private mailbox</a></p>
+  <details class="workspace-guide">
+    <summary>First visit? Set up the fictional accounts</summary>
+    <p>Do this privately before presenting. Tabs in the same browser profile share a professional sign-in. Sign out between roles or use separate profiles. Keep this page and the mailbox off the shared screen.</p>
+    <ol>
+      <li><strong>Start with the administrator.</strong> Open <a href="/professional" target="_blank" rel="noopener noreferrer">professional sign-in</a> as administrator@fictional-demo.example using the password you chose during setup. Complete authenticator setup and store the recovery codes privately.</li>
+      <li><strong>Invite two people.</strong> In <a href="/professional/access/manage" target="_blank" rel="noopener noreferrer">Manage access</a>, invite a Saguaro supervisor and a designated SteadRoute reviewer. Use distinct fictional addresses ending in @fictional-demo.example.</li>
+      <li><strong>Complete each invitation.</strong> Find the matching message in the <a href="/demo-presenter/mailbox" target="_blank" rel="noopener noreferrer">private mailbox</a>. Use the <a href="/professional/access/redeem" target="_blank" rel="noopener noreferrer">account link page</a> as the invitee to choose a password. Return as the authorizing person to verify and approve the assignment. Repeat for each new role.</li>
+      <% if (workstationOrigin) { %>
+      <li><strong>Prepare DOC.</strong> Authorize the DOC browser, then sign in as the supervisor. Invite and approve a Saguaro COIII. In Coverage, check the separate authorities for reviewing questions and applications and managing participant permissions. Use the COIII workspace to issue an activation code. Participant activation and permission to submit are separate steps.</li>
+      <% } %>
+      <li><strong>Prepare Canyon Path.</strong> The reviewer invites and verifies a provider manager. The manager invites intake staff. The reviewer verifies that account and the manager approves its intake assignment. Providers and reviewers set up an authenticator on the web service.</li>
+    </ol>
+    <p>Before an application can start, check the facility, program and participant settings and a published application form. The local preview has its own accounts and data.</p>
+  </details>
+  <details class="workspace-guide">
+    <summary>Walk through an application</summary>
+    <ol>
+      <li><strong>Participant</strong> — Search 86442, open Canyon Path Residence, answer the application, review the exact version and approve it.</li>
+      <li><strong>DOC</strong> — Submit that version to review within 24 hours. Open the queued item, review and record the decision. Check delivery.</li>
+      <li><strong>Provider intake</strong> — Open the application, acknowledge it and send an offer for DOC review.</li>
+      <li><strong>DOC</strong> — Review the response. Once approved, the participant can read the terms and respond.</li>
+      <li><strong>Participant</strong> — Choose Proceed, Decline or ask a question. DOC reviews that response before intake sees it.</li>
+      <li><strong>DOC</strong> — For Proceed, record coordination only after confirming the external approvals. Track transportation separately.</li>
+    </ol>
+  </details>
   <form method="post" action="/demo-presenter/sign-out">
     <button class="button button--secondary">Close presenter access</button>
     <p class="field__hint">Sign out of each workspace separately.</p>

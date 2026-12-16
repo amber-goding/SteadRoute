@@ -114,7 +114,7 @@
   <section class="question-status question-status--submitted" aria-labelledby="application-stage">
     <h2 class="question-status__title" id="application-stage"><%= stageLabels.submitted %></h2>
     <p>An authorized COIII entered your application into DOC review on <%= fmt.dateTime(review.submittedAt) %>. It has not been sent to the program.</p>
-    <p>DOC staff review it before anything is delivered, and your approval stays valid through review. This application no longer changes here. You can withdraw it until it is delivered.</p>
+    <p>DOC staff review it before anything is delivered, and your approval stays valid through review. This application no longer changes here.</p>
   </section>
 <%- include("../partials/withdraw-form", { noun: "application" }) %>
   <p class="question-private">DOC reviewers at your facility can read this application as part of review. The program can't see it yet.</p>

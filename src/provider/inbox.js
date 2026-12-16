@@ -55,12 +55,12 @@ export async function inboxList(tx, program) {
     select: {
       replies: { orderBy: { sequence: "desc" }, take: 1, select: { category: true, outcome: true } },
       id: true, kind: true, deliveredAt: true, contentDigest: true, content: true, programLocationId: true, formVersionId: true,
-      acknowledgment: { select: { acknowledgedAt: true } },
+      withdrawal: { select: { deliveredAt: true, acknowledgedAt: true } }, acknowledgment: { select: { acknowledgedAt: true } },
       programLocation: { select: { location: { select: { city: true, state: true } } } },
     },
   });
   const shape = (row) => ({
-    latest: row.replies[0] ?? null, id: row.id, applicant: labelOf(row), deliveredAt: row.deliveredAt, status: statusOf(row),
+    latest: row.replies[0] ?? null, id: row.id, applicant: labelOf(row), deliveredAt: row.deliveredAt, status: statusOf(row), withdrawal: row.withdrawal?.deliveredAt ? row.withdrawal : null,
     location: `${row.programLocation.location.city}, ${row.programLocation.location.state}`,
   });
   const group = (kind) => {
@@ -84,7 +84,7 @@ function present(row) {
 
 const itemSelect = {
   id: true, kind: true, deliveredAt: true, contentDigest: true, content: true, programLocationId: true, formVersionId: true,
-  acknowledgment: { select: { acknowledgedAt: true } },
+  withdrawal: { select: { deliveredAt: true, acknowledgedAt: true } }, acknowledgment: { select: { acknowledgedAt: true } },
   programLocation: { select: { location: { select: { city: true, state: true } } } },
 };
 
@@ -109,7 +109,7 @@ export async function openInboxItem(tx, { token, programId, itemId, firstActor, 
   const base = {
     program: current.program, roles: current.roles, actor,
     item: {
-      id: row.id, kind: row.kind, kindWord: KIND_WORDS[row.kind], applicant: labelOf(row), deliveredAt: row.deliveredAt, status: statusOf(row),
+      id: row.id, kind: row.kind, kindWord: KIND_WORDS[row.kind], applicant: labelOf(row), deliveredAt: row.deliveredAt, status: statusOf(row), withdrawal: row.withdrawal?.deliveredAt ? row.withdrawal : null,
       location: `${row.programLocation.location.city}, ${row.programLocation.location.state}`,
     },
   };
@@ -129,7 +129,7 @@ export async function openInboxItem(tx, { token, programId, itemId, firstActor, 
 
 // Records the program's acknowledgment of receipt, once, with the time. Needs the same current intake authority as
 // opening, and the actor's own earlier logged opening of this exact item: receipt is acknowledged by someone who read it.
-export async function acknowledgeInboxItem(tx, { reply, token, programId, itemId, firstActor, firstNow, recheck, contextOf }) {
+export async function acknowledgeInboxItem(tx, { withdrawalStamp, reply, token, programId, itemId, firstActor, firstNow, recheck, contextOf }) {
   if (!idPattern.test(itemId)) throw denied();
   const first = await contextOf(tx, firstActor, firstNow, programId);
   if (!intakeGrant(first.grants, first.program)) throw denied();
@@ -147,6 +147,13 @@ export async function acknowledgeInboxItem(tx, { reply, token, programId, itemId
     select: { id: true, kind: true, contentDigest: true, content: true, programLocationId: true, formVersionId: true, acknowledgment: { select: { acknowledgedAt: true, acknowledgedBy: { select: { displayName: true } } } } },
   });
   if (!row) throw denied();
+  const notice = await tx.deliveryWithdrawal.findUnique({ where: { inboxItemId: row.id }, select: { deliveredAt: true, acknowledgedAt: true } });
+  if (withdrawalStamp !== undefined) {
+    if (!notice?.deliveredAt || notice.deliveredAt.toISOString() !== withdrawalStamp || notice.acknowledgedAt) throw denied();
+    if (!await tx.sensitiveAccessEvent.count({ where: { actorId: actor.id, recordType: "PROVIDER_INBOX_ITEM", recordId: row.id, action: "OPENED_BY_PROVIDER", occurredAt: { gte: notice.deliveredAt } } })) throw denied();
+    return tx.deliveryWithdrawal.update({ where: { inboxItemId: row.id }, data: { acknowledgedAt: now, acknowledgedById: grant.id }, select: { acknowledgedAt: true } });
+  }
+  if (reply && notice?.deliveredAt) throw changed("A withdrawal notice has arrived. Coordinate closure with DOC.");
   if (reply && (!row.acknowledgment || snapshotDigest(row) !== row.contentDigest)) throw denied();
   if (!reply && row.acknowledgment) return { status: "already", applicant: labelOf(row), kind: row.kind, acknowledgedAt: row.acknowledgment.acknowledgedAt, by: row.acknowledgment.acknowledgedBy.displayName };
   const opened = await tx.sensitiveAccessEvent.count({ where: { actorId: actor.id, recordType: "PROVIDER_INBOX_ITEM", recordId: row.id, action: "OPENED_BY_PROVIDER" } });
