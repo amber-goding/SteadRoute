@@ -15,7 +15,7 @@ function accountFields(now) {
           ] },
         ],
       },
-      select: { permissionGroup: true, scopeType: true, facilityId: true, organizationId: true, programId: true },
+      select: { id: true, permissionGroup: true, scopeType: true, facilityId: true, organizationId: true, programId: true },
       orderBy: { id: "asc" },
     },
   };

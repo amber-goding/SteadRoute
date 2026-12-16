@@ -3,6 +3,7 @@
   <h1>Facility coverage and authorizations</h1>
   <p class="lede"><strong><%= facility.name %></strong> · Supervisor workspace · Signed in as <%= name %></p>
   <%- include("problem") %>
+  <%- include("../partials/channel-settings", { settings: facility, title: facility.name, path: "/staff/coverage/" + facility.id + "/channels" }) %>
   <h2>COIII access</h2>
   <% if (!coiiis.length) { %><p>No COIII is assigned to this facility yet.</p><% } else { %>
     <%- include("assignment-rows", { rows: coiiis }) %>

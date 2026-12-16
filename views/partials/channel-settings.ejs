@@ -1,0 +1,20 @@
+<details class="workspace-guide">
+  <summary>Submission settings · <%= title %></summary>
+  <p>Questions <strong><%= settings.inquiriesEnabled ? "on" : "off" %></strong> · Applications <strong><%= settings.applicationsEnabled ? "on" : "off" %></strong></p>
+  <p>Both the facility and the program must allow a submission. The participant also needs individual permission. Applications require a published form. Changing these settings never grants consent.</p>
+  <form method="post" action="<%= path %>">
+    <input type="hidden" name="csrf" value="<%= channelToken(settings.id, settings.channelRevision) %>">
+    <input type="hidden" name="revision" value="<%= settings.channelRevision %>">
+    <% for (const [key, label, on] of [["questions","Questions",settings.inquiriesEnabled],["applications","Applications",settings.applicationsEnabled]]) { %>
+      <label class="field"><%= label %>
+        <select name="<%= key %>" class="input" required>
+          <option value="on" <%= on ? "selected" : "" %>>On</option>
+          <option value="off" <%= !on ? "selected" : "" %>>Off</option>
+        </select>
+      </label>
+    <% } %>
+    <label class="field">Reason for this change<input class="input" name="reason" required maxlength="500"></label>
+    <p class="field__hint">Leave out personal information. The change takes effect immediately and is recorded.</p>
+    <button type="submit" class="button">Save submission settings</button>
+  </form>
+</details>

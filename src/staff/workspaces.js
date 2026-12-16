@@ -1,3 +1,4 @@
+import { channelFields, channelSettings } from "./channel-settings.js";
 import { postOfferReminders } from "../delivery/offers.js";
 import { offerQueue, offerService } from "./offers.js";
 import { createReplyReviews, facilityReplies } from "./reply-reviews.js";
@@ -181,11 +182,12 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
       });
     },
 
+    saveChannels: channelSettings(atomic, true),
     async coverage(token, facilityId) {
       if (!idPattern.test(facilityId)) throw denied();
       return read(token, async (tx, actor, now) => {
         if (!holds(actor, "SUPERVISOR", facilityId)) throw denied();
-        const facility = await tx.facility.findUnique({ where: { id: facilityId }, select: { id: true, name: true, independentInquiryReview: true, independentApplicationReview: true } });
+        const facility = await tx.facility.findUnique({ where: { id: facilityId }, select: { id: true, name: true, ...channelFields, independentInquiryReview: true, independentApplicationReview: true } });
         if (!facility) throw denied();
         const rows = await tx.accessAssignment.findMany({
           where: { facilityId, permissionGroup: { in: ["COIII", "SUPERVISOR"] }, status: { in: ["ACTIVE", "SUSPENDED"] } },

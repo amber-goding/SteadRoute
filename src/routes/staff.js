@@ -248,7 +248,7 @@ export function staffRouter(auth, workspaces, config) {
   }
 
   const coverage = (req, res, extra) => render(req, res, "staff/coverage", async (token) => ({
-    pageTitle: "Facility coverage and authorizations", basePath: `/staff/coverage/${req.params.facilityId}/assignments`,
+    channelToken: (id, revision) => actionToken(`staff-channels-${id}-${revision}`, token), pageTitle: "Facility coverage and authorizations", basePath: `/staff/coverage/${req.params.facilityId}/assignments`,
     ...await workspaces.coverage(token, req.params.facilityId),
   }), extra);
   const supervisors = (req, res, extra) => render(req, res, "staff/supervisors", async (token) => ({
@@ -256,6 +256,18 @@ export function staffRouter(auth, workspaces, config) {
   }), extra);
 
   router.get("/coverage", (req, res) => choose(req, res, "coverage", "Choose a facility", "/staff/coverage"));
+  router.post("/coverage/:facilityId/channels", express.urlencoded({ extended: false, limit: "12kb", parameterLimit: 5 }), async (req, res) => {
+    const token = sessionToken(req);
+    const id = req.params.facilityId;
+    if (!token || !sameSecret(req.body?.csrf, actionToken(`staff-channels-${id}-${req.body?.revision}`, token))) throw notAvailable();
+    try {
+      await workspaces.saveChannels({ token, id, programId: req.params.programId, body: req.body });
+      return coverage(req, res, { notice: "Submission settings saved. Individual permissions have not changed." });
+    } catch (error) {
+      if (!(error instanceof StaffProblem) || error.kind !== "changed") throw error;
+      return coverage(req, res, { status: 409, notice: error.message });
+    }
+  });
   router.get("/coverage/:facilityId", (req, res) => coverage(req, res));
   router.get("/supervisors", (req, res) => supervisors(req, res));
 

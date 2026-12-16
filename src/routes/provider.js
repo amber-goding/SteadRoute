@@ -75,12 +75,24 @@ export function providerRouter(auth, workspaces, config) {
   });
 
   const programPage = (view, method, title) => (req, res, extra) => render(req, res, view, async (token) => ({
-    pageTitle: title, programId: req.params.programId, ...await workspaces[method](token, req.params.programId),
+    channelToken: (id, revision) => actionToken(`provider-channels-${id}-${revision}`, token), pageTitle: title, programId: req.params.programId, ...await workspaces[method](token, req.params.programId),
   }), extra);
   const overview = programPage("provider/overview", "overview", "Program workspace");
   const listing = programPage("provider/listing", "listing", "Listing responsibilities");
   const intake = programPage("provider/intake", "intake", "Intake responsibilities");
   const colleagues = programPage("provider/colleagues", "colleagues", "Colleague access");
+  router.post("/programs/:programId/channels/:id", express.urlencoded({ extended: false, limit: "12kb", parameterLimit: 5 }), async (req, res) => {
+    const token = sessionToken(req);
+    const id = req.params.id;
+    if (!token || !sameSecret(req.body?.csrf, actionToken(`provider-channels-${id}-${req.body?.revision}`, token))) throw notAvailable();
+    try {
+      await workspaces.saveChannels({ token, id, programId: req.params.programId, body: req.body });
+      return overview(req, res, { notice: "Submission settings saved. Individual permissions have not changed." });
+    } catch (error) {
+      if (!(error instanceof StaffProblem) || error.kind !== "changed") throw error;
+      return overview(req, res, { status: 409, notice: error.message });
+    }
+  });
   router.get("/programs/:programId", (req, res) => overview(req, res));
   router.get("/programs/:programId/listing", (req, res) => listing(req, res));
   router.get("/programs/:programId/intake", (req, res) => intake(req, res));
@@ -156,7 +168,7 @@ export function providerRouter(auth, workspaces, config) {
       return programSetupView(req, res, { status: error.kind === "invalid" ? 400 : 409, problem: error, typed: echoSetup(req.body) });
     }
     return render(req, res, "provider/overview", async (current) => ({
-      pageTitle: "Program workspace", programId: result.programId, ...await workspaces.overview(current, result.programId),
+      channelToken: (id, revision) => actionToken(`provider-channels-${id}-${revision}`, current), pageTitle: "Program workspace", programId: result.programId, ...await workspaces.overview(current, result.programId),
     }), {
       notice: `${result.name} in ${result.city}, AZ is recorded for ${result.organization}. It is not published: participants can't find it until a listing editor drafts its first listing and a designated reviewer publishes it. Inquiries and applications are off.${result.distance ? ` Distance searches will use ${result.distance}.` : " No stored reference point matches this place, so its distance stays unknown and it won't match a distance search."}`,
     });

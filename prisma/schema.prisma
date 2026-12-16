@@ -413,6 +413,8 @@ model Agency {
 /// capability checks.
 /// CHECK: state is two uppercase letters.
 model Facility {
+  channelRevision Int @default(0) @map("channel_revision")
+  channelHistory ChannelChange[]
   id                  String       @id @default(uuid(7)) @db.Uuid
   agencyId            String       @map("agency_id") @db.Uuid
   code                String       @db.VarChar(32)
@@ -787,7 +789,28 @@ model ParticipantAccessCode {
 ///        reason together, or none of them.
 /// CHECK: ACTIVE/SUSPENDED need granted_at; SUSPENDED needs suspended_at;
 ///        REVOKED needs revoked_at; effective_until follows effective_from.
+model ChannelChange {
+  id String @id @default(uuid(7)) @db.Uuid
+  facilityId String? @map("facility_id") @db.Uuid
+  programLocationId String? @map("program_location_id") @db.Uuid
+  assignmentId String @map("assignment_id") @db.Uuid
+  revision Int
+  changedAt DateTime @map("changed_at") @db.Timestamptz(3)
+  reason String @db.VarChar(500)
+  priorQuestions Boolean @map("prior_questions")
+  priorApplications Boolean @map("prior_applications")
+  questions Boolean
+  applications Boolean
+  facility Facility? @relation(fields:[facilityId], references:[id], onDelete:Restrict)
+  programLocation ProgramLocation? @relation(fields:[programLocationId], references:[id], onDelete:Restrict)
+  assignment AccessAssignment @relation(fields:[assignmentId], references:[id], onDelete:Restrict)
+  @@unique([facilityId,revision])
+  @@unique([programLocationId,revision])
+  @@map("channel_changes")
+}
+
 model AccessAssignment {
+  channelHistory ChannelChange[]
   withdrawalClosures DeliveryWithdrawal[] @relation("WithdrawalClosure")
   withdrawalReviews DeliveryWithdrawal[] @relation("WithdrawalReviewer")
   withdrawalReceipts DeliveryWithdrawal[] @relation("WithdrawalReceipt")
@@ -1419,6 +1442,8 @@ model LocationConfidentialDetail {
 /// CHECK: RESEARCH_ONLY program-locations cannot enable inquiries or
 ///        applications.
 model ProgramLocation {
+  channelRevision Int @default(0) @map("channel_revision")
+  channelHistory ChannelChange[]
   id                  String              @id @default(uuid(7)) @db.Uuid
   programId           String              @map("program_id") @db.Uuid
   locationId          String              @map("location_id") @db.Uuid

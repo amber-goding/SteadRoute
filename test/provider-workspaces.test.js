@@ -53,6 +53,41 @@ async function enrollColleague(w, manager, reviewer, email, role, program = CANY
   await w.approve(manager.session, pending.id);
   return { ...pending, ...await w.login(email, pending.password) };
 }
+it("scopes submission settings, rejects stale versions and preserves personal permissions", async t => {
+  const w = await web(t);
+  const { manager, editor, intake } = await team(w);
+  const supervisor = await w.onboard(w.admin.session,address("supervisor.channels"),facilityKey("SUPERVISOR","saguaro"),"Fictional Supervisor");
+  const before = await w.db.participantCapability.findMany({ orderBy: {id:"asc"} });
+  for (const facility of [false,true]) {
+    const actor = facility ? supervisor : manager;
+    const id = facility ? ids.facilities.saguaro : ids.programLocations.canyon;
+    const parent = facility ? "/staff/coverage/" + id : "/provider/programs/" + CANYON;
+    const action = parent + "/channels" + (facility ? "" : "/" + id);
+    const current = await page(w,parent,actor);
+    assert.equal(current.status,200);
+    assert.ok(current.html.includes(action));
+    const csrf = current.html.split('action="' + action + '"')[1].match(/name="csrf" value="([^"]+)"/)[1];
+    const table = facility ? w.db.facility : w.db.programLocation;
+    const original = await table.findUniqueOrThrow({where:{id}});
+    const data = { csrf, revision:"0", applications:original.applicationsEnabled ? "off":"on",questions:original.inquiriesEnabled ? "on":"off", reason:"Fictional intake readiness check" };
+    const post = (who,body) => w.post(w.inside,action,who.session,body);
+    for (const other of [intake,editor,facility ? manager : supervisor]) {
+      const forged = { ...data, csrf: (facility ? w.token : w.ptoken)("channels",id+"-0",other.session) };
+      assert.equal((await post(other,forged)).status,403);
+    }
+    assert.equal((await post(actor,{...data,reason:" "})).status,409);
+    const result = await post(actor,data);
+    assert.equal(result.status,200,facility ? "supervisor" : "manager");
+    assert.equal((await post(actor,data)).status,409);
+    const after = await table.findUniqueOrThrow({where:{id}});
+    assert.equal(after.applicationsEnabled,!original.applicationsEnabled);
+    assert.equal(after.inquiriesEnabled,original.inquiriesEnabled);
+    assert.equal(after.channelRevision,1);
+  }
+  assert.equal(await w.db.channelChange.count(),2);
+  assert.deepEqual(await w.db.participantCapability.findMany({ orderBy:{id:"asc"} }),before);
+});
+
 async function team(w) {
   const reviewer = await w.onboard(w.admin.session, address("reviewer.provider"), "DESIGNATED_REVIEWER", "Fictional Provider Reviewer");
   const manager = await enrollManager(w, reviewer, address("manager.one"), CANYON, "Fictional Manager One");

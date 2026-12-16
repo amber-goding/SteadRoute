@@ -1,5 +1,7 @@
 # Decisions and later clarifications
 
+**December 16 implementation assumption for fictional data only.** Supervisors manage their own facility’s submission switches. Verified managers manage participating locations in their program scope. Both actions require a reason and revision check. They confer no content access, individual permission, form publication, or consent. Confirm governance with the institution before any real use.
+
 ## Approved baseline
 
 The full PRD v0.6 and three consolidated review batches are the approved planning baseline. The Google Doc was read on November 24, 2026 and its revision matched the revision imported from the local v0.6 reference:

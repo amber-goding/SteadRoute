@@ -1,4 +1,5 @@
 import { StaffProblem, changed, denied, idPattern, reasonText, stateOf } from "../staff/common.js";
+import { channelFields, channelSettings } from "../staff/channel-settings.js";
 import { createRunner } from "../staff/transaction.js";
 import { draftPage, draftSummary, everPublished, locationFor, saveDraft, startDraft } from "./listing-drafts.js";
 import { recordProgram, setupOrganization, setupOrganizations } from "./program-setup.js";
@@ -78,7 +79,7 @@ export function createProviderWorkspaces({ db, passwordOnlyAccount, requireWorks
   async function locations(tx, program, now) {
     const rows = await tx.programLocation.findMany({
       where: { programId: program.id }, orderBy: { id: "asc" },
-      select: { id: true, participationStatus: true, inquiriesEnabled: true, applicationsEnabled: true, location: { select: { city: true, state: true } } },
+      select: { id: true, participationStatus: true, ...channelFields, location: { select: { city: true, state: true } } },
     });
     const result = [];
     for (const row of rows) {
@@ -87,6 +88,7 @@ export function createProviderWorkspaces({ db, passwordOnlyAccount, requireWorks
       // on as well as the derived conditions. Nothing here changes a setting.
       result.push({ id: row.id, city: row.location.city, state: row.location.state, participation: row.participationStatus,
         questions: row.inquiriesEnabled, applications: row.applicationsEnabled,
+        channelRevision: row.channelRevision, inquiriesEnabled: row.inquiriesEnabled, applicationsEnabled: row.applicationsEnabled,
         available: interactions.available, blockers: interactions.blockers.map((key) => PARTICIPATION_BLOCKERS[key]), representatives: interactions.representatives });
     }
     return result;
@@ -116,6 +118,7 @@ export function createProviderWorkspaces({ db, passwordOnlyAccount, requireWorks
       });
     },
 
+    saveChannels: channelSettings(atomic, false),
     async overview(token, programId) {
       return read(token, async (tx, actor, now) => {
         const { program, roles, grants } = await context(tx, actor, now, programId);

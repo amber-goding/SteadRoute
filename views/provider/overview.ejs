@@ -16,6 +16,9 @@
   <% if (manager) { %>
   <p class="reference">Active verified representatives for this program's locations: <%= locations.length ? Math.max(...locations.map((l) => l.representatives)) : 0 %>.</p>
   <% } %>
+  <% if (manager) for (const place of locations.filter(row => row.participation === "PARTICIPATING")) { %>
+    <%- include("../partials/channel-settings", { settings: place, title: place.city + ", " + place.state, path: "/provider/programs/" + program.id + "/channels/" + place.id }) %>
+  <% } %>
   <h2>Your responsibilities</h2>
   <ul class="staff-list">
     <% if (sections.listing) { %><li class="staff-row"><a class="action-link" href="/provider/programs/<%= program.id %>/listing">Listing responsibilities</a><p class="reference">Listing drafts, form maintenance and freshness.</p></li><% } %>
