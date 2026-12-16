@@ -809,7 +809,29 @@ model ChannelChange {
   @@map("channel_changes")
 }
 
+model ReviewHandoff {
+  ownerRevision Int @map("owner_revision")
+  id String @id @default(uuid(7)) @db.Uuid
+  inquiryId String? @map("inquiry_id") @db.Uuid
+  applicationId String? @map("application_id") @db.Uuid
+  ownerId String @map("owner_id") @db.Uuid
+  authorizationId String @map("authorization_id") @db.Uuid
+  actorId String @map("actor_id") @db.Uuid
+  revision Int
+  reason String @db.VarChar(500)
+  occurredAt DateTime @map("occurred_at") @db.Timestamptz(3)
+  inquiry InquiryReviewItem? @relation(fields:[inquiryId], references:[id], onDelete:Restrict)
+  application ApplicationReviewItem? @relation(fields:[applicationId], references:[id], onDelete:Restrict)
+  owner AccessAssignment @relation("HandoffOwner", fields:[ownerId], references:[id], onDelete:Restrict)
+  actor AccessAssignment @relation("HandoffActor", fields:[actorId], references:[id], onDelete:Restrict)
+  @@unique([applicationId,revision])
+  @@unique([inquiryId,revision])
+  @@map("review_handoffs")
+}
+
 model AccessAssignment {
+  handoffsMade ReviewHandoff[] @relation("HandoffActor")
+  handoffsReceived ReviewHandoff[] @relation("HandoffOwner")
   channelHistory ChannelChange[]
   withdrawalClosures DeliveryWithdrawal[] @relation("WithdrawalClosure")
   withdrawalReviews DeliveryWithdrawal[] @relation("WithdrawalReviewer")
@@ -1228,6 +1250,7 @@ model ParticipantInquiryConsent {
 ///         status from AWAITING_REVIEW to the outcome of its recorded decision;
 ///         the submitted version, attribution and review clock never change.
 model InquiryReviewItem {
+  handoffs ReviewHandoff[]
   id                  String              @id @default(uuid(7)) @db.Uuid
   consentId           String              @unique @map("consent_id") @db.Uuid
   draftId             String              @unique @map("draft_id") @db.Uuid
@@ -2509,6 +2532,7 @@ model ParticipantApplicationConsent {
 ///         The one permitted update moves status from AWAITING_REVIEW to the
 ///         outcome of its recorded decision, once.
 model ApplicationReviewItem {
+  handoffs ReviewHandoff[]
   id                  String                  @id @default(uuid(7)) @db.Uuid
   consentId           String                  @unique @map("consent_id") @db.Uuid
   draftId             String                  @unique @map("draft_id") @db.Uuid

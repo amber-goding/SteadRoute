@@ -1,0 +1,24 @@
+<% if (work) { %>
+  <% if (work.moved) { %><p role="status">This task has moved from you to <%= work.owner %>.</p><% } %>
+  <% if (work.alert === "Review reminder") { %><p class="badge">Review reminder · one business day has passed</p><% } %>
+  <% if (work.choices.length) { const action = supervisor ? "Assign review" : work.owner === "Unassigned" ? "Claim review" : "Take over review"; %>
+  <details class="workspace-guide">
+    <summary><%= action %></summary>
+    <form method="post" action="/staff/<%= supervisor ? "coverage" : "queue" %>/<%= facility.id %>/handoff/<%= work.kind %>/<%= work.id %>">
+      <input type="hidden" name="csrf" value="<%= taskToken(work) %>">
+      <input type="hidden" name="revision" value="<%= work.revision %>">
+      <% if (supervisor) { %>
+        <label class="field">Authorized reviewer<select class="input" name="owner" required>
+          <option value="">Choose a reviewer</option>
+          <% for (const person of work.choices) { %><option value="<%= person.id %>"><%= person.name %></option><% } %>
+        </select></label>
+      <% } else { %>
+        <input type="hidden" name="owner" value="<%= work.choices[0].id %>">
+      <% } %>
+      <label class="field">Reason for assignment<input class="input" name="reason" maxlength="500" required></label>
+      <p>Leave out personal details. The review deadline stays the same.</p>
+      <button class="button" type="submit"><%= action %></button>
+    </form>
+  </details>
+  <% } %>
+<% } %>

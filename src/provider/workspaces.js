@@ -126,7 +126,7 @@ export function createProviderWorkspaces({ db, passwordOnlyAccount, requireWorks
         // An organization-wide manager of this program's organization may record another program for it.
         const addProgram = (await setupOrganizations(tx, grants)).find((o) => o.id === program.organizationId) ?? null;
         // Intake staff see how much is waiting in the inbox (counts only, no content, no access logged).
-        const inbox = roles.includes(INTAKE) ? await inboxList(tx, program) : null;
+        const inbox = roles.includes(INTAKE) ? await inboxList(tx, program, now) : null;
         return { ...header(program, roles, actor), locations: where, manager: roles.includes(MANAGER), addProgram, inboxCounts: inbox && { applications: inbox.applications.awaiting, inquiries: inbox.inquiries.awaiting } };
       });
     },
@@ -326,7 +326,7 @@ export function createProviderWorkspaces({ db, passwordOnlyAccount, requireWorks
     async intake(token, programId) {
       return read(token, async (tx, actor, now) => {
         const { program, roles } = await context(tx, actor, now, programId, INTAKE);
-        const inbox = await inboxList(tx, program);
+        const inbox = await inboxList(tx, program, now);
         return { ...header(program, roles, actor), locations: await locations(tx, program, now), items: [...inbox.applications.items, ...inbox.inquiries.items], inbox };
       });
     },
@@ -336,7 +336,7 @@ export function createProviderWorkspaces({ db, passwordOnlyAccount, requireWorks
     async inbox(token, programId) {
       return read(token, async (tx, actor, now) => {
         const { program, roles } = await context(tx, actor, now, programId, INTAKE);
-        return { ...header(program, roles, actor), inbox: await inboxList(tx, program) };
+        return { ...header(program, roles, actor), inbox: await inboxList(tx, program, now) };
       });
     },
 

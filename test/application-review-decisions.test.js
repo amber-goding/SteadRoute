@@ -27,6 +27,35 @@ import {
   text, waitingClient,
 } from "./application-review-fixture.js";
 
+import { actionToken } from "../src/auth/browser-tokens.js";
+import { reviewDueAt } from "../src/inquiries/consent.js";
+
+it("reminds and escalates an application at its business-day boundaries and respects independent review when claiming",async t=>{
+  const s = await scene(t);
+  const { item } = await queuedApplication(s);
+  await authorizeApplicationReview(s,s.officerId);
+  const owner = await coiiiAssignment(s,s.officerId);
+  const path = "/staff/queue/"+SAGUARO;
+  const claim = b => b.post(path+"/handoff/application/"+item.id,{
+    csrf:actionToken("handoff-queue-"+SAGUARO+"-application-"+item.id+"-0",b.cookie(DOC_SESSION)),
+    owner,revision:"0",reason:"Review coverage",
+  });
+  const first = await station(s,s.officer);
+  assert.doesNotMatch((await first.get(path)).html,/one business day has passed/);
+  setClock(s,+reviewDueAt(item.submittedAt,{businessDays:1}));
+  const reviewer = await station(s,s.officer);
+  assert.match((await reviewer.get(path)).html,/one business day has passed/);
+  await s.db.facility.update({where:{id:SAGUARO},data:{independentApplicationReview:true}});
+  assert.equal((await claim(reviewer)).status,403);
+  await s.db.facility.update({where:{id:SAGUARO},data:{independentApplicationReview:false}});
+  assert.equal((await claim(reviewer)).status,200);
+  setClock(s,+item.reviewDueAt);
+  const sup = await station(s,s.supervisor);
+  const coverage = await sup.get("/staff/coverage/"+SAGUARO);
+  assert.match(coverage.html,/supervisor follow-up needed/);
+  assert.ok(!coverage.html.includes(MARKER));
+});
+
 const OUTCOME_CASES = [
   { outcome: "approve", status: "APPROVED_FOR_DELIVERY", label: "Approved for delivery", stage: "Delivered · Awaiting the program's acknowledgment", page: /Delivered · Awaiting the program's acknowledgment[\s\S]*Approval for delivery is not delivery[\s\S]*Delivered to the program on .* The program hasn't acknowledged receipt yet/ },
   { outcome: "return", status: "RETURNED_FOR_CORRECTION", label: "Returned for correction", stage: "Returned for correction", page: /Returned for correction[\s\S]*kept exactly as you approved it/ },

@@ -142,7 +142,7 @@ it("browser: the presenter walkthrough runs through npm run demo:rehearse on one
   await s.getByRole("button", { name: "Sign in" }).click();
   await s.getByRole("heading", { name: "Facility work queue" }).waitFor();
   assert.equal(new URL(s.url()).pathname, `/staff/queue/${SAGUARO}`);
-  assert.match(await mainText(s), /Saguaro Demonstration Facility \(fictional\)[\s\S]*read-only examples[\s\S]*Example/);
+  assert.match(await mainText(s), /Saguaro Demonstration Facility \(fictional\)[\s\S]*Reviews due[\s\S]*0 open/);
   // A fresh browser at the same DOC address is refused.
   const fresh = await profile();
   await fresh.page.goto(`${doc}/`);

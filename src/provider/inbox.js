@@ -48,7 +48,12 @@ const statusOf = (row) => (row.acknowledgment
 
 // The inbox list for one program: counts and one row per delivered item, applications and inquiries kept apart. No
 // content is read and nothing is logged here; a row names the applicant, the kind, the delivery time and the status.
-export async function inboxList(tx, program) {
+export function receiptReminder(row, now) {
+  const item = row.withdrawal?.deliveredAt ? row.withdrawal : row;
+  if (item === row ? !!row.acknowledgment : !!item.acknowledgedAt) return false;
+  return now >= reviewDueAt(item.deliveredAt,{businessDays:5});
+}
+export async function inboxList(tx, program, now) {
   const rows = await tx.providerInboxItem.findMany({
     where: { programLocation: { programId: program.id } },
     orderBy: [{ deliveredAt: "desc" }, { id: "desc" }],
@@ -60,7 +65,7 @@ export async function inboxList(tx, program) {
     },
   });
   const shape = (row) => ({
-    latest: row.replies[0] ?? null, id: row.id, applicant: labelOf(row), deliveredAt: row.deliveredAt, status: statusOf(row), withdrawal: row.withdrawal?.deliveredAt ? row.withdrawal : null,
+    receiptReminder: receiptReminder(row, now), latest: row.replies[0] ?? null, id: row.id, applicant: labelOf(row), deliveredAt: row.deliveredAt, status: statusOf(row), withdrawal: row.withdrawal?.deliveredAt ? row.withdrawal : null,
     location: `${row.programLocation.location.city}, ${row.programLocation.location.state}`,
   });
   const group = (kind) => {

@@ -62,7 +62,7 @@ export function staffRouter(auth, workspaces, config) {
 
   router.get("/queue", (req, res) => choose(req, res, "queues", "Choose a facility queue", "/staff/queue"));
   const queuePage = (req, res, extra) => render(req, res, "staff/queue",
-    async (token) => ({ pageTitle: "COIII facility queue", closureToken: id => actionToken(`staff-close-${req.params.facilityId}-${id}`, token), withdrawalToken: id => actionToken(`staff-withdrawal-${req.params.facilityId}-${id}`, token), ...await workspaces.queue(token, req.params.facilityId) }), extra);
+    async (token) => ({ taskToken: work => actionToken(`handoff-queue-${req.params.facilityId}-${work.kind}-${work.id}-${work.revision}`,token), pageTitle: "COIII facility queue", closureToken: id => actionToken(`staff-close-${req.params.facilityId}-${id}`, token), withdrawalToken: id => actionToken(`staff-withdrawal-${req.params.facilityId}-${id}`, token), ...await workspaces.queue(token, req.params.facilityId) }), extra);
   router.get("/queue/:facilityId", (req, res) => queuePage(req, res));
   const offerPath = "/queue/:facilityId/offers/:id";
   router.get(offerPath, (req, res) => render(req, res, "staff/offer", async token => ({
@@ -248,9 +248,24 @@ export function staffRouter(auth, workspaces, config) {
   }
 
   const coverage = (req, res, extra) => render(req, res, "staff/coverage", async (token) => ({
-    channelToken: (id, revision) => actionToken(`staff-channels-${id}-${revision}`, token), pageTitle: "Facility coverage and authorizations", basePath: `/staff/coverage/${req.params.facilityId}/assignments`,
+    taskToken: work => actionToken(`handoff-coverage-${req.params.facilityId}-${work.kind}-${work.id}-${work.revision}`,token), channelToken: (id, revision) => actionToken(`staff-channels-${id}-${revision}`, token), pageTitle: "Facility coverage and authorizations", basePath: `/staff/coverage/${req.params.facilityId}/assignments`,
     ...await workspaces.coverage(token, req.params.facilityId),
   }), extra);
+  for (const area of ["queue","coverage"]) {
+    router.post("/" + area + "/:facilityId/handoff/:kind/:id", decisionForm, async (req,res) => {
+      const token = sessionToken(req);
+      const {facilityId,kind,id} = req.params;
+      if (!token || !sameSecret(req.body?.csrf,actionToken(`handoff-${area}-${facilityId}-${kind}-${id}-${req.body?.revision}`,token))) throw notAvailable();
+      const show = area === "queue" ? queuePage : coverage;
+      try {
+        await workspaces.handoff({token,facilityId,kind,id,body:req.body,supervisor:area === "coverage"});
+        return show(req,res,{notice:"Review owner updated. The deadline and permissions are unchanged."});
+      } catch (error) {
+        if (!(error instanceof StaffProblem) || error.kind!=="changed") throw error;
+        return show(req,res,{status:409,notice:error.message});
+      }
+    });
+  }
   const supervisors = (req, res, extra) => render(req, res, "staff/supervisors", async (token) => ({
     pageTitle: "Supervisor access", basePath: "/staff/supervisors/assignments", ...await workspaces.supervisors(token),
   }), extra);

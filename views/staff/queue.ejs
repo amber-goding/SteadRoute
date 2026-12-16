@@ -5,6 +5,8 @@
     <h1>Facility work queue</h1>
   <p class="lede"><strong><%= facility.name %></strong> · Signed in as <%= name %></p>
   </div>
+  <% const urgent = workload.filter(w => w.alert); %>
+  <p class="notice"><strong>Reviews due</strong> · <%= workload.length %> open · <%= workload.filter(w => w.owner === "Unassigned").length %> unassigned · <%= urgent.filter(w => w.alert === "Past due").length %> past due</p>
   <nav aria-label="Jump to work" class="workspace-links">
     <% if (offers.length) { %><a href="#offer-work">Offers and placement (<%= offers.length %>)</a><% } %>
     <% if (replies.length) { %><a href="#provider-responses">Program responses (<%= replies.length %>)</a><% } %>
@@ -146,27 +148,28 @@
     <p>No applications are awaiting DOC review.</p>
   <% } else { %>
   <ul class="staff-list">
-    <% for (const item of reviewApplications) { %>
+    <% for (const item of reviewApplications) { const work = workload.find(w => w.id === item.id && w.kind === "application"); %>
     <li class="staff-row">
       <h3 class="staff-row__name"><%= item.name %> · DOC <%= item.docNumber %></h3>
-      <p><span class="badge">Awaiting DOC review</span> Unassigned<% if (item.resubmission) { %> · <span class="badge">Corrected version</span><% } %><% if (item.overdue) { %> · <strong>Past due</strong><% } %></p>
+      <p><span class="badge">Awaiting DOC review</span> <%= work?.owner ?? 'Unassigned' %><% if (item.resubmission) { %> · <span class="badge">Corrected version</span><% } %><% if (item.overdue) { %> · <strong>Past due</strong><% } %></p>
       <dl class="staff-facts">
         <div><dt>Task</dt><dd>Review participant application</dd></div>
         <div><dt>Entered review</dt><dd><%= formatTime(item.submittedAt) %> by <%= item.submittedBy %></dd></div>
         <div><dt>Due</dt><dd><%= formatTime(item.reviewDueAt) %></dd></div>
       </dl>
+      <%- include("owner", {work,supervisor:false}) %>
       <% if (item.canOpen) { %>
       <p><a class="action-link" href="/staff/queue/<%= facility.id %>/application-reviews/<%= item.id %>">Open application review<span class="visually-hidden"> for <%= item.name %></span></a></p>
       <% } else if (item.needsOther) { %>
       <p class="reference">This facility requires an independent reviewer, and you entered this application into review. Another authorized reviewer reviews it.</p>
       <% } %>
       <% if (item.noEligibleReviewer) { %>
-      <p class="reference">No eligible application reviewer is available at this facility now, so it stays pending. Supervisor escalation isn't built yet.</p>
+      <p class="reference">No eligible application reviewer is available at this facility now, so it stays pending. Your supervisor can see this gap in Review coverage.</p>
       <% } %>
     </li>
     <% } %>
   </ul>
-  <p class="reference">Claiming reviews isn't built yet. Nothing is delivered to a program until DOC review approves it.</p>
+  <p class="reference">Ownership does not change who can review. Nothing is delivered to a program until DOC review approves it.</p>
   <% } %>
 
   <% if (decidedApplications.length) { %>
@@ -190,27 +193,28 @@
     <p>No questions are awaiting DOC review.</p>
   <% } else { %>
   <ul class="staff-list">
-    <% for (const item of reviewQuestions) { %>
+    <% for (const item of reviewQuestions) { const work = workload.find(w => w.id === item.id && w.kind === "question"); %>
     <li class="staff-row">
       <h3 class="staff-row__name"><%= item.name %> · DOC <%= item.docNumber %></h3>
-      <p><span class="badge">Awaiting DOC review</span> Unassigned<% if (item.overdue) { %> · <strong>Past due</strong><% } %></p>
+      <p><span class="badge">Awaiting DOC review</span> <%= work?.owner ?? 'Unassigned' %><% if (item.overdue) { %> · <strong>Past due</strong><% } %></p>
       <dl class="staff-facts">
         <div><dt>Task</dt><dd>Review participant question</dd></div>
         <div><dt>Entered review</dt><dd><%= formatTime(item.submittedAt) %> by <%= item.submittedBy %></dd></div>
         <div><dt>Due</dt><dd><%= formatTime(item.reviewDueAt) %></dd></div>
       </dl>
+      <%- include("owner", {work,supervisor:false}) %>
       <% if (item.canOpen) { %>
       <p><a class="action-link" href="/staff/queue/<%= facility.id %>/reviews/<%= item.id %>">Open review<span class="visually-hidden"> for <%= item.name %></span></a></p>
       <% } else if (item.needsOther) { %>
       <p class="reference">This facility requires an independent reviewer, and you entered this question into review. Another authorized reviewer reviews it.</p>
       <% } %>
       <% if (item.noEligibleReviewer) { %>
-      <p class="reference">No eligible reviewer is available at this facility now, so it stays pending. Supervisor escalation isn't built yet.</p>
+      <p class="reference">No eligible reviewer is available at this facility now, so it stays pending. Your supervisor can see this gap in Review coverage.</p>
       <% } %>
     </li>
     <% } %>
   </ul>
-  <p class="reference">Claiming reviews isn't built yet. Nothing is delivered to a program until DOC review approves it.</p>
+  <p class="reference">Ownership does not change who can review. Nothing is delivered to a program until DOC review approves it.</p>
   <% } %>
 
   <% if (decidedQuestions.length) { %>
@@ -228,23 +232,7 @@
   <p class="reference">Approval for delivery is not delivery. Each row shows where its delivery stands; a held or failed delivery can be retried.</p>
   <% } %>
 
-  <h2>Other work items</h2>
-  <% if (!items.length) { %>
-    <p>No work items for this facility yet. Your access is working: other tasks will appear here when their facility workflows arrive.</p>
-  <% } else { %>
-  <div class="notice">
-    <p>The items below are read-only examples. No real participant, application or task is behind them, and claiming or opening them is not built yet.</p>
-  </div>
-  <ul class="staff-list">
-    <% for (const item of items) { %>
-    <li class="staff-row">
-      <h3 class="staff-row__name"><%= item.title %></h3>
-      <p><span class="badge">Example</span> <%= item.reference %></p>
-      <p class="reference">Read-only. It names no participant, owner or deadline.</p>
-    </li>
-    <% } %>
-  </ul>
-  <% } %>
+
   <p class="reference">Opening applications, messages, drafts or attachments needs the relevant permission and a logged workflow.</p>
   <%- include("../professional/session-controls") %>
 </section>

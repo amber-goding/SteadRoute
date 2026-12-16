@@ -42,6 +42,19 @@ const intakeAssignment = (s, person = s.people.intake) => s.db.accessAssignment.
 
 // The participant approves (through the real routes), a COIII submits, and a reviewer decides. `approve: false` stops
 // after submission so a test can change conditions before the decision.
+import { receiptReminder } from "../src/provider/inbox.js";
+it("bases intake reminders on the current unacknowledged delivery and Phoenix business days",()=>{
+  const row = {deliveredAt:new Date("2026-12-04T15:00:00Z")};
+  const due = new Date("2026-12-12T00:00:00Z");
+  assert.equal(receiptReminder(row,new Date(+due-1)),false);
+  assert.equal(receiptReminder(row,due),true);
+  row.acknowledgment = {acknowledgedAt:due};
+  assert.equal(receiptReminder(row,due),false);
+  row.withdrawal = {deliveredAt:new Date("2026-12-11T15:00:00Z")};
+  assert.equal(receiptReminder(row,due),false);
+  assert.equal(receiptReminder(row,new Date("2026-12-19T00:00:00Z")),true);
+});
+
 async function approvedApplication(s, { decideNow = true, city } = {}) {
   await authorizeApplicationReview(s, s.officerId);
   const queued = await queuedApplication(s, { city });

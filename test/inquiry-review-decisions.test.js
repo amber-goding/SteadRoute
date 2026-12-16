@@ -548,6 +548,43 @@ describe("DOC review decisions on questions in the facility queue", () => {
     assert.ok(!(await b.get(reviewPath(item.id))).html.includes(MARKER));
   });
 
+  it("claims a review once, permits scoped takeover and supervisor reassignment without sharing content or changing the deadline", async t => {
+    const s = await scene(t);
+    const second = await colleague(s);
+    const {item} = await queued(s);
+    const mine = await coiiiAssignment(s,s.officerId);
+    const theirs = await coiiiAssignment(s,second.accountId);
+    await authorizeReview(s,s.officerId);
+    const b = await station(s,s.officer);
+    const c = await station(s,second,{shareWith:b});
+    const supervisor = await station(s,s.supervisor,{shareWith:b});
+    const assign = (client,owner,revision,area="queue") => client.post(`/staff/${area}/${SAGUARO}/handoff/question/${item.id}`, {
+      csrf:actionToken(`handoff-${area}-${SAGUARO}-question-${item.id}-${revision}`,client.cookie(DOC_SESSION)),
+      reason:"Shift coverage",owner,revision:String(revision),
+    });
+    assert.equal((await assign(c,theirs,0)).status,403);
+    await authorizeReview(s,second.accountId);
+    assert.equal((await assign(b,theirs,0)).status,403);
+    const queue = "/staff/queue/"+SAGUARO;
+    assert.match((await b.get(queue)).html,/Claim review/);
+    const claims = await Promise.all([assign(b,mine,0),assign(b,mine,0)]);
+    assert.deepEqual(claims.map(x=>x.status).sort(),[200,409]);
+    assert.equal((await assign(c,theirs,1)).status,200);
+    assert.match((await b.get(queue)).html,/task has moved from you/);
+    const coverage = await supervisor.get("/staff/coverage/"+SAGUARO);
+    assert.match(coverage.html,/Assign review/);
+    assert.ok(!coverage.html.includes("000417A"));
+    assert.equal((await assign(supervisor,mine,2,"coverage")).status,200);
+    assert.equal(await s.db.reviewHandoff.count(),3);
+    assert.equal((await coverageAction(s,"suspend",mine,"Shift interruption")).status,200);
+    const restoreAt = await station(s,s.supervisor);
+    assert.equal((await restoreAt.post(`/staff/coverage/${SAGUARO}/assignments/${mine}/restore`, { csrf: actionToken(`staff-restore-${mine}`, restoreAt.cookie(DOC_SESSION)),reason:"Returned to duty",authority:"yes" })).status,200);
+    assert.match(text((await c.get(queue)).html), /Awaiting DOC review Unassigned/);
+    assert.equal(+(await s.db.inquiryReviewItem.findUniqueOrThrow({where:{id:item.id}})).reviewDueAt,+item.reviewDueAt);
+    assert.equal((await decide(c,item.id,{outcome:"return"})).status,200);
+    assert.equal((await assign(c,theirs,3)).status,403);
+  });
+
   it("lets exactly one of competing decisions win: simultaneous reviewers and repeated clicks record one decision", async (t) => {
     const s = await scene(t);
     const second = await colleague(s);

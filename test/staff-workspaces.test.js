@@ -42,7 +42,7 @@ const suspension = (w, session, grant, extra = {}) => w.post(w.inside, `/staff/c
 const restoration = (w, session, grant, extra = {}) => w.post(w.inside, `/staff/coverage/${SAGUARO}/assignments/${grant.id}/restore`, session,
   { csrf: w.token("restore", grant.id, session), reason: "Fictional: authority checked", authority: "yes", ...extra });
 
-it("sends an approved COIII to their own facility queue, marks the fictional examples and shows an honest empty queue", async (t) => {
+it("sends an approved COIII to their own facility queue, shows current review counts and an honest empty queue", async (t) => {
   const w = await web(t);
   const { supervisor, officer } = await saguaroTeam(w);
   const home = await w.get(w.inside, "/professional", officer.session);
@@ -53,13 +53,13 @@ it("sends an approved COIII to their own facility queue, marks the fictional exa
   const html = await queue.text();
   assert.equal(queue.status, 200);
   assert.equal(queue.headers.get("cache-control"), "no-store");
-  for (const text of ["Saguaro Demonstration Facility (fictional)", "Application review", "Example"]) assert.ok(html.includes(text), text);
+  for (const text of ["Saguaro Demonstration Facility (fictional)", "Reviews due", "0 open"]) assert.ok(html.includes(text), text);
   assert.ok(!html.includes("Mesquite"));
 
   const mesquiteSupervisor = await w.onboard(w.admin.session, address("sup.mesquite"), facilityKey("SUPERVISOR", "mesquite"));
   const mesquiteOfficer = await w.onboard(mesquiteSupervisor.session, address("officer.mesquite"), facilityKey("COIII", "mesquite"));
   const empty = await (await w.get(w.inside, `/staff/queue/${MESQUITE}`, mesquiteOfficer.session)).text();
-  assert.match(empty, /No work items for this facility yet/);
+  assert.match(empty, /Reviews due[\s\S]*0 open/);
   assert.ok(!empty.includes("Application review"));
 
   // A supervisor gets a workspace list, not the COIII queue.

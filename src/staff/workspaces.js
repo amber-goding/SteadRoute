@@ -2,7 +2,7 @@ import { channelFields, channelSettings } from "./channel-settings.js";
 import { postOfferReminders } from "../delivery/offers.js";
 import { offerQueue, offerService } from "./offers.js";
 import { createReplyReviews, facilityReplies } from "./reply-reviews.js";
-import { examplesForFacility } from "./queue-examples.js";
+import { reviewWork, handoffService } from "./review-handoffs.js";
 import { StaffProblem, changed, denied, holds, idPattern, reasonText, stateOf } from "./common.js";
 import { createRunner } from "./transaction.js";
 import { createCapabilityManagement, delegatedFacilities, delegationHistory } from "./capabilities.js";
@@ -124,6 +124,7 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
     ...createApplicationReviews({ read, atomic, delivery }),
     ...createReplyReviews(atomic),
     ...offerService(atomic),
+    handoff: handoffService(atomic),
     // The scheduled sweep: attempts every delivery that is due (new, held and waiting, or backing off after an error).
     async deliverDue(options) {
       const counts = await delivery.deliverDue(options);
@@ -156,7 +157,7 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
         if (!facility) throw denied();
         const manager = (await delegatedFacilities(tx, actor, now)).some((item) => item.id === facilityId);
         return {
-          facility: { id: facility.id, name: facility.name }, items: examplesForFacility(facility.code), name: actor.displayName, canManageCapabilities: manager,
+          facility: { id: facility.id, name: facility.name }, workload: await reviewWork(tx, actor, facilityId, now), name: actor.displayName, canManageCapabilities: manager,
           ...await facilityInquiries(tx, facilityId, now),
           ...await facilityApplications(tx, facilityId, now),
           ...await facilityReviews(tx, actor, facilityId, now),
@@ -196,6 +197,7 @@ export function createStaffWorkspaces({ db, passwordOnlyAccount, requireWorkstat
         const staff = rows.map((raw) => row(raw, now, actor, { manages: raw.permissionGroup === "COIII" }));
         return {
           facility, name: actor.displayName,
+          workload: await reviewWork(tx, actor, facilityId, now, true),
           coiiis: staff.filter((item) => item.group === "COIII"), supervisors: staff.filter((item) => item.group === "SUPERVISOR"),
           changes: await recentChanges(tx, { facilityId, permissionGroup: "COIII" }),
           delegationChanges: await delegationHistory(tx, facilityId),

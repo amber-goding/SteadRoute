@@ -4,6 +4,17 @@
   <p class="lede"><strong><%= facility.name %></strong> · Supervisor workspace · Signed in as <%= name %></p>
   <%- include("problem") %>
   <%- include("../partials/channel-settings", { settings: facility, title: facility.name, path: "/staff/coverage/" + facility.id + "/channels" }) %>
+  <h2>Review coverage</h2>
+  <% if (!workload.length) { %><p>No open application or question reviews.</p><% } %>
+  <% for (const work of workload) { %>
+    <article class="staff-row">
+      <h3><%= work.kind === "application" ? "Application" : "Question" %> · <%= work.id.slice(-8) %></h3>
+      <p><%= work.owner %> · Due <%= formatTime(work.dueAt) %></p>
+      <% if (work.alert) { %><strong><%= work.alert === "Past due" ? "Past due · supervisor follow-up needed" : work.alert %></strong><% } %>
+      <% if (!work.choices.length && work.owner === "Unassigned") { %><p>No eligible reviewer. Check coverage below.</p><% } %>
+      <%- include("owner", {work,supervisor:true}) %>
+    </article>
+  <% } %>
   <h2>COIII access</h2>
   <% if (!coiiis.length) { %><p>No COIII is assigned to this facility yet.</p><% } else { %>
     <%- include("assignment-rows", { rows: coiiis }) %>
