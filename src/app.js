@@ -152,7 +152,7 @@ export function createApp({ config, logger, checkDatabase, checkHosted, catalog,
     app.use("/professional", professionalRouter(professionalAuth, config, { providerWorkspaces: providerWorkspaces ?? null, enrollment: hostedEnrollment }));
   }
   // The presenter console: hosted web address only, and only with the hosted composition's presenter mailbox.
-  if (hostedSurface === "web" && presenterMailbox) app.use("/demo-presenter", presenterRouter(presenterMailbox));
+  if (hostedSurface === "web" && presenterMailbox) app.use("/demo-presenter", presenterRouter(presenterMailbox, config.workstationOrigin));
   // Standard production and the local demonstrations are unchanged; their enrollment, facility and provider workspaces
   // still require a local, non-production demo.
   if (professionalAuth && !hostedSurface && (!professionalAuth.isDemo || (!config.isProduction && config.catalogSource === "demo"))) {

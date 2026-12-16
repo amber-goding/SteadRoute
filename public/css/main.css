@@ -2532,3 +2532,11 @@ main.wrap > .measure form:not(.inline-form) :is(input,textarea,select) { max-wid
 .result-card .facts__item:nth-child(n+3) dt { color: var(--color-text); }
 .result-card .result-card__meta { color: var(--color-text); }
 .section-nav__link:focus-visible { outline-offset: -3px; }
+
+/* Presenter workspace links use the same local artwork as the signed-in pages. */
+.workspace-choices { display:grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap:1.25rem; margin-block:2rem; }
+.workspace-choices a { background:white; color:#073c30; border:1px solid #d5bfa4; border-radius:1rem; overflow:hidden; text-decoration:none; box-shadow:0 5px 16px #5524080d; }
+.workspace-choices img { width:100%; height:8rem; object-fit:cover; }
+.workspace-choices strong, .workspace-choices span { display:block; padding:0 1.25rem 1.25rem; }
+.workspace-choices strong { font:bold 1.6rem Georgia,serif; padding-block:1rem .5rem; }
+.workspace-choices a:is(:hover,:focus-visible) strong { text-decoration:underline; text-decoration-color:#db3b10; text-underline-offset:.25rem; }

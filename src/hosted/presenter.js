@@ -81,7 +81,7 @@ export function presenterCookieOptions() {
 }
 
 // Mounted at /demo-presenter by src/app.js on the hosted web address only.
-export function presenterRouter(mailbox) {
+export function presenterRouter(mailbox, workstationOrigin = null) {
   const router = Router();
   const cookieOptions = presenterCookieOptions();
   const minutes = Math.round(mailbox.lifetimeMs / 60_000);
@@ -90,7 +90,7 @@ export function presenterRouter(mailbox) {
     next();
   });
   const signInPage = (res, { status = 401, error = null, notice = null } = {}) => res.status(status).render("hosted/presenter-sign-in", {
-    pageTitle: "Presenter mailbox", error, notice, minutes,
+    pageTitle: "Presenter mailbox", error, notice, minutes, launcher: res.locals.launcher === true,
   });
   // Runs the handler only for a current presenter session; otherwise the key form, with nothing from the mailbox.
   const withSession = (handler) => async (req, res) => {
@@ -100,12 +100,16 @@ export function presenterRouter(mailbox) {
   };
 
   router.get("/", (req, res) => res.redirect(303, "/demo-presenter/mailbox"));
+  router.get("/workspaces", (req, res, next) => {
+    res.locals.launcher = true;
+    next();
+  }, withSession(async (req, res) => res.render("hosted/workspaces", { pageTitle: "Workspaces", workstationOrigin })));
   router.post("/session", form, async (req, res) => {
     const result = await mailbox.signIn({ key: req.body?.key, ip: clientIp(req) });
     if (result.status === "limited") return signInPage(res, { status: 429, error: "Too many attempts from this network. Wait 15 minutes and try again." });
     if (result.status !== "ok") return signInPage(res, { error: "That presenter key was not accepted." });
     res.cookie(PRESENTER_COOKIE, result.token, { ...cookieOptions, maxAge: mailbox.lifetimeMs });
-    return res.redirect(303, "/demo-presenter/mailbox");
+    return res.redirect(303, req.body?.destination === "workspaces" ? "/demo-presenter/workspaces" : "/demo-presenter/mailbox");
   });
   router.get("/mailbox", withSession(async (req, res, session) => res.render("hosted/mailbox", {
     pageTitle: "Presenter mailbox", messages: (await mailbox.list()).map((m) => ({ ...m, created: formatTime(m.createdAt), expires: formatTime(m.expiresAt) })),

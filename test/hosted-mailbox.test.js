@@ -644,6 +644,12 @@ describe("hosted presenter mailbox: access", () => {
     const accepted = await b.post("/demo-presenter/session", { key: s.web.secret });
     assert.equal(accepted.status, 303);
     assert.equal(accepted.location, "/demo-presenter/mailbox");
+    const launcher = await b.get("/demo-presenter/workspaces");
+    assert.equal(launcher.status, 200);
+    assert.match(launcher.html, /href="\/participant"/);
+    assert.match(launcher.html, /href="\/professional"/);
+    assert.doesNotMatch(launcher.html, /Manual code|demo-presenter\/mailbox\//);
+    assert.equal((await browser(s.web.base).get("/demo-presenter/workspaces")).status, 401);
     const line = accepted.setCookies.find((l) => l.startsWith(`${PRESENTER_COOKIE}=`));
     const attributes = cookieAttributes(line);
     for (const flag of ["HttpOnly", "Secure", "SameSite=Strict", "Path=/", `Max-Age=${PRESENTER_SESSION_MS / 1000}`]) assert.ok(attributes.includes(flag), flag);

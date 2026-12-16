@@ -145,12 +145,27 @@ export function smokeChecks({ web, doc }) {
       }
       return "closed";
     }],
-    ["spoofed Host and forwarding headers change neither entry's rules", async () => {
+    [new URL(doc).protocol === "https:" ? "forwarding headers cannot grant workstation access on either hosted entry" : "spoofed Host and forwarding headers change neither entry's rules", async () => {
       const spoof = (host) => ({ Host: host, "X-Forwarded-Host": host, "X-Forwarded-For": "127.0.0.1", "X-Real-IP": "127.0.0.1", Forwarded: `for=127.0.0.1;host=${host};proto=https`, "X-Forwarded-Proto": "https" });
-      const docAsWeb = await send(doc, "/professional/sign-in", { headers: spoof(webHost) });
+      // Railway selects the service by Host. Keep the actual TLS destination for each service.
+      // Direct local listeners still exercise a changed Host as well as forwarding headers.
+      const headers = (base, other) => {
+        const values = spoof(other);
+        if (new URL(base).protocol === "https:") delete values.Host;
+        return values;
+      };
+      const docAsWeb = await send(doc, "/professional/sign-in", { headers: headers(doc, webHost) });
       expect(docAsWeb.status === 403 && pageText(docAsWeb.html).includes(DOC_REFUSAL), `DOC sign-in answered ${docAsWeb.status}`);
-      const webAsDoc = await statusOf(web, "/staff/queue", spoof(docHost));
+      const webAsDoc = await statusOf(web, "/staff/queue", headers(web, docHost));
       expect(webAsDoc === 403, `web /staff/queue answered ${webAsDoc}`);
+      if (new URL(doc).protocol === "https:" && new URL(web).protocol === "https:") {
+        const routed = await send(doc, "/professional/sign-in", { headers: spoof(webHost) });
+        expect((routed.status === 403 && pageText(routed.html).includes(DOC_REFUSAL)) ||
+          (routed.status === 200 && routed.html.includes("<h1>Professional sign-in</h1>") && !routed.html.includes(DOC_BANNER)),
+          "Unexpected sign-in page with a changed destination");
+        expect(await statusOf(doc, "/staff/queue", spoof(webHost)) === 403 &&
+          await statusOf(web, "/staff/queue", spoof(docHost)) === 403, "Changed destination opened the staff queue");
+      }
       return "DOC still needs the grant; web staff routes still closed";
     }],
   ];

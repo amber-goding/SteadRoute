@@ -1,0 +1,29 @@
+<%- include("../partials/top") %>
+<section class="presenter-launch">
+  <h1>Workspaces</h1>
+  <p>Each workspace opens in a new tab. Sign in there if your session has ended.</p>
+  <nav class="workspace-choices" aria-label="Open a workspace">
+    <a href="/participant" target="_blank" rel="noopener noreferrer">
+      <img src="/assets/images/mesa.webp" alt="">
+      <strong>Participant</strong><span>Find housing, compare programs and check replies.</span>
+    </a>
+    <% if (workstationOrigin) { %>
+    <a href="<%= workstationOrigin %>/professional" target="_blank" rel="noopener noreferrer">
+      <img src="/assets/images/river.webp" alt="">
+      <strong>DOC workstation</strong><span>Open the facility queue in an authorized browser.</span>
+    </a>
+    <% } %>
+    <a href="/professional" target="_blank" rel="noopener noreferrer">
+      <img src="/assets/images/canyon.webp" alt="">
+      <strong>Provider</strong><span>Manage listings or open the intake inbox.</span>
+    </a>
+  </nav>
+  <p><a href="/" target="_blank" rel="noopener noreferrer">Public home page</a>
+  <% if (workstationOrigin) { %> · <a href="<%= workstationOrigin %>/workstation" target="_blank" rel="noopener noreferrer">Authorize DOC browser</a><% } %>
+  · <a href="/demo-presenter/mailbox">Private mailbox</a></p>
+  <form method="post" action="/demo-presenter/sign-out">
+    <button class="button button--secondary">Close presenter access</button>
+    <p class="field__hint">Sign out of each workspace separately.</p>
+  </form>
+</section>
+<%- include("../partials/bottom") %>

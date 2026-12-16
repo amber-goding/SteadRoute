@@ -330,6 +330,8 @@ export function loadConfig(env = process.env) {
     deploymentProfile,
     isHostedDemo,
     hostedSurface,
+    workstationOrigin: hostedSurface === "web" && /^[a-z0-9-]+\.up\.railway\.app$/.test(env.RAILWAY_SERVICE_STEADROUTE_DOC_URL ?? "")
+      ? "https://" + env.RAILWAY_SERVICE_STEADROUTE_DOC_URL : null,
     privateStorageDir,
     publicDir: PUBLIC_DIR,
     viewsDir: VIEWS_DIR,
