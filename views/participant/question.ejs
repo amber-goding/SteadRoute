@@ -152,7 +152,12 @@
     <h3 class="question-status__reason-title">Reviewer's reason</h3>
     <p class="question-text"><%= review.decision.reason %></p>
 <% if (mode === "returned") { %>
-    <p>Your submitted question below is kept exactly as it was. A corrected question needs your fresh approval before staff can submit it again. Correcting a returned question isn't available in SteadRoute yet.</p>
+    <p>Your submitted question below is kept exactly as it was. A corrected question needs your fresh approval before staff can submit it again.</p>
+    <form method="post" action="/participant/questions/<%= draft.id %>/correct">
+      <input type="hidden" name="csrf" value="<%= correctionToken %>">
+      <button class="button button--primary" type="submit">Start or resume correction</button>
+      <p class="field__hint">This opens your existing question for this program or starts a private copy. The original decision stays on file.</p>
+    </form>
 <% } else if (mode === "rejected") { %>
     <p>Your submitted question below is kept exactly as it was. Asking for reconsideration isn't available in SteadRoute yet.</p>
 <% } %>

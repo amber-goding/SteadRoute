@@ -123,6 +123,7 @@ describe("participant inquiry drafts on the database store (PGlite)", () => {
     // One open draft per participant and program; the same program for another participant is separate.
     await assert.rejects(db.participantInquiryDraft.create({ data: draft }), (error) => error.code === "P2002");
     await db.participantInquiryDraft.create({ data: { ...draft, accountId: B.id } });
+    await assert.rejects(db.participantInquiryDraft.create({data:{...draft,correctsId:created.id,programLocationId:pl.desert}}), /correction requires a returned question/);
     // Only participant accounts; only real programs.
     await assert.rejects(db.participantInquiryDraft.create({ data: { ...draft, accountId: ids.accounts.coiiiSaguaro, programLocationId: pl.desert } }), /requires a participant account/);
     await assert.rejects(db.participantInquiryDraft.create({ data: { ...draft, programLocationId: "00000000-0000-4000-8000-000000000999" } }), (error) => error.code === "P2003");
@@ -144,7 +145,7 @@ describe("participant inquiry drafts on the database store (PGlite)", () => {
     await db.participantInquiryDraft.create({ data: { ...draft, programLocationId: pl.desert } });
     // The row holds the draft only: no recipient contact, consent, review, delivery or staff field.
     const columns = (await engine.query("select column_name from information_schema.columns where table_name = 'participant_inquiry_drafts' order by column_name")).rows.map((r) => r.column_name);
-    assert.deepEqual(columns, ["account_id", "created_at", "discarded_at", "id", "last_edited_at", "program_location_id", "question", "revision", "status", "topic"]);
+    assert.deepEqual(columns, ["account_id", "corrects_id", "created_at", "discarded_at", "id", "last_edited_at", "program_location_id", "question", "revision", "status", "topic"]);
     await resetDrafts();
   });
 

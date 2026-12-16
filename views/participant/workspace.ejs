@@ -126,7 +126,7 @@
 <% } %>
       <p class="results__note question-text"><strong>Reviewer's reason:</strong> <%= entry.review.decision.reason %></p>
 <% if (entry.stage === "returned") { %>
-      <p class="results__note">A corrected question needs your fresh approval before staff can submit it again. Correcting it isn't available in SteadRoute yet.</p>
+      <p class="results__note">A corrected question needs your fresh approval before staff can submit it again. Open the question to start or resume a correction.</p>
 <% } %>
 <% } else { %>
       <p class="results__note">Only you can see this draft. Last saved <%= fmt.dateTime(entry.lastEditedAt) %>.</p>

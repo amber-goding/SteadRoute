@@ -1152,6 +1152,10 @@ enum InquiryReviewStatus {
 ///        program never change; a discarded draft never changes again; rows are
 ///        never deleted here (retention purge is a later, separate job).
 model ParticipantInquiryDraft {
+  correctsId String? @map("corrects_id") @db.Uuid
+  corrects ParticipantInquiryDraft? @relation("QuestionCorrection", fields:[correctsId], references:[id], onDelete:Restrict)
+  corrections ParticipantInquiryDraft[] @relation("QuestionCorrection")
+  @@index([correctsId])
   id                String             @id @default(uuid(7)) @db.Uuid
   accountId         String             @map("account_id") @db.Uuid
   programLocationId String             @map("program_location_id") @db.Uuid
@@ -1168,7 +1172,7 @@ model ParticipantInquiryDraft {
   consents        ParticipantInquiryConsent[]
   reviewItem      InquiryReviewItem?
 
-  @@unique([accountId, programLocationId], map: "participant_inquiry_drafts_one_open", where: raw("status <> 'DISCARDED'"))
+  @@unique([accountId, programLocationId], map: "participant_inquiry_drafts_one_open", where: raw("status IN ('DRAFT', 'APPROVED')"))
   @@index([accountId, lastEditedAt])
   @@index([programLocationId])
   @@map("participant_inquiry_drafts")

@@ -262,6 +262,7 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
       pageTitle: title, mode: stage, stage, program, draft,
       values: { topic: draft.topic, question: draft.question }, consent: draft.consent ?? null, review: draft.review ?? null,
       // Make changes names the exact approval this page shows; its token is bound to that approval too.
+      correctionToken: stage === "returned" ? actionToken("question:correct:" + draft.id, who.token) : null,
       changesCsrf: inReview(stage) || !draft.consent ? null : actionToken(changesAction(draft.id, draft.consent.id), who.token),
       reviewUrl: stage === "expired" && program ? `/participant/questions/${draft.id}/review` : null,
       // Delivery status after DOC approval, and the control that takes the question back while it isn't delivered.
@@ -403,6 +404,21 @@ export function createInquiryDrafts({ store, auth, catalog, cookies, logger = nu
       } catch (error) {
         return failed(error, "start");
       }
+    },
+
+    async correct(req, draftId, body) {
+      const who = await current(req);
+      if (!who || who.ended) return signedOut(who, ENDED, true);
+      if (!isDraftId(draftId) || !sameSecret(text(body?.csrf), actionToken("question:correct:" + draftId, who.token))) return notFound();
+      const original = await store.getDraft(who.accountId, draftId);
+      if (!original || original.review?.status !== "RETURNED_FOR_CORRECTION") return notFound();
+      const programLocationId = original.programLocationId;
+      const result = await store.startDraft({ tokenHash: tokenDigest(who.token), accountId: who.accountId, programLocationId, correctsId: draftId, clock });
+      if (result.status === "session") return sessionEnded();
+      if (result.status === "missing") return notFound();
+      if (result.status === "permission" || result.status === "program") return questionPage(who, original, await visible(programLocationId), 403,
+        { notice: { kind: "error", message: startReason(result) } }, ENDED);
+      return toQuestion(result.draft.id);
     },
 
     async show(req, draftId) {

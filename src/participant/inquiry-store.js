@@ -33,7 +33,7 @@ import { providerInteractions } from "../provider/representation.js";
 import { PARTICIPANT_DELIVERY_SELECT, participantDelivery } from "../delivery/rules.js";
 import { withdrawBeforeDelivery } from "../delivery/service.js";
 
-const draftFields = { id: true, programLocationId: true, topic: true, question: true, revision: true, status: true, createdAt: true, lastEditedAt: true };
+const draftFields = { id: true, correctsId: true, programLocationId: true, topic: true, question: true, revision: true, status: true, createdAt: true, lastEditedAt: true };
 // A participant's question row with its open approval (if any) and, once submitted, its review times, status and the
 // DOC review decision's outcome, reason and time (never the reviewer's identity or the access log).
 const questionFields = {
@@ -49,6 +49,13 @@ const shaped = (row) => {
 };
 // Every question row the participant still has: an editable draft, an approved question or one awaiting DOC review.
 const ACTIVE = { not: "DISCARDED" };
+const openQuestion = {
+  status: ACTIVE,
+  NOT: { reviewItem: { is: { OR: [
+    { status: "RETURNED_FOR_CORRECTION" }, { withdrawal: { isNot: null } },
+    { delivery: { inboxItem: { withdrawal: { closedAt: { not: null } } } } },
+  ] } } },
+};
 
 // Why a new question cannot be started for this program right now, or null. Read inside the caller's transaction.
 // `catalogNow` judges listing freshness with the catalog's clock (the same reading the page used); `now` judges provider
@@ -174,7 +181,7 @@ export function createDatabaseInquiryStore(getClient) {
     },
     async openDraftFor(accountId, programLocationId) {
       const db = await getClient();
-      return shaped(await db.participantInquiryDraft.findFirst({ where: { accountId, programLocationId, status: ACTIVE }, select: questionFields }));
+      return shaped(await db.participantInquiryDraft.findFirst({ where: { accountId, programLocationId, ...openQuestion }, select: questionFields }));
     },
     // For display only (the profile and the new-question page). The decision is made again inside startDraft.
     async startCheck({ accountId, programLocationId, now, catalogNow }) {
@@ -189,14 +196,24 @@ export function createDatabaseInquiryStore(getClient) {
     // Starts a new draft. An open draft for the same program is returned instead of a second one (also when a
     // simultaneous request created it first).
     // `clock` is { now(), catalogNow() }; it is read after the locks on every attempt.
-    async startDraft({ tokenHash, accountId, programLocationId, topic, question, clock }) {
+    async startDraft({ tokenHash, accountId, programLocationId, topic, question, clock, correctsId = null }) {
       try {
         return await serializable(async (tx) => {
           // Locks (these may wait).
           await lockStart(tx, accountId, programLocationId);
           await lockSession(tx, tokenHash);
           if (!await liveSession(tx, { tokenHash, accountId, now: clock.now() })) return { status: "session" };
-          const existing = await tx.participantInquiryDraft.findFirst({ where: { accountId, programLocationId, status: ACTIVE }, select: draftFields });
+          if (correctsId) {
+            const original = await tx.participantInquiryDraft.findFirst({
+              where: { id: correctsId, accountId, programLocationId, status: "SUBMITTED", reviewItem: { status: "RETURNED_FOR_CORRECTION" } },
+              select: { topic: true, question: true, corrections: { where: { status: ACTIVE }, select: { id: true }, take: 1 } },
+            });
+            if (!original) return { status: "missing" };
+            if (original.corrections.length) return { status: "exists", draft: original.corrections[0] };
+            topic = original.topic;
+            question = original.question;
+          }
+          const existing = await tx.participantInquiryDraft.findFirst({ where: { accountId, programLocationId, ...openQuestion }, select: draftFields });
           if (existing) return { status: "exists", draft: existing };
           const problem = await startProblem(tx, { accountId, programLocationId, ...readClock(clock) });
           if (problem) return problem;
@@ -206,7 +223,7 @@ export function createDatabaseInquiryStore(getClient) {
           const late = await programProblem(tx, programLocationId, { now, catalogNow });
           if (late) return { status: "program", reason: late };
           const draft = await tx.participantInquiryDraft.create({
-            data: { accountId, programLocationId, topic, question, revision: 1, createdAt: now, lastEditedAt: now },
+            data: { accountId, programLocationId, topic, question, correctsId, revision: 1, createdAt: now, lastEditedAt: now },
             select: draftFields,
           });
           await touch(tx, tokenHash, now);
@@ -214,7 +231,7 @@ export function createDatabaseInquiryStore(getClient) {
         });
       } catch (error) {
         if (error?.code === "P2002") {
-          const draft = await (await getClient()).participantInquiryDraft.findFirst({ where: { accountId, programLocationId, status: ACTIVE }, select: draftFields });
+          const draft = await (await getClient()).participantInquiryDraft.findFirst({ where: { accountId, programLocationId, ...openQuestion }, select: draftFields });
           if (draft) return { status: "exists", draft };
         }
         throw error;

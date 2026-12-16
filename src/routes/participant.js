@@ -223,6 +223,7 @@ export function participantRouter(auth, config, enrollment, saved, inquiries = N
     router.post("/questions/:draftId/review", readForm, async (req, res) => reply(req, res)(await inquiries.approve(req, req.params.draftId, req.body)));
     router.post("/questions/:draftId/changes", readForm, async (req, res) => reply(req, res)(await inquiries.makeChanges(req, req.params.draftId, req.body)));
     // Withdraw a question that is in DOC review or approved for delivery and not yet delivered.
+    router.post("/questions/:draftId/correct", readForm, async (req, res) => reply(req, res)(await inquiries.correct(req, req.params.draftId, req.body)));
     router.post("/questions/:draftId/withdraw", readForm, async (req, res) => reply(req, res)(await inquiries.withdraw(req, req.params.draftId, req.body)));
     router.get("/questions/:draftId/discard", async (req, res) => reply(req, res)(await inquiries.discardForm(req, req.params.draftId)));
     router.post("/questions/:draftId/discard", readForm, async (req, res) => reply(req, res)(await inquiries.discard(req, req.params.draftId, req.body)));
