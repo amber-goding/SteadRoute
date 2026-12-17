@@ -93,7 +93,17 @@ describe("the additional fictional listings: search and comparison through the d
 
   it("lists the whole directory when browsing, mixing both kinds of housing", async () => {
     const res = await fetch(`${server.baseUrl}/search`);
-    const found = titles(await res.text());
+    const html = await res.text();
+    const found = titles(html);
+    const images = [...html.matchAll(/src="(\/assets\/images\/homes\/\d+\.jpg)"/g)].map(match => match[1]);
+    assert.equal(images.length, found.length);
+    assert.equal(new Set(images).size, found.length, "each directory listing has its own home");
+    for (const image of images) {
+      const asset = await fetch(server.baseUrl + image);
+      assert.equal(asset.status, 200);
+      assert.equal(asset.headers.get("content-type"), "image/jpeg");
+      await asset.arrayBuffer();
+    }
     assert.equal(found.length, extended.programs.length);
     assert.ok(found.length >= 20, `${found.length} programs`);
     assert.ok(found.includes("Silver Creek Transition Home") && found.includes("Canyon Path Residence"));

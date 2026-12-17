@@ -1,4 +1,12 @@
-<%# Decorative regional illustrations only. Never infer an address or show an actual building. %>
-<% const scene = listing.programName === "Canyon Path Residence" ? "canyon"
-  : listing.programName === "Riverbend Transition House" || listing.city === "Lake Havasu City" ? "river" : "mesa"; %>
-<img class="landscape" src="/assets/images/<%= scene %>.webp" alt="" loading="lazy">
+<%
+  // Stable artwork by fictional location, independent of sort order and name edits.
+  const id = listing.programLocationId;
+  const fixture = id.startsWith("5eed000c-") ? parseInt(id.slice(-12), 16) : 0;
+  const showcase = [5,6,7,8,9,10,11,12,13,20,16,17,14,15,21,18,19,22,23];
+  const home = fixture >= 1 && fixture <= 4 ? fixture : showcase[fixture - 1001] ||
+    (parseInt(id.slice(-2), 16) % 2 === 0 ? 24 : 25);
+%>
+<span class="landscape">
+  <img src="/assets/images/homes/<%= String(home).padStart(2, "0") %>.jpg" alt="" loading="lazy" width="303" height="200">
+  <span>Illustration</span>
+</span>

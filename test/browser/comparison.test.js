@@ -27,6 +27,34 @@ describe("browser: compare programs", () => {
     await server?.close();
   });
 
+  it("keeps the card in place and preserves unsent filters until opening the comparison", async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+    page.setDefaultTimeout(5000);
+    try {
+      await page.goto(server.baseUrl + "/search");
+      await page.fill("#maxWeekly", "188");
+      const toggles = page.locator(".comparison-toggle");
+      for (const i of [0, 1, 1, 1]) {
+        const button = toggles.nth(i);
+        await button.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+        const before = (await button.boundingBox()).y;
+        const pressed = await button.getAttribute("aria-pressed");
+        await button.click();
+        await page.waitForFunction(({ i, pressed }) =>
+          document.querySelectorAll(".comparison-toggle")[i].getAttribute("aria-pressed") !== pressed, { i, pressed });
+        assert.ok(Math.abs((await button.boundingBox()).y - before) < 2);
+        assert.equal(await page.inputValue("#maxWeekly"), "188");
+        assert.equal(page.url(), server.baseUrl + "/search");
+      }
+      const homes = await page.locator(".result-card .landscape img").evaluateAll(images => images.slice(0, 2).map(img => img.src));
+      await page.getByRole("button", { name: "Compare now" }).click();
+      await page.waitForURL("**/compare");
+      assert.deepEqual(await page.locator(".comparison-column img").evaluateAll(images => images.map(img => img.src)), homes);
+    } finally {
+      await page.close();
+    }
+  });
+
   for (const [width, javaScriptEnabled] of [[1280, true], [390, true], [1280, false], [320, false]]) {
     it(`compares, cancels and replaces a fourth choice, and restores results at ${width}px with JavaScript ${javaScriptEnabled ? "on" : "off"}`, async () => {
       const context = await browser.newContext({ viewport: { width, height: 900 }, javaScriptEnabled });
@@ -42,6 +70,17 @@ describe("browser: compare programs", () => {
       const button = (name) => page.getByRole("button", { name, exact: true });
       const press = async (name) => {
         await button(name).focus();
+        if (javaScriptEnabled && /^(Compare: |Replace |Keep current selections)/.test(name)) {
+          const cancel = name === "Keep current selections";
+          const before = await chosen();
+          const replacing = name.startsWith("Replace ");
+          const fourth = !replacing && before === 3 && await button(name).getAttribute("aria-pressed") === "false";
+          await page.keyboard.press("Enter");
+          if (fourth) await page.locator("dialog[open] #comparison-replace").waitFor();
+          else if (cancel || replacing) await page.locator("dialog[open]").waitFor({ state: "hidden" });
+          else await page.waitForFunction(n => document.querySelectorAll(".comparison-toggle[aria-pressed=true]").length !== n, before);
+          return;
+        }
         await Promise.all([page.waitForNavigation(), page.keyboard.press("Enter")]);
       };
       // After a navigation the browser moves focus to the page's own target; wait for it to be there

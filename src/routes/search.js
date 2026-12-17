@@ -52,7 +52,7 @@ export function searchRouter({ catalog, placeIndex, saved }) {
     referenceNotice: placeIndex.isDemo ? DEMO_REFERENCE_POINTS_NOTICE : null,
   };
 
-  async function renderResults(res, { values, errors, applied, showingPrevious, comparison = [], change = {}, status = 200, savedViewer }) {
+  async function renderResults(res, { values, errors, applied, showingPrevious, comparison = [], change = {}, selectionOnly = false, status = 200, savedViewer }) {
     // One clock reading per request: freshness for results and every count.
     const now = catalog.now();
     const listings = await catalog.listPublished({ now });
@@ -66,6 +66,15 @@ export function searchRouter({ catalog, placeIndex, saved }) {
 
     // A destination search can be sensitive on a shared device.
     res.set("Cache-Control", "no-store");
+    const selection = {
+      appliedQuery: applied ? toQueryString(applied) : null,
+      comparisonValue: updated.selected.join(","),
+      comparisonListings: updated.selected.map((id) => ({ listing: visible.get(id), matches: matching.has(id) })),
+      comparisonLimit: MAX_COMPARISON,
+      comparisonPending: updated.pending ? visible.get(updated.pending) : null,
+      comparisonUnavailable: selected.length < comparison.length || updated.unavailable,
+    };
+    if (selectionOnly) return res.render("partials/comparison-update", selection);
     res.status(status).render("results", {
       ...shared,
       // After a save or removal this is the state read back from the store.
@@ -100,16 +109,11 @@ export function searchRouter({ catalog, placeIndex, saved }) {
       aidChoices: AID_TOPIC_DEFS,
       aidLabels: AID_LABELS,
       appliedAidTopics: applied ? requestedAidTopics(applied.aid) : [],
-      appliedQuery: applied ? toQueryString(applied) : null,
       showingPrevious,
       search,
       broadening,
       unmappedCount,
-      comparisonValue: updated.selected.join(","),
-      comparisonListings: updated.selected.map((id) => ({ listing: visible.get(id), matches: matching.has(id) })),
-      comparisonLimit: MAX_COMPARISON,
-      comparisonPending: updated.pending ? visible.get(updated.pending) : null,
-      comparisonUnavailable: selected.length < comparison.length || updated.unavailable,
+      ...selection,
       scripts: ["/assets/js/search-form.js"],
     });
   }
@@ -141,7 +145,8 @@ export function searchRouter({ catalog, placeIndex, saved }) {
       const change = intent === "comparison"
         ? { toggle: body.toggle, replacement: body.replacement, remove: body.remove }
         : {};
-      await renderResults(res, { values: formValuesFor(previous), errors: [], applied: previous, showingPrevious: false, comparison, change });
+      await renderResults(res, { values: formValuesFor(previous), errors: [], applied: previous, showingPrevious: false, comparison, change,
+        selectionOnly: intent === "comparison" && req.get("X-SteadRoute") === "comparison" });
       return;
     }
 

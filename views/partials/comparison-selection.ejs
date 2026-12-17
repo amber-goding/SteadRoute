@@ -1,8 +1,8 @@
-    <section class="comparison-panel" aria-labelledby="comparison-selection">
+    <section class="comparison-panel" aria-labelledby="comparison-selection" data-limit="<%= comparisonLimit %>">
       <h2 id="comparison-selection" tabindex="-1">Compare programs</h2>
       <p role="status"><%= comparisonListings.length %> of <%= comparisonLimit %> programs selected.</p>
 <% if (comparisonUnavailable) { %>
-      <p>One or more programs are no longer available to select. Your other choices are kept.</p>
+      <p role="alert">One or more programs are no longer available to select. Your other choices are kept.</p>
 <% } %>
 <% if (comparisonListings.length > 0) { %>
       <ul class="comparison-selected">

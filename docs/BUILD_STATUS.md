@@ -1,6 +1,10 @@
 # Build status
 
-Updated December 16, 2026.
+Updated December 17, 2026.
+
+**Local landing and comparison polish** (`codex/landing-comparison-polish`). Refined landing typography, spacing and motion. All 23 current listings have distinct illustrative homes across results, profiles and comparison. Results update the selection in place, with a comparison shortcut and fourth-choice dialog. Full-page POST remains available without JavaScript. Comparison aligns facts by label.
+
+Verified 63/63 via `node --test --test-concurrency=2 --test-skip-pattern="adding the additional listings to a hosted fictional baseline" test/seed-showcase.test.js test/comparison-routes.test.js test/design-tokens.test.js test/landing.test.js test/search-routes.test.js test/browser/comparison.test.js test/browser/landing.test.js`. Inspected Chrome at 1366 and 390 px using the extended fictional catalog. No hosted changes or live database tests. Future unassigned locations share fallback artwork. Next up is owner review before release.
 
 ## Current handoff
 

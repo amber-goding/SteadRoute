@@ -20,14 +20,16 @@
     <p>Still selected: <strong><%= profiles[0].listing.programName %></strong>.</p>
 <% } %>
 <% } else { %>
-    <p><%= fmt.plural(profiles.length, "program selected", "programs selected") %>.</p>
+    <p class="compare-count"><%= fmt.plural(profiles.length, "program selected", "programs selected") %>.</p>
     <section class="comparison-topic" aria-labelledby="compare-programs">
       <h2 id="compare-programs" tabindex="-1">Programs</h2>
       <div class="comparison-columns comparison-columns--<%= profiles.length %>">
-<% for (const { listing } of profiles) { %>
+<% for (const [index, { listing }] of profiles.entries()) { %>
         <div class="comparison-column">
+          <%- include("partials/landscape", { listing }) %>
           <h3><%= listing.programName %></h3>
           <p><%= listing.city %>, <%= listing.state %> · <%= fmt.category(listing.category) %></p>
+          <strong class="compare-price"><%= topics.find(topic => topic.id === "recurring").columns[index].rows[0].text %></strong>
           <form action="/programs/<%= listing.programLocationId %>" method="post">
 <% if (appliedQuery !== null) { %>
             <input type="hidden" name="applied" value="<%= appliedQuery %>">
@@ -40,19 +42,33 @@
 <% } %>
       </div>
     </section>
+    <nav class="compare-jumps" aria-label="Jump to a comparison topic">
+<% for (const { id, heading } of topics) { %>
+      <a href="#compare-<%= id %>"><%= heading %></a>
+<% } %>
+    </nav>
 <% for (const { id, heading, columns } of topics) { %>
     <section class="comparison-topic" aria-labelledby="compare-<%= id %>">
       <h2 id="compare-<%= id %>"><%= heading %></h2>
-      <div class="comparison-columns comparison-columns--<%= columns.length %>">
-<% for (const { name, rows } of columns) { %>
-        <div class="comparison-column">
-          <h3><%= name %></h3>
-          <ul class="comparison-facts">
-<% for (const { label, text, detail } of rows) { %>
-            <li><% if (label) { %><strong><%= label %></strong><% } %><span><%= text %></span><% if (detail) { %><span class="facts__detail"><%= detail %></span><% } %></li>
+      <div class="compare-matrix">
+        <div class="matrix-head comparison-columns comparison-columns--<%= columns.length %>" aria-hidden="true">
+<% for (const column of columns) { %>
+          <strong><%= column.name %></strong>
 <% } %>
-          </ul>
         </div>
+<% // Align each fact across all programs, including missing entries.
+   const labels = new Set(columns.flatMap(column => column.rows.map(row => row.label)));
+   for (const label of labels) { %>
+        <% if (label) { %><h3><%= label %></h3><% } %>
+        <dl class="matrix-row comparison-columns comparison-columns--<%= columns.length %>">
+<% for (const column of columns) {
+     const row = column.rows.find(item => item.label === label); %>
+          <div>
+            <dt><%= column.name %></dt>
+            <dd><%= row ? row.text : "Not yet confirmed" %><% if (row?.detail) { %><span class="facts__detail"><%= row.detail %></span><% } %></dd>
+          </div>
+<% } %>
+        </dl>
 <% } %>
       </div>
     </section>
